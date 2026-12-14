@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {backToParent} from '../../services/navigation';
 import { computed, ref, watch } from 'vue';
 import { onResize, onShow, onUnload } from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -232,7 +233,7 @@ function chooseOtherAmount() {
 }
 
 function back() {
-  uni.navigateBack({fail: () => uni.reLaunch({url: '/pages/index/index'})});
+  backToParent();
 }
 
 function bindWechat() {

@@ -11,7 +11,7 @@
 | 产品版本 | **1.0.1**，前后端共用起始版本 |
 | 发布状态 | **未冻结正式发布快照**；公网部署已通过入口与健康检查 |
 | 核对日期 / 初始源码基线 | 2026-12-06（公网部署 `444a723`），Asia/Shanghai / `33695dc` |
-| 数据库结构 | 代码及公网均为 Flyway **V27**，迁移编号和产品版本独立 |
+| 数据库结构 | 本地 Flyway **V28**，上次记录的公网版本为 V27，本次未发布 |
 | 公网浏览器来源 | `https://www.veteranclub.icu`，H5 和管理后台共用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
@@ -164,7 +164,7 @@ flowchart LR
 |---|---|
 | 金额 | 整数分；不要把前端显示的元直接写进金额字段 |
 | 时间 | Unix 毫秒；报表按 Asia/Shanghai 日历日；Flyway `installed_on` 例外是 SQL TIMESTAMP |
-| 请求体 | JSON；未知字段拒绝；普通请求体最大 64 KiB |
+| 请求体 | JSON；未知字段拒绝；普通请求体最大 64 KiB，更新本人资料最大 768 KiB |
 | 用户/员工区分 | `X-Session-Audience: user / staff`，省略按 user |
 | H5 | `credentials: include`，用户/员工各自的 HttpOnly Cookie；修改请求带 `X-CSRF-Token` |
 | 小程序用户 | `X-Client-Type: mini-program`，短信、密码和小程序微信登录签发 Bearer；员工使用独立 Cookie 会话 |
@@ -209,7 +209,10 @@ flowchart LR
 | `GET /v1/players/events` | 仅用户；SSE | 推送 `presence`/`heartbeat` 失效通知，让前端重读成员状态；不是聊天、订单完整推送或在线心跳系统 |
 | `GET /v1/products` | 已登录；`scope` 仅支持 `public`，可省略 | 只返回平台在售商品 |
 | `GET /v1/applications` | 已登录 | 用户看本人、员工看全部申请；返回审核进度和反馈 |
-| `POST /v1/applications` | 用户；`serviceType,gameIds,introduction` | 单次 `gameIds` 只能一个游戏；介绍 10～500 字；同一项目有待审申请或已通过时拒绝重复 |
+| `GET /v1/account/enrollment` | 用户本人 | 返回 `userId,memberNickname,memberPhone,qrConfigured`，不返回收款图片 |
+| `POST /v1/account/enrollment/qr` | 已提交入驻申请的本人，`expectedUserId,qrCode` | 上传或替换微信收款码，传空串移除 |
+| `POST /v1/applications` | 用户，`serviceType,gameIds,expectedUserId` | 每次一个游戏。首次必填 `memberNickname,memberPhone`。可选 `qrCode`。历史 `introduction` 最多 500 字，省略时写空串。已有同项资格或在审申请时拒绝 |
+| `GET /v1/catalog/escorts/{id}/voice` | 公开 | 已获资格且账号可用的成员，返回 WAV，支持 Range |
 | `POST /v1/admin/applications/{id}/review` | 管理员；`status,score?,note?` | 安排考核和考核通过可省略说明；拒绝须提供 2～500 字原因。通过需先进入考核，成绩 60～100，只授予该游戏该类型。新成员接单需平台管理员在成员管理中开启 |
 | `POST /v1/player/availability` | 旧兼容写入口，已禁用 | 已登录调用始终403；用户只可查询，不能自行改变接单状态；管理员使用下行接口 |
 | `PATCH /v1/admin/players/{id}` | 管理员；`commissionBps?,available?,approved?` | 调整成员抽佣（0～10000基点，默认2000）/平台接单启用标志；`approved` 只能传 false，撤销全部入驻项目；不能通过 true 绕过考核 |
@@ -238,9 +241,10 @@ flowchart LR
 | `quantity` | 组队总时长1～8小时；护航固定1；整数 |
 | `copies` | 护航1～99；组队固定1；省略默认1，显式null/小数/字符串不接受 |
 | `contactPhone` / `contactWechat` | 电话必填（7～15位数字，可带+、空格/短横线）；微信选填，最长64字符；两项加密保存 |
-| `playerId` | 新下单请求携带此字段会被拒绝。后台派单使用单独的订单操作接口 |
+| `playerId` | 选填，指定符合当前游戏及服务资格的成员，付款后进入定向招募 |
 | `task,taskPrice` | 兼容旧字段名，不能用来替换商品任务或定价；当前前端不提供买家定价 |
-| `note` | 选填，最多 200 字 |
+| `gameAccount` | 选填，游戏ID，最多 80 字。按联系方式权限加密和展示 |
+| `note` | 兼容历史备注，最多 200 字 |
 
 返回包含 `copies,quantity,unitPrice,amount,commissionBps,earnings`。金额=`unitPrice × quantity × copies`；新订单memberCommission=true，待接时按接单成员本人费率预估；入队后按成员快照分别计算，详见成员抽佣规则。对已有已退款订单则使用扣除已确认退款后的净额。相同用户、相同幂等键和相同内容返回同一订单；相同键不同内容返回 409。
 
@@ -268,11 +272,12 @@ flowchart LR
 | 完整路径后缀 | 身份 / 请求体 | 前置条件与效果 |
 |---|---|---|
 | `/accept` | 用户；空体 | 已付款 waiting、非冻结、不能自接；有相应入驻、available=true、无 busy_slot；个人单仅指定本人可接受；变 accepted |
-| `/assign` | 管理员/客服；`playerId,reason?` | waiting/accepted；目标入驻、可接、非买家且无其他占单；改派时原因至少 2 字；重建参与人和占单 |
+| `/assign` | 管理员或客服，`playerId?,reason?,version?` | 已付款且未开始服务。选人时校验资格与占用。对已接单或定向待接单，空选退回公开大厅 |
+| `/release` | 接单负责人，`version?` | 仅 accepted，未开始、无冻结或结算。释放全队占用和定向邀请，保留支付，回到 waiting |
 | `/add-assistant` | 负责人；`playerId` | 护航 accepted、非冻结、开始前；副手按游戏与护航入驻、空闲且非买家；最多 8 人含负责人 |
 | `/remove-assistant` | 负责人；`playerId` | 同上，只能移除已加入的副手，不能移除负责人 |
 | `/start` | 负责人；空体 | accepted、非冻结；写 startedAt，变 serving，之后名单不能变动 |
-| `/finish` | 负责人；护航提交 `taskCompleted:true`，组队提交空对象 | serving、非冻结；组队服务端计时须达到 quantity×copies 小时；护航确认任务达成；变 confirming。旧客户端可选附带说明。 |
+| `/finish` | 负责人；护航提交 `taskCompleted:true`，组队提交空对象 | serving、非冻结；组队不再校验服务持续时间；护航确认任务达成；变 confirming。旧客户端可选附带说明。 |
 | `/confirm` | 下单人；空对象 | 待确认且未被售后冻结时确认。与到期自动确认共用事务，释放占单并记入每位成员的钱包。同一订单只记账一次。 |
 | `/cancel` | 下单人/管理员/客服；空体 | 仅 unpaid，且没有 creating/pending/unknown 支付尝试；变 cancelled |
 | `/refund` | 下单人/管理员/客服；`amount,reason?` | 已付款、未取消、无已记账份额，售后 none/rejected；金额 1～订单金额分；原因选填，空时“用户申请售后”；进入 pending |
@@ -340,10 +345,9 @@ stateDiagram-v2
 |---|---|---|
 | `POST /v1/auth/sms/login/acceptance` | `-Pacceptance` JAR | `{role:user/player,accountId?}` 切换限定验收用户；拒绝员工角色 |
 | `POST /v1/acceptance/orders/{id}/pay` | 验收 JAR，订单买家 | 通过 acceptance 渠道模拟付款，不是真钱 |
-| `POST /v1/acceptance/orders/{id}/demo-elapse` | 验收 JAR，服务中组队负责人 | 将开始时间移至约定 quantity×copies 小时之前，模拟走满时长 |
-| `/v1/auth/mock-login`、`/v1/demo/reset`、普通 `/orders/{id}/demo-elapse` | 浏览器 Mock | 内存/本地存储调用；普通服务 JAR 没有对应真实能力 |
+| `/v1/auth/mock-login`、`/v1/demo/reset` | 浏览器 Mock | 内存/本地存储调用；普通服务 JAR 没有对应真实能力 |
 
-验收 Transport 将用户 mock-login 和 pay/demo-elapse 重写到验收路径。验收包同时要求本机监听、开发模式、显式 ACCEPTANCE_MODE、独立 norman_acceptance、核准的 TLS RDS 主机、本机来源和代理、真实短信关闭；不用于公网生产。
+验收 Transport 将用户 mock-login 和 pay 重写到验收路径。验收包同时要求本机监听、开发模式、显式 ACCEPTANCE_MODE、独立 norman_acceptance、核准的 TLS RDS 主机、本机来源和代理、真实短信关闭；不用于公网生产。
 
 验收种子仅在用户不存在时创建 5 个测试用户档案，包含普通老板、仅组队、仅护航、两类均入驻和副手。旧演示员工不自动重建；当前服务端只保留真实管理员登录。演示数据与产品能力分开记录，不把测试订单数当作版本内容。
 
@@ -874,3 +878,12 @@ Java 21 回归覆盖已有历史证件摘要时同证两新账号并发成功、
   - `WalletMapper.releaseVirtualIncome` 在微信虚拟支付接口确认结算（`status=4, sett_state=2`）并将 `fund_mode` 切换为 `'real'` 时，同步将 `release_at` 收敛至 `LEAST(release_at, now)`，使报酬**对账通过后立即变为可提现（`available`）**。
 - 数据库对应 Flyway **V27**（[`V27__Release_verified_virtual_income.sql`](../../server/src/main/resources/db/migration/V27__Release_verified_virtual_income.sql)），同步清理既有虚拟支付记录的额外 3 天延后时间。
 - 验证与部署：Java 21 回归 227 项通过、2 项按条件跳过，前端 155 项单测与两端类型检查通过。2026-12-09 15:50（上海时间），生产在 RDS 手工快照 `3269757250` 完成后切换至 `20261209-virtual-instant-225e656`（drop-in `99-zm-virtual-instant.conf`），Flyway V27 迁移登记成功（耗时 0.068s），Nginx 静态资源同步切换并通过公网 SHA-256 与 `/api/v1/admin/wallet/virtual-settlement` 核验（返回 `holdHours=0`、`virtualHoldDays=0`）。产品版本仍为 **1.0.1，未正式发布**。
+
+
+### 2026-12-14 入驻资料、语音和订单状态（1.0.1 本地开发，V28）
+
+- `MemberEnrollmentService` 在首次申请事务内锁定服务档案，校验 1～32 字的入驻昵称和 11 位手机号。数据库唯一键处理并发同名，冲突返回 409“入驻昵称已被占用”。已有资料禁止通过后续申请改写。个人资料、微信资料同步只更新用户名称，已入驻的服务名称保持不变。
+- 收款码沿用 `PayeeQrImage` 校验和 `WalletMapper.replacePayeeQr`。申请时省略 `qrCode` 沿用旧值。本人查询只返回配置状态。管理员详情保留查看图片的权限，同时返回入驻昵称、手机号及两种头像。公开成员接口不返回入驻手机号和收款码。
+- `PATCH /v1/account/profile` 的 `escort.voicePcm` 接受 Base64 编码的 16 kHz、16 位小端单声道 PCM，最多 480000 字节。缺省保留，空串删除。服务器生成 WAV。列表、详情与本人资料只返回 `voiceUrl,voiceDurationMs`。Nginx 仅为该资料路径放宽请求体限制。小程序沿用 POST 覆盖 PATCH。
+- 游戏ID 使用独立密文，接单大厅不返回。退回大厅写入事件、清理负责人、协作成员和指定关系、释放忙碌占位并刷新订单池。版本不符拒绝操作。组队取消服务中倒计时和验收快进接口，确认与到期结单继续使用原事务和一小时自动确认任务。结算、提现及抽佣算法保持原有规则。
+- 普通服务端测试 228 项通过，未配置测试 Redis 端口的 2 项集成测试跳过，内部验收测试 9 项通过。覆盖 V28 存量迁移、语音长度和 Range 读取、入驻身份锁定、收款码访问边界、退回大厅后的隐私和占用释放。未操作生产数据。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {backToParent} from '../../services/navigation';
 import {computed,ref,onUnmounted,watch} from 'vue';
 import {onShow,onHide,onResize} from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -116,7 +117,7 @@ function close(){
   bankRevision++;submitRevision++;
   holdTip.value=false;sheet.value=null;busy.value=false;clear();
 }
-function back(){uni.navigateBack({fail:()=>uni.reLaunch({url:'/pages/index/index'})});}
+function back(){backToParent();}
 async function load(silent=false){
   const revision=++walletRevision;
   if(!silent){loading.value=true;wallet.value=null;memberUnavailable.value=false;}

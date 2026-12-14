@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {backToParent} from '../../services/navigation';
 import {computed,onUnmounted,ref,watch} from 'vue';
 import {onShow,onHide,onResize} from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -22,7 +23,7 @@ const canRetry=computed(()=>phoneLoad.value==='failed');
 const maskedPhone=computed(()=>phone.value?phone.value.slice(0,3)+'****'+phone.value.slice(-4):phoneLoad.value==='ready'?'未绑定手机号':'—');
 let timer:ReturnType<typeof setInterval>|undefined;
 let pageRevision=0;
-function back(){uni.navigateBack({fail:()=>uni.reLaunch({url:'/pages/index/index'})});}
+function back(){backToParent();}
 function clear(){code.value='';password.value='';repeatPassword.value='';confirmed.value=false;}
 async function send(){
   if(loginUnavailable||busy.value||sending.value||remaining.value||!phone.value||!smsEnabled.value||actionMessage.value)return;

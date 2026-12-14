@@ -44,7 +44,7 @@ public class AccountProfileService {
         var input = new Inputs(fields,"expectedUserId","nickname","avatar","defaultWechat","escort");
         require(actor.id().equals(input.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开资料");
         var escort = escortInput(fields,input);
-        require(input.has("nickname") || input.has("avatar") || input.has("defaultWechat") || escort.has("avatar") || escort.has("bio"),
+        require(input.has("nickname") || input.has("avatar") || input.has("defaultWechat") || escort.has("avatar") || escort.has("bio") || escort.has("voicePcm"),
                 400,"请填写要修改的资料");
         String nickname = input.has("nickname") ? input.text("nickname",1,32) : null;
         require(nickname == null || nickname.chars().noneMatch(Character::isISOControl),400,"昵称不能包含控制字符");
@@ -69,6 +69,14 @@ public class AccountProfileService {
             String cipher = defaultWechat.isEmpty() ? null : crypto.encrypt(defaultWechat);
             profiles.defaultWechat(account.id, cipher);
             account.defaultWechatCipher = cipher;
+        }
+        if (escort.has("voicePcm")) {
+            String pcm = escort.text("voicePcm",0,VoiceClip.MAX_BASE64);
+            if (pcm.isEmpty()) catalog.deleteVoice(profile.id);
+            else {
+                var clip = VoiceClip.decode(pcm);
+                catalog.saveVoice(profile.id,clip.wav(),clip.durationMs());
+            }
         }
         if (bio != null) {
             profiles.escortBio(account.id,bio);
@@ -95,7 +103,7 @@ public class AccountProfileService {
             escort.put((String) field.getKey(),field.getValue());
         }
         require(!escort.isEmpty(),400,"请填写要修改的护航者资料");
-        return new Inputs(escort,"avatar","bio");
+        return new Inputs(escort,"avatar","bio","voicePcm");
     }
 
     private boolean qualified(Profile profile) {
@@ -105,7 +113,14 @@ public class AccountProfileService {
     private Map<String,Object> view(AuthMapper.User account, Profile profile) {
         var avatars = profiles.avatars(account.id);
         var escort = qualified(profile) ? map("avatar",AvatarImage.view(avatars == null ? null : avatars.escortJpeg),
-                "bio",profile.bio) : null;
+                "bio",profile.bio,"name",profile.name) : null;
+        if (escort != null) {
+            Integer ms = catalog.voiceDuration(profile.id);
+            if (ms != null) {
+                escort.put("voiceDurationMs",ms);
+                escort.put("voiceUrl","/v1/catalog/escorts/"+profile.id+"/voice");
+            }
+        }
         var result = map("userId",account.id,"nickname",account.name,
                 "avatar",AvatarImage.view(avatars == null ? null : avatars.userJpeg),
                 "defaultWechat",account.defaultWechatCipher == null ? "" : crypto.decrypt(account.defaultWechatCipher));

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import {copyText,previewPicture} from '../../services/display';
+import VoiceRecorder from '../../components/VoiceRecorder.vue';
+import {backToParent} from '../../services/navigation';
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue';
 import {onHide, onLoad, onResize, onShow} from '@dcloudio/uni-app';
 import {ApiError, type AccountProfile, type AccountProfileInput} from '@stellar/core';
@@ -17,14 +20,16 @@ const details=ref<AccountProfile|null>(null);
 const nickname=ref(''), avatar=ref(''), defaultWechat=ref(''), escortAvatar=ref(''), bio=ref('');
 const loading=ref(true), saving=ref(false), selecting=ref<'account'|'escort'|null>(null);
 const error=ref(''), nicknameError=ref(''), defaultWechatError=ref(''), loadFailed=ref(false);
-const locked=computed(()=>loading.value||saving.value||selecting.value!==null);
+const voiceEditor=ref<InstanceType<typeof VoiceRecorder>>();
+const voiceDraft=ref<string|null>(null),recording=ref(false);
+const locked=computed(()=>recording.value||loading.value||saving.value||selecting.value!==null);
 const initial=computed(()=>Array.from(nickname.value.trim())[0]||'✳');
 const bioLength=computed(()=>Array.from(bio.value.trim()).length);
 const dirty=computed(()=>{
   const old=details.value;
   return !!old&&(nickname.value.trim()!==old.nickname.trim()||avatar.value!==old.avatar||
     defaultWechat.value.trim()!==(old.defaultWechat||'').trim()||
-    !!old.escort&&(escortAvatar.value!==old.escort.avatar||bio.value.trim()!==old.escort.bio.trim()));
+    !!old.escort&&(voiceDraft.value!==null||escortAvatar.value!==old.escort.avatar||bio.value.trim()!==old.escort.bio.trim()));
 });
 let visible=false, disposed=false, generation=0;
 useButtonKeys('.profile-editor uni-button[role="button"]');
@@ -44,7 +49,7 @@ let smsTimer:ReturnType<typeof setInterval>|undefined;
 
 function back(){
   if(saving.value)return;
-  uni.navigateBack({fail:()=>uni.reLaunch({url:'/pages/index/index'})});
+  backToParent();
 }
 function populate(value:AccountProfile){
   const old=details.value;
@@ -56,6 +61,7 @@ function populate(value:AccountProfile){
   details.value=value;
 }
 function clear(){
+  voiceEditor.value?.cancel();voiceDraft.value=null;
   generation++;
   details.value=null;
   nickname.value=avatar.value=defaultWechat.value=escortAvatar.value=bio.value=error.value=nicknameError.value=defaultWechatError.value='';
@@ -173,6 +179,7 @@ async function save(){
     const changed:NonNullable<AccountProfileInput['escort']>={};
     if(escortAvatar.value!==old.escort.avatar)changed.avatar=escortAvatar.value;
     if(bio.value.trim()!==old.escort.bio.trim())changed.bio=bio.value.trim();
+    if(voiceDraft.value!==null)changed.voicePcm=voiceDraft.value;
     if(Object.keys(changed).length)input.escort=changed;
   }
   const version=generation;
@@ -289,7 +296,7 @@ onShow(()=>{
   // Opening the system image picker can hide a mini program. Keep the active draft and picker callback.
   if(!selecting.value&&!saving.value&&!wechatBusy.value)void load();
 });
-onHide(()=>{visible=false;});
+onHide(()=>{visible=false;voiceEditor.value?.cancel();});
 onResize(()=>{layout.value=getPlatformLayout();});
 onUnmounted(()=>{disposed=true;clear();if(smsTimer)clearInterval(smsTimer);});
 // #ifdef H5
@@ -322,20 +329,10 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
           <view class="profile-title" role="heading" aria-level="2">账号资料</view>
           <view class="account-subpage-group profile-card">
             <view class="avatar-field">
-              <!-- #ifdef MP-WEIXIN -->
-              <button class="avatar-preview avatar-preview-btn" open-type="chooseAvatar" hover-class="club-pressed"
-                :disabled="locked" aria-label="账号头像，点击获取微信头像" @chooseavatar="chooseWechatAccountAvatar">
-                <image v-if="avatar" :src="avatar" mode="aspectFill"/>
+              <view class="avatar-preview">
+                <image v-if="avatar" :src="avatar" mode="aspectFill" aria-label="查看账号头像" @tap="previewPicture(avatar)"/>
                 <text v-else>{{initial}}</text>
-              </button>
-              <!-- #endif -->
-              <!-- #ifndef MP-WEIXIN -->
-              <button class="avatar-preview avatar-preview-btn" hover-class="club-pressed"
-                :disabled="locked" aria-label="账号头像，点击选择图片" @tap="choose('account')">
-                <image v-if="avatar" :src="avatar" mode="aspectFill"/>
-                <text v-else>{{initial}}</text>
-              </button>
-              <!-- #endif -->
+              </view>
               <view class="avatar-options">
                 <text class="avatar-title">账号头像</text>
                 <view class="avatar-actions">
@@ -401,11 +398,14 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
           <template v-if="details.escort">
             <view class="profile-title" role="heading" aria-level="2">护航公开资料</view>
             <view class="account-subpage-group profile-card">
-              <ProfileAvatarField label="护航头像" :initial="initial" :value="escortAvatar" :disabled="locked" :processing="selecting==='escort'" @choose="choose('escort')" @remove="escortAvatar=''"/>
+              <view v-if="details.escort.name" class="profile-label" @longpress.stop="copyText(details.escort.name)">入驻昵称 · {{details.escort.name}}</view>
+              <ProfileAvatarField label="护航头像" :initial="details.escort.name?.slice(0,1)||initial" :value="escortAvatar" :disabled="locked" :processing="selecting==='escort'" @choose="choose('escort')" @remove="escortAvatar=''"/>
               <view class="profile-label">个人简介</view>
               <textarea v-model="bio" class="profile-textarea" aria-label="个人简介" :disabled="locked" :maxlength="-1"
                 :disable-default-padding="true" :cursor-spacing="24" placeholder="介绍擅长的游戏或护航风格" placeholder-class="field-placeholder"/>
               <view class="profile-count" :class="{'profile-error':bioLength>200&&bio.trim()!==details.escort.bio.trim()}">{{bioLength}} / 200</view>
+              <VoiceRecorder ref="voiceEditor" :key="details.userId" :url="details.escort.voiceUrl" :duration="details.escort.voiceDurationMs"
+                :disabled="saving||loading||!!selecting" @change="voiceDraft=$event" @recording="recording=$event"/>
             </view>
           </template>
           <view v-if="error" class="profile-error" role="alert">{{error}}</view>

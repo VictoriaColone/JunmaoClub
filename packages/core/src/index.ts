@@ -5,3 +5,4 @@ export * from './api';
 export * from './refresh-policy';
 export * from './mock';
 export { createSeed, STORAGE_KEY, DEFAULT_ESCORT_TASK, SUPPORTED_GAMES } from './seed';
+export * from './payee-qr';

@@ -17,7 +17,8 @@ import static cn.normanclub.common.ApiException.require;
 @RequestMapping("/v1")
 public class ClubController {
     private final CatalogService catalog;private final OrderService orders;private final LedgerService ledger;private final ClubConfig config;
-    public ClubController(CatalogService catalog,OrderService orders,LedgerService ledger,ClubConfig config){this.catalog=catalog;this.orders=orders;this.ledger=ledger;this.config=config;}
+    private final MemberEnrollmentService enrollment;
+    public ClubController(MemberEnrollmentService enrollment,CatalogService catalog,OrderService orders,LedgerService ledger,ClubConfig config){this.enrollment=enrollment;this.catalog=catalog;this.orders=orders;this.ledger=ledger;this.config=config;}
     @GetMapping("/club") ApiResponse<?> club(HttpServletRequest r){
         Map<String,Object> payload=map("name",ClubBrand.NAME,"commissionBps",2000,"unpaidTimeoutMinutes",10,"announcement","一起出发。下单前请确认游戏区服、任务目标或服务时长。");
         if(!config.icpBeian.isEmpty())payload.put("icpBeian",config.icpBeian);
@@ -31,6 +32,19 @@ public class ClubController {
     }
     @GetMapping("/catalog/escorts/{id}") ApiResponse<?> escort(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){
         return ApiResponse.ok(catalog.escort(a,id),r);
+    }
+    @GetMapping("/account/enrollment")
+    ApiResponse<?> enrollment(@AuthenticationPrincipal Actor actor,HttpServletRequest request) {
+        return ApiResponse.ok(enrollment.get(actor),request);
+    }
+    @PostMapping("/account/enrollment/qr")
+    ApiResponse<?> saveQr(@AuthenticationPrincipal Actor actor,@RequestBody Map<String,Object> body,HttpServletRequest request) {
+        return ApiResponse.ok(enrollment.saveQr(actor,body),request);
+    }
+    @GetMapping("/catalog/escorts/{id}/voice")
+    ResponseEntity<org.springframework.core.io.ByteArrayResource> voice(@PathVariable String id) {
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("audio/wav"))
+            .body(new org.springframework.core.io.ByteArrayResource(catalog.escortVoice(id)));
     }
     @GetMapping("/catalog/escorts/{id}/avatar") ResponseEntity<byte[]> escortAvatar(@PathVariable String id){
         return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).body(catalog.escortAvatar(id));

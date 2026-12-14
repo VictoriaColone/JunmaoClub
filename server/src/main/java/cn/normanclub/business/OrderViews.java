@@ -49,7 +49,7 @@ public class OrderViews {
                                       boolean offerOnly,Profile receiver){
         Map<String,Object> result=json.convertValue(o,new TypeReference<LinkedHashMap<String,Object>>(){});
         result.values().removeIf(Objects::isNull);
-        result.remove("contactPhoneEnc");result.remove("contactWechatEnc");
+        result.remove("contactPhoneEnc");result.remove("contactWechatEnc");result.remove("gameAccountEnc");
         result.put("team",team);result.put("timeline",timeline);
         if("confirming".equals(o.status))timeline.stream().filter(e->OrderMapper.COMPLETION_SUBMITTED_EVENT.equals(e.label))
             .mapToLong(e->e.at).max().ifPresent(submitted->result.put("autoConfirmAt",submitted+OrderService.AUTO_CONFIRM_DELAY_MS));
@@ -59,6 +59,7 @@ public class OrderViews {
             result.put("earnings",CommissionAmounts.net(CommissionAmounts.revenue(o),receiver.commissionBps));
         }
         if(!offerOnly&&actor!=null&&(actor.staff()||o.bossId.equals(actor.id())||team.stream().anyMatch(m->m.playerId.equals(actor.playerId())))){
+            if(o.gameAccountEnc!=null)result.put("gameAccount",crypto.decrypt(o.gameAccountEnc));
             if(o.contactPhoneEnc!=null)result.put("contactPhone",crypto.decrypt(o.contactPhoneEnc));
             if(o.contactWechatEnc!=null)result.put("contactWechat",crypto.decrypt(o.contactWechatEnc));
         }

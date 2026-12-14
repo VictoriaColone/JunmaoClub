@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {previewPicture} from '../services/display';
 defineOptions({options:{styleIsolation:'apply-shared'}});
 defineProps<{label:string;value:string;initial:string;disabled:boolean;processing:boolean}>();
 const emit=defineEmits<{choose:[];remove:[]}>();
@@ -6,8 +7,8 @@ const emit=defineEmits<{choose:[];remove:[]}>();
 
 <template>
   <view class="avatar-field">
-    <view class="avatar-preview" aria-hidden="true">
-      <image v-if="value" :src="value" mode="aspectFill"/>
+    <view class="avatar-preview">
+      <image aria-label="查看头像大图" v-if="value" @tap.stop="previewPicture(value)" :src="value" mode="aspectFill"/>
       <text v-else>{{initial}}</text>
     </view>
     <view class="avatar-options">

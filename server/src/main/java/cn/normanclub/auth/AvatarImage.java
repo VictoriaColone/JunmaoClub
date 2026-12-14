@@ -11,12 +11,12 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 import cn.normanclub.common.ApiException;
 import static cn.normanclub.common.ApiException.require;
 
-final class AvatarImage {
+public final class AvatarImage {
     private static final String JPEG = "data:image/jpeg;base64,";
     private static final int MAX_BYTES = 20 * 1024;
     static final int MAX_TEXT = JPEG.length() + ((MAX_BYTES + 2) / 3) * 4;
 
-    static String view(byte[] data) {
+    public static String view(byte[] data) {
         return data == null ? "" : JPEG + Base64.getEncoder().encodeToString(data);
     }
 

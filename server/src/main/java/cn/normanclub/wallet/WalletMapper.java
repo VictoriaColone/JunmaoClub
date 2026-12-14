@@ -37,6 +37,17 @@ public interface WalletMapper {
     @Delete("DELETE FROM member_bank_account WHERE player_id=#{id}") void deleteBank(String id);
     @Insert("INSERT INTO member_bank_account(player_id,holder_cipher,number_cipher,bank_name,last_four,updated_at,verification_provider) VALUES(#{playerId},#{holderCipher},#{numberCipher},#{bankName},#{lastFour},#{updatedAt},#{verificationProvider})") void insertBank(Bank b);
     @Select("SELECT CASE WHEN EXISTS (SELECT 1 FROM member_wechat_payee_qr WHERE player_id=#{id}) THEN 1 ELSE 0 END") boolean hasWechatPayeeQr(String id);
+    // The caller holds the member profile lock. Existing withdrawal snapshots are independent.
+    default void replacePayeeQr(String playerId, byte[] image, String actor, long updatedAt) {
+        deleteWechatPayeeQr(playerId);
+        if (image == null) return;
+        var row = new PayeeQr();
+        row.playerId = playerId;
+        row.qrImage = image;
+        row.updatedBy = actor;
+        row.updatedAt = updatedAt;
+        insertWechatPayeeQr(row);
+    }
     @Select("SELECT * FROM member_wechat_payee_qr WHERE player_id=#{id}") PayeeQr wechatPayeeQr(String id);
     @Delete("DELETE FROM member_wechat_payee_qr WHERE player_id=#{id}") void deleteWechatPayeeQr(String id);
     @Insert("INSERT INTO member_wechat_payee_qr(player_id,qr_image,updated_by,updated_at) VALUES(#{playerId},#{qrImage},#{updatedBy},#{updatedAt})") void insertWechatPayeeQr(PayeeQr qr);

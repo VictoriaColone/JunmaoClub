@@ -6,14 +6,47 @@ import cn.normanclub.business.Rows.*;
 
 @Mapper
 public interface CatalogMapper {
-    class EscortSummary extends Profile { public boolean hasAvatar; }
+    class EscortSummary extends Profile { public boolean hasAvatar; public Integer voiceDurationMs; }
+    class Enrollment { public String phoneCipher, nicknameKey; }
+
+    @Select("SELECT nickname_key,phone_cipher FROM member_enrollment WHERE player_id=#{id}")
+    Enrollment enrollment(String id);
+
+    @Insert("INSERT INTO member_enrollment(player_id,nickname_key,phone_cipher) VALUES(#{id},#{key},#{phone})")
+    void enroll(String id, String key, String phone);
+
+    @Update("UPDATE member_enrollment SET phone_cipher=#{phone} WHERE player_id=#{id} AND phone_cipher IS NULL")
+    void completeEnrollmentPhone(String id, String phone);
+
+    @Select("SELECT duration_ms FROM member_voice WHERE player_id=#{id}")
+    Integer voiceDuration(String id);
+
+    @Select("""
+        SELECT v.clip FROM member_voice v JOIN service_profile p ON p.id=v.player_id
+        JOIN club_user u ON u.id=p.user_id
+        WHERE p.id=#{id} AND p.approved=TRUE AND u.disabled=FALSE
+          AND EXISTS (SELECT 1 FROM service_qualification q WHERE q.player_id=p.id)
+        """)
+    Voice voice(String id);
+    class Voice { public byte[] clip; }
+
+    @Insert("""
+        INSERT INTO member_voice(player_id,clip,duration_ms) VALUES(#{id},#{clip},#{ms})
+        ON DUPLICATE KEY UPDATE clip=#{clip},duration_ms=#{ms}
+        """)
+    void saveVoice(String id, byte[] clip, int ms);
+
+    @Delete("DELETE FROM member_voice WHERE player_id=#{id}")
+    void deleteVoice(String id);
+
     class EscortAvatar { public byte[] escortJpeg; }
 
     @Select("""
         <script>
-        SELECT p.*, (a.escort_jpeg IS NOT NULL) AS has_avatar
+        SELECT p.*, (a.escort_jpeg IS NOT NULL) AS has_avatar, v.duration_ms AS voice_duration_ms
         FROM service_profile p JOIN club_user u ON u.id=p.user_id
         LEFT JOIN account_avatar a ON a.user_id=p.user_id
+        LEFT JOIN member_voice v ON v.player_id=p.id
         WHERE p.approved=TRUE AND u.disabled=FALSE
         <if test="viewerId != null">AND p.user_id != #{viewerId}</if>
         <if test="id != null">AND p.id=#{id}</if>

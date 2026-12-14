@@ -1877,14 +1877,7 @@
             }
           },
           "409": {
-            "description": "状态／并发冲突",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope"
-                }
-              }
-            }
+            "description": "昵称已被占用、入驻身份不符或重复申请"
           },
           "429": {
             "description": "频率限制",
@@ -1959,18 +1952,40 @@
                     "description": "每项申请仅对应一个游戏；组队与护航分别申请、审核和计分，已通过其他游戏不影响继续申请。"
                   },
                   "introduction": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "deprecated": true,
+                    "description": "兼容旧客户端。新申请无需说明。"
+                  },
+                  "expectedUserId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 48
+                  },
+                  "memberNickname": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "description": "首次申请必填，唯一，提交后不可更改。"
+                  },
+                  "memberPhone": {
+                    "type": "string",
+                    "pattern": "^1[3-9][0-9]{9}$",
+                    "description": "首次申请或历史资料缺少手机号时必填。"
+                  },
+                  "qrCode": {
                     "type": "string"
                   }
                 },
                 "required": [
                   "serviceType",
-                  "gameIds",
-                  "introduction"
+                  "gameIds"
                 ]
               }
             }
           }
-        }
+        },
+        "description": "首次提交时校验入驻昵称和入驻手机号。昵称重复返回 409 入驻昵称已被占用。后续申请不重复传入已有资料。收款码选填，省略沿用原值。"
       }
     },
     "/v1/player/wallet": {
@@ -2460,7 +2475,9 @@
                     "deprecated": true
                   },
                   "note": {
-                    "type": "string"
+                    "type": "string",
+                    "deprecated": true,
+                    "description": "兼容旧订单备注。"
                   },
                   "copies": {
                     "type": "integer",
@@ -2483,6 +2500,11 @@
                   "playerId": {
                     "type": "string",
                     "description": "可选的指定护航者 ID。须同时携带官方 productId，指定人必须具备对应游戏及服务资格、当前可接单且不是下单人。"
+                  },
+                  "gameAccount": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "description": "用户填写的游戏ID，独立于游戏类目 gameId。"
                   }
                 },
                 "required": [
@@ -2500,7 +2522,7 @@
             }
           }
         },
-        "description": "公开或指定招募均按平台在售商品快照定价。指定招募按消息中携带的护航者资格校验，支付后进入该成员的定向列表。小程序端下单使用账号绑定后保存的联系微信号，未保存或与该号不一致时返回 409。H5 可继续选填。"
+        "description": "公开或指定招募按平台在售商品快照定价。电话、游戏ID 和微信号加密保存，仅对下单人、已接单的服务团队和有权限的后台人员展示，大厅不返回。"
       }
     },
     "/v1/orders/{id}": {
@@ -2959,16 +2981,18 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "操作时校验页面读取的订单版本，过期返回 409。"
                   }
-                },
-                "required": [
-                  "playerId"
-                ]
+                }
               }
             }
           }
         },
-        "description": " 新制订单参与人加入时锁定各自commissionBps，服务金额先均分再分别扣佣；成员增减重算预计总收入。开始后名单锁定。旧订单仍沿用历史整单算法。"
+        "description": "管理员或客服可指定成员。对已接未开始的订单或定向待接单订单，传空对象、空 playerId 或仅传 version 会清空团队和定向邀请并退回公开大厅。售后处理中禁止操作。"
       }
     },
     "/v1/orders/{id}/add-assistant": {
@@ -3335,7 +3359,7 @@
     "/v1/orders/{id}/finish": {
       "post": {
         "summary": "提交完成",
-        "description": "时长组队由服务端校验约定时长，可提交空对象；任务护航提交 taskCompleted=true。提交后进入待确认，售后冻结时暂停 1 小时自动确认。",
+        "description": "服务开始后可提交完成。组队提交空对象，护航提交 taskCompleted=true。提交后进入待确认，用户确认或满 1 小时后自动结单，售后处理中暂停。",
         "responses": {
           "200": {
             "description": "成功",
@@ -6362,7 +6386,7 @@
     "/v1/admin/users/{id}/details": {
       "get": {
         "summary": "查询在册成员联系与收款资料",
-        "description": "仅限管理员本人 StaffCookie。返回注册手机号、当前小程序微信绑定状态、用户保存的联系微信号，以及银行卡名称、尾号和核验状态。",
+        "description": "仅限管理员本人 StaffCookie。返回注册手机号、当前小程序微信绑定状态、用户保存的联系微信号，以及银行卡名称、尾号和核验状态。可查看用户与护航头像、入驻昵称、入驻手机号及已配置的收款码。",
         "security": [
           {
             "StaffCookie": []
@@ -6450,7 +6474,7 @@
                             },
                             "isPlayer": {
                               "type": "boolean",
-                              "description": "是否为已入驻打手成员"
+                              "description": "是否已申请入驻、有服务资格或已有收款码"
                             },
                             "wechatPayeeQr": {
                               "type": [
@@ -6462,6 +6486,30 @@
                             "wechatPayeeQrUpdatedAt": {
                               "type": [
                                 "integer",
+                                "null"
+                              ]
+                            },
+                            "memberNickname": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "memberPhone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "memberAvatar": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "userAvatar": {
+                              "type": [
+                                "string",
                                 "null"
                               ]
                             }
@@ -6489,7 +6537,7 @@
     "/v1/admin/users/{id}/wechat-payee-qr": {
       "post": {
         "summary": "配置或移除打手成员微信收款二维码",
-        "description": "仅限管理员 StaffCookie + CSRF。仅已入驻打手可配置收款码（最长边不超过 960 像素、原始图片不超过 44 KiB 的 JPG/PNG data URL，服务端保持长宽比重新编码为干净 JPEG）；传入空字符串时移除已配置收款码。",
+        "description": "仅限管理员 StaffCookie + CSRF。已提交入驻申请或已取得接单资格的成员可配置收款码（最长边不超过 960 像素、原始图片不超过 44 KiB 的 JPG/PNG data URL，服务端保持长宽比重新编码为干净 JPEG）；传入空字符串时移除已配置收款码。",
         "security": [
           {
             "StaffCookie": []
@@ -6561,7 +6609,7 @@
             "description": "用户不存在"
           },
           "409": {
-            "description": "非已入驻打手成员"
+            "description": "当前账号尚无入驻记录"
           }
         }
       }
@@ -9865,7 +9913,8 @@
               }
             }
           }
-        }
+        },
+        "description": "资料请求体上限 768 KiB。修改用户昵称不会覆盖入驻昵称。仅取得接单资格后可维护公开简介、头像及语音。"
       }
     },
     "/v1/catalog/escorts": {
@@ -10199,6 +10248,291 @@
           }
         ]
       }
+    },
+    "/v1/account/enrollment": {
+      "get": {
+        "summary": "读取本人入驻资料与微信收款码配置状态",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/MemberEnrollment"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效"
+          },
+          "401": {
+            "description": "请先登录"
+          },
+          "403": {
+            "description": "没有操作权限"
+          },
+          "409": {
+            "description": "账号或资格状态有变化"
+          }
+        }
+      }
+    },
+    "/v1/account/enrollment/qr": {
+      "post": {
+        "summary": "更新或移除本人微信收款码",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/MemberEnrollment"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效"
+          },
+          "401": {
+            "description": "请先登录"
+          },
+          "403": {
+            "description": "没有操作权限"
+          },
+          "409": {
+            "description": "未入驻或登录账号已变化"
+          }
+        },
+        "description": "已提交入驻申请或已取得接单资格的本人可用。空字符串移除，已提交的提现保留原收款快照。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "expectedUserId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 48
+                  },
+                  "qrCode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "expectedUserId",
+                  "qrCode"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Session-Audience",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "user",
+                "staff"
+              ],
+              "default": "user"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "description": "H5 Cookie 请求必填，取对应 norman-user-csrf / norman-staff-csrf Cookie",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/catalog/escorts/{id}/voice": {
+      "get": {
+        "summary": "读取已取得接单资格的成员语音简介",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "护航者 ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "单声道 WAV",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "音频分段请求"
+          },
+          "404": {
+            "description": "成员或语音不可用"
+          }
+        }
+      }
+    },
+    "/v1/orders/{id}/release": {
+      "post": {
+        "summary": "取消接单并退回公开大厅",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限或封禁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "订单已变更或暂不可退回"
+          },
+          "429": {
+            "description": "频率限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "渠道未配置或不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Session-Audience",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "user",
+                "staff"
+              ],
+              "default": "user"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "description": "H5 Cookie 请求必填，取对应 norman-user-csrf / norman-staff-csrf Cookie",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "仅已接单、未开始服务的负责人可操作，保留支付状态并解除团队占单，返回 waiting。",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "操作时校验页面读取的订单版本，过期返回 409。"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10502,6 +10836,19 @@
                   },
                   "bio": {
                     "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "已锁定的入驻昵称。"
+                  },
+                  "voiceUrl": {
+                    "type": "string",
+                    "description": "语音可用时的相对资源路径。"
+                  },
+                  "voiceDurationMs": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 15000
                   }
                 },
                 "required": [
@@ -10554,6 +10901,11 @@
               "bio": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "voicePcm": {
+                "type": "string",
+                "maxLength": 640000,
+                "description": "16 kHz 单声道 16 位小端 PCM 的 Base64，最长 15 秒。空字符串移除，省略保持原样。"
               }
             },
             "additionalProperties": false
@@ -10633,6 +10985,15 @@
           "avatarUrl": {
             "type": "string",
             "description": "相对于 API base 的头像路径，空字符串表示暂无头像"
+          },
+          "voiceUrl": {
+            "type": "string",
+            "description": "语音可用时的相对资源路径。"
+          },
+          "voiceDurationMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 15000
           }
         }
       },
@@ -10738,6 +11099,32 @@
         },
         "additionalProperties": false,
         "minProperties": 1
+      },
+      "MemberEnrollment": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
+          },
+          "memberNickname": {
+            "type": "string"
+          },
+          "memberPhone": {
+            "type": "string",
+            "pattern": "^1[3-9][0-9]{9}$",
+            "description": "首次申请或历史资料缺少手机号时必填。"
+          },
+          "qrConfigured": {
+            "type": "boolean",
+            "description": "仅返回配置状态，用户端不返回收款码图片。"
+          }
+        },
+        "required": [
+          "userId",
+          "qrConfigured"
+        ]
       }
     }
   }

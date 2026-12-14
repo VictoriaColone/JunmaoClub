@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {copyGesture} from '../services/display';
 import {computed} from 'vue';
 import {orderUnits, serviceLabels, statusLabels, time, type Order} from '@stellar/core';
 import {cashAmount, orderAmount} from '../services/mobile-amounts';
@@ -8,6 +9,7 @@ import {matchesPersonalOrderScope} from '../services/order-scope';
 
 defineOptions({options: {styleIsolation: 'apply-shared'}});
 
+const copying=copyGesture();
 const props = defineProps<{
   orders: Order[];
   filters: {value: string; label: string}[];
@@ -26,6 +28,7 @@ const emit = defineEmits<{
   filter: [status: string];
   open: [order: Order];
   pay: [order: Order];
+  release: [order: Order];
   assistants: [order: Order];
   browse: [];
 }>();
@@ -40,6 +43,7 @@ const cards = computed(() => props.orders
       income: props.worker ? props.incomeById[order.id] : null,
       canPay: !props.worker && order.status === 'unpaid' && !frozen,
       canReviewRefund: !!props.nativeCheckout && !props.worker && order.refundStatus === 'processing' && !!order.paymentId,
+      canRelease: props.worker && !!props.playerId && order.playerId === props.playerId && order.status === 'accepted' && !frozen,
       canAddAssistant: props.worker && !!props.playerId && order.playerId === props.playerId
         && order.serviceType === 'escort' && order.status === 'accepted' && !frozen,
     };
@@ -52,7 +56,7 @@ const emptyTitle = computed(() => {
 });
 const confirmationById = computed(() => Object.fromEntries(cards.value
   .filter(({order}) => order.status === 'confirming')
-  .map(({order}) => [order.id, orderConfirmation(order, props.now)])));
+  .map(({order}) => [order.id, orderConfirmation(order, props.now, props.worker)])));
 </script>
 
 <template>
@@ -70,7 +74,7 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
       </view>
     </scroll-view>
 
-    <view v-for="card in cards" :key="card.order.id" class="order-list-card" @tap="emit('open', card.order)">
+    <view v-for="card in cards" :key="card.order.id" class="order-list-card" @touchstart="copying.begin()" @tap="!copying.consume() && emit('open', card.order)">
       <view class="order-card-head">
         <view class="order-card-heading">
           <view class="order-card-title">{{ card.order.productTitle || `${card.order.gameName} · ${serviceLabels[card.order.serviceType]}` }}</view>
@@ -82,13 +86,14 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
       </view>
 
       <view class="order-card-meta">
+        <view class="order-card-row" @longpress.stop="copying.hold(card.order.id)"><text>订单号</text><text>{{ card.order.id }}</text></view>
         <view class="order-card-row"><text>游戏区服</text><text>{{ card.order.gameName }} · {{ card.order.region }}</text></view>
         <view class="order-card-row"><text>下单时间</text><text>{{ time(card.order.createdAt) }}</text></view>
         <view v-if="card.order.preferredPlayerId" class="order-card-row">
           <text>服务安排</text><text class="order-card-invitation">定向邀请</text>
         </view>
-        <view v-if="confirmationById[card.order.id]" class="order-card-row">
-          <text>验收进度</text><text>{{ confirmationById[card.order.id]?.label }}</text>
+        <view v-if="confirmationById[card.order.id]" :class="worker?'worker-confirmation':'order-card-row'">
+          <text v-if="!props.worker">验收进度</text><text>{{ confirmationById[card.order.id]?.label }}</text>
         </view>
       </view>
 
@@ -99,6 +104,7 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
           <text v-if="card.income" class="order-card-income" :class="{'is-hold': card.income.status === 'frozen'}">{{ card.income.label }}</text>
         </view>
         <view class="order-card-actions">
+          <button v-if="card.canRelease" class="order-details" :disabled="busy" hover-class="club-pressed" @tap.stop="emit('release', card.order)">取消接单</button>
           <button class="order-details" hover-class="club-pressed" @tap.stop="emit('open', card.order)">
             查看详情 <text class="order-details-arrow">›</text>
           </button>
@@ -180,6 +186,7 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
 .order-card-status.is-cancelled { background: var(--club-bg); color: var(--club-secondary); }
 .order-card-status.is-hold { background: var(--club-bg); color: var(--club-warning); }
 .order-card-meta { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; }
+.worker-confirmation { color:var(--club-purple);line-height:1.6;font-size:13px;overflow-wrap:anywhere; }
 .order-card-row { display: flex; gap: 8px; font-size: 12px; line-height: 1.55; }
 .order-card-row > text:first-child { flex: 0 0 66px; color: var(--club-secondary); }
 .order-card-row > text:last-child { flex: 1; min-width: 0; color: var(--club-text); overflow-wrap: anywhere; }

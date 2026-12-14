@@ -5,7 +5,7 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.1**，前后端均未正式发布 |
-| 结构版本 | 代码及公网均为 **Flyway V27**，和产品版本独立 |
+| 结构版本 | 本地 **Flyway V28**，上次记录的公网版本为 V27，本次未执行公网迁移 |
 | 核对日期 / 初始源码基线 | 2026-12-06，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 共 **38 张业务表**及 **1 张 Flyway 迁移历史表**，记录字段、主键、唯一约束、外键、索引和用途 |
@@ -427,7 +427,7 @@ flowchart LR
 | `name` | `VARCHAR(60)` | 非空；未设默认 | — | 申请时名称快照。 |
 | `service_type` | `VARCHAR(12)` | 非空；未设默认 | — | 申请组队 hourly 或护航 escort。 |
 | `game_ids` | `VARCHAR(500)` | 非空；未设默认 | — | JSON 数组文本；当前新申请严格一个游戏。 |
-| `introduction` | `VARCHAR(500)` | 非空；未设默认 | — | 经验与说明，接口要求10～500字。 |
+| `introduction` | `VARCHAR(500)` | 非空；未设默认 | — | 历史入驻申请说明。新客户端不再填写，服务端写入空串。 |
 | `status` | `VARCHAR(16)` | 非空；未设默认 | — | pending资料待审 / assessment考核中 / approved通过 / rejected拒绝。 |
 | `active_key` | `VARCHAR(120)` | 可空；未设默认 | UK | 进行中去重键“用户:类型:游戏”；处理中唯一，处理完成后置NULL。 |
 | `score` | `INT` | 可空；未设默认 | — | 考核成绩，可空；通过要求60～100。 |
@@ -1137,3 +1137,24 @@ RDS 手工快照 `3265555731` 成功后，在公网写入暂停期间执行单�
 ### 2026-12-09 虚拟支付收入取消额外 3 天平台冻结 V27
 
 - **V27**（[`V27__Release_verified_virtual_income.sql`](../../server/src/main/resources/db/migration/V27__Release_verified_virtual_income.sql)）将既有 `virtual_pending` 记录及已完成微信虚拟支付对账分配的 `real` 记录的 `release_at` 调整回 `club_order.finished_at`，不再在微信结算通过后额外等待满 72 小时。2026-12-09 15:50（上海时间）已在生产完成（恢复点 RDS 手工快照 `3269757250`，发布目录 `20261209-virtual-instant-225e656`，耗时 0.068s）。
+
+
+### 2026-12-14 入驻身份、语音简介和游戏ID（1.0.1 开发基线，V28）
+
+[Java 迁移](../../server/src/main/java/db/migration/V28__Member_enrollment.java) 与 [建表和加列脚本](../../server/src/main/resources/db/schema/member-enrollment-v28.sql) 配套使用。
+
+| 表及字段 | 类型、约束与来源 |
+|---|---|
+| `member_enrollment.player_id` | VARCHAR(48) 主键，外键指向 `service_profile.id`，一名成员一条 |
+| `member_enrollment.nickname_key` | CHAR(64) 非空唯一。对 `service_profile.name` 作 NFKC 归一化、去前后空白和小写转换后计算 SHA-256，独立于 `club_user.name` |
+| `member_enrollment.phone_cipher` | VARCHAR(512) 可空。新入驻必填并加密，旧档无手机号时在下一次申请补填 |
+| `member_voice.player_id` | VARCHAR(48) 主键，外键指向 `service_profile.id`。删除简介即删除此行 |
+| `member_voice.clip`、`duration_ms` | MEDIUMBLOB 和 INTEGER，均非空。WAV 文件和按采样数计算的毫秒数，最长 15000 毫秒 |
+| `club_order.game_account_enc` | VARCHAR(512) 可空。买家填写的游戏ID 密文，历史 `note` 不转换 |
+| `qualification_application.introduction` | 延用非空字段，无说明写空串。旧说明原样保留 |
+| `member_wechat_payee_qr` | 沿用已有表。本人和管理员共用同一条收款码记录，不改已申请提现的收款快照 |
+
+- 存量迁移优先处理已批准档案，再按创建时间、ID 处理其他已申请的未注销账号。以迁移时的服务名称和登录手机号密文初始化。重名按顺序追加“·2”“·3”等后缀，历史订单及账务姓名快照保持原值。普通未申请账号不预占昵称。注销时清除入驻和语音记录。
+- 取消接单和空选改派沿用 `waiting`，清除 `club_order` 上的负责人及指定成员字段，清理 `order_member`、`busy_slot`，已付款项和历史事件保留。`started_at` 继续记录开始时间，不再用于阻止组队提交完成。
+- 发布前备份并检查重复昵称及无手机号的存量档案。仅有 DML 权限时由 DBA 预建增量表和列。先停止旧版资料写入，运行 Flyway V28 完成回填和登记，再启用新服务端和资料上传代理配置，最后更新管理后台、H5 和小程序。避免新旧服务同时写入已锁定昵称。
+- 本地 H2 MySQL 兼容模式验证 V27 升级 V28、预建列、重复昵称、手机号缺失和重复运行。未在生产 RDS 执行。

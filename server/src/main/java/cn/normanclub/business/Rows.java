@@ -20,7 +20,7 @@ public final class Rows {
     public static class Order {
         public String id,productId,productTitle,bossId,bossName,gameId,gameName,region,serviceType,task;
         public String preferredPlayerId,preferredPlayerName,playerId,playerName,status,refundStatus,refundId,refundReason,refundReviewNote,note,paymentId,settlementId;
-        public String contactPhoneEnc,contactWechatEnc;
+        public String contactPhoneEnc,contactWechatEnc,gameAccountEnc;
         public int unitPrice,quantity,amount,commissionBps,earnings;public int copies=1;public Integer refundAmount;public boolean taskCompleted,memberCommission;
         public long createdAt,expiresAt,version;public Long paidAt,startedAt,finishedAt;
     }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoicePlayer from './VoicePlayer.vue';
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { qualifiedGames, type EscortProfile, type Game, type ServiceType } from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -9,7 +10,7 @@ import { useButtonKeys } from '../services/button-keys';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
 const props = defineProps<{ gameId:string; serviceType:ServiceType; games:Game[] }>();
-useButtonKeys('.escort-directory uni-button[role="button"]');
+useButtonKeys('.directory-member, .escort-directory .rail-control[role="button"]');
 const identity=useIdentity();
 const members=ref<EscortProfile[]>([]);
 const loading=ref(true), error=ref('');
@@ -136,22 +137,20 @@ function detail(member:EscortProfile) {
     <scroll-view v-else class="directory-rail" scroll-x :show-scrollbar="false"
       :scroll-into-view="scrollTarget" @scroll="trackScroll">
       <view class="directory-track" :class="{single:visible.length===1}">
-        <button v-for="member in visible" :id="anchor(member.id)" :key="member.id" class="directory-member"
+        <view v-for="member in visible" :id="anchor(member.id)" :key="member.id" class="directory-member"
           role="button" tabindex="0" hover-class="club-pressed"
           :aria-label="'查看'+member.name+'的成员详情，'+escortStatus(member)+'，'+gameNames(member)" @tap="detail(member)">
           <view class="member-top">
             <EscortAvatar :profile="member"/>
             <view class="member-identity">
-              <text class="directory-name">{{member.name}}</text>
               <text class="directory-status" :class="{available:member.available&&!member.busy}">{{escortStatus(member)}}</text>
             </view>
+            <VoicePlayer v-if="member.voiceUrl" :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
           </view>
           <view class="member-info">
-            <text class="directory-games">{{gameNames(member)}}</text>
-            <text v-if="member.bio" class="directory-bio">{{member.bio}}</text>
+            <text class="directory-bio">{{member.bio||'暂未填写个人简介'}}</text>
           </view>
-          <view class="member-detail"><text>查看详情</text><UniIcons type="arrow-right" :size="14" color="currentColor"/></view>
-        </button>
+        </view>
       </view>
     </scroll-view>
   </view>
@@ -159,30 +158,27 @@ function detail(member:EscortProfile) {
 
 <style scoped>
 .escort-directory { width:100%; min-width:0; max-width:100%; margin-top:22px; color:var(--club-text); }
-.directory-heading,.rail-controls,.rail-control,.member-top,.member-detail { display:flex; align-items:center; }
+.directory-heading,.rail-controls,.rail-control,.member-top { display:flex; align-items:center; }
 .directory-heading { gap:8px; min-height:44px; margin-bottom:6px; }
 .directory-title { font-size:19px; font-weight:750; }
-.directory-count,.directory-games,.directory-status,.directory-state { color:var(--club-secondary); }
-.directory-count,.directory-games,.directory-bio { font-size:13px; }
+.directory-count,.directory-status,.directory-state { color:var(--club-secondary); }
+.directory-count,.directory-bio { font-size:13px; }
 .rail-controls { margin-left:auto; }
 .rail-control { flex:none; justify-content:center; width:44px; height:44px; border-radius:var(--club-radius-sm); color:var(--club-text); }
 .rail-control.muted { color:var(--club-muted); opacity:.56; }
 .directory-rail { display:block; width:100%; min-width:0; max-width:100%; }
 .directory-track { display:flex; align-items:stretch; gap:12px; width:100%; min-width:0; }
-.directory-member { display:flex; flex:0 0 80%; flex-direction:column; align-items:flex-start; width:80%; min-width:0; min-height:155px; gap:13px; padding:15px; border:1px solid var(--club-border); border-radius:var(--club-radius); background:var(--club-surface); color:var(--club-text); text-align:left; white-space:normal; }
+.directory-member { display:flex; flex:0 0 80%; flex-direction:column; align-items:flex-start; width:80%; min-width:0; min-height:124px; gap:10px; cursor:pointer; padding:15px; border:1px solid var(--club-border); border-radius:var(--club-radius); background:var(--club-surface); color:var(--club-text); text-align:left; white-space:normal; }
 .single .directory-member { width:100%; flex-basis:100%; }
-.member-top { width:100%; gap:10px; --escort-avatar-size:44px; --escort-avatar-font:20px; }
+.member-top { width:100%; gap:10px; --escort-avatar-size:50px; --escort-avatar-font:20px; }
 .member-identity,.member-info { min-width:0; }
 .member-identity { flex:1; }
-.directory-name,.directory-status,.directory-games,.directory-bio { display:block; }
-.directory-name,.directory-games { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.directory-name { font-size:17px; font-weight:700; }
-.directory-status { margin-top:3px; font-size:12px; }
+.directory-status,.directory-bio { display:block; }
+.directory-status { font-size:13px; }
 .directory-status.available { color:var(--club-primary); }
 .member-info { flex:1; width:100%; }
 .directory-bio { display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; margin-top:4px; overflow-wrap:anywhere; line-height:1.45; }
-.member-detail { gap:3px; color:var(--club-primary); font-size:13px; font-weight:600; }
 .directory-state { padding:17px 14px; border:1px solid var(--club-border); border-radius:var(--club-radius); line-height:1.55; background:var(--club-surface); }
 .directory-retry { display:block; min-height:44px; padding:0 10px; color:var(--club-primary); }
-.escort-directory button:focus-visible { outline:2px solid var(--club-primary); outline-offset:-3px; }
+.directory-member:focus-visible,.escort-directory button:focus-visible { outline:2px solid var(--club-primary); outline-offset:-3px; }
 </style>

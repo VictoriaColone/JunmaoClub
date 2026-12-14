@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {copyText} from '../services/display';
 import { money, orderUnits, serviceLabels, type Order } from '@stellar/core';
 import { miniCashAmount } from '../services/mobile-amounts';
 import type { HallScope } from '../services/hall-orders';
@@ -69,7 +70,7 @@ const scopes = [
         </view>
         <view class="workbench-row">
           <text class="workbench-label">发起人</text>
-          <text class="workbench-value">{{ order.bossName }}</text>
+          <text class="workbench-value" @longpress.stop="copyText(order.bossName)">{{ order.bossName }}</text>
         </view>
         <view v-if="scope === 'private'" class="workbench-row">
           <text class="workbench-label">类型</text>

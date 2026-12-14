@@ -44,7 +44,7 @@ public class OrderService {
     }
     private String nonAll(String value){return value==null||value.isBlank()||value.equals("all")?null:value;}
     @Transactional public Map<String,Object> create(Actor a,Map<String,Object> body,String requestKey){
-        a.user();Inputs in=new Inputs(body,"productId","serviceType","task","taskPrice","gameId","region","playerId","quantity","copies","note","contactPhone","contactWechat");
+        a.user();Inputs in=new Inputs(body,"productId","serviceType","task","taskPrice","gameId","region","playerId","quantity","copies","note","gameAccount","contactPhone","contactWechat");
         require(requestKey!=null&&requestKey.matches("[A-Za-z0-9_-]{8,80}"),400,"创建订单需要有效的 Idempotency-Key");
         users.lockUser(a.id());identities.requireOrdering(a);String hash=Crypto.sha256(services.encode(new TreeMap<>(body)));Request previous=db.request(a.id(),requestKey);
         if(previous!=null){require(previous.requestHash.equals(hash),409,"同一请求号不能用于不同订单内容");return views.view(db.order(previous.orderId),a);}
@@ -66,6 +66,9 @@ public class OrderService {
         String digits=phone.replaceAll("[^0-9]","");
         require(phone.matches("\\+?[0-9][0-9 -]{5,23}")&&digits.length()>=7&&digits.length()<=15,400,"请填写有效联系电话（手机或座机）");
         Order o=new Order();o.id=Crypto.id("NC_");o.productId=product.id;o.productTitle=ClubBrand.catalogTitle(product.title);o.bossId=a.id();o.bossName=a.name();o.gameId=gameId;o.gameName=(String)game.get("name");o.region=region;o.serviceType=type;o.task=escort?product.task:"";o.unitPrice=product.price;o.quantity=quantity;o.copies=copies;o.amount=Math.multiplyExact(Math.multiplyExact(o.unitPrice,quantity),copies);o.commissionBps=2000;o.memberCommission=true;o.earnings=CommissionAmounts.net(o.amount,o.commissionBps);o.status="unpaid";o.refundStatus="none";o.note=in.optional("note",200);o.contactPhoneEnc=crypto.encrypt(phone);o.contactWechatEnc=wechat.isEmpty()?null:crypto.encrypt(wechat);o.createdAt=clock.millis();o.expiresAt=o.createdAt+600_000;
+        String account=in.optional("gameAccount",80);
+        require(account.codePoints().noneMatch(Character::isISOControl),400,"游戏ID不能包含控制字符");
+        o.gameAccountEnc=account.isEmpty()?null:crypto.encrypt(account);
         if(in.has("playerId")){
             Profile invitee=services.lockInvitee(in.text("playerId",1,48),a.id(),type,gameId);
             o.preferredPlayerId=invitee.id;o.preferredPlayerName=invitee.name;
@@ -78,17 +81,31 @@ public class OrderService {
         Order o=db.lock(Inputs.identifier(id));require(o!=null,404,"订单不存在");
         switch(action){
             case "pay" -> throw new ApiException(503,"支付渠道尚未接入，请通过支付尝试接口查询渠道状态");
+            case "release" -> {
+                lead(o,a);
+                Inputs input = new Inputs(body,"version");
+                checkVersion(o,input);
+                require("accepted".equals(o.status),409,"仅开始服务前可以取消接单");
+                returnToHall(o,o.playerName);
+            }
             case "accept","assign" -> {
-                Inputs in=new Inputs(body,"playerId","reason");boolean assign=action.equals("assign");if(assign)a.roles("admin","customer_service");else a.user();
+                Inputs in=new Inputs(body,"playerId","reason","version");boolean assign=action.equals("assign");if(assign)a.roles("admin","customer_service");else a.user();
                 require(o.paidAt!=null&&Set.of("waiting","accepted").contains(o.status)&&!frozen(o),409,"当前订单不可接取或改派");if(!assign)require(o.status.equals("waiting"),409,"订单已被接取");
+                if (assign) {
+                    checkVersion(o,in);
+                    if (in.optional("playerId",48).isEmpty()) {
+                        returnToHall(o,a.name());
+                        break;
+                    }
+                }
                 String pid=assign?in.text("playerId",1,48):a.playerId();Profile p=catalog.lockProfile(pid);validMember(o,p);if(!assign)require(o.preferredPlayerId==null||o.preferredPlayerId.equals(pid),403,"这是其他成员的指定邀请");
                 if(Objects.equals(o.playerId,pid)&&o.status.equals("accepted"))return views.view(o,a);
                 String reason=in.optional("reason",200);require(db.busy(pid)==null,409,"该成员还有未完成订单");
-                String previous=o.playerName;db.release(o.id);db.clearMembers(o.id);db.occupy(pid,o.id);add(o,p,0);o.playerId=p.id;o.playerName=p.name;o.status="accepted";event(o,a.name(),previous==null?"成员已接单":"订单已改派",(previous==null?"":previous+" → ")+p.name+(reason.isEmpty()?"":" · "+reason));
+                String previous=o.playerName;db.release(o.id);db.clearMembers(o.id);db.occupy(pid,o.id);add(o,p,0);o.playerId=p.id;o.playerName=p.name;o.status="accepted";event(o,assign?a.name():p.name,previous==null?"成员已接单":"订单已改派",(previous==null?"":previous+" → ")+p.name+(reason.isEmpty()?"":" · "+reason));
             }
-            case "add-assistant" -> {Inputs in=new Inputs(body,"playerId");lead(o,a);require(o.serviceType.equals("escort")&&o.status.equals("accepted")&&!frozen(o),409,"仅待开始的护航订单可以添加副手");List<Member> members=db.members(o.id);require(members.size()<8,409,"协作人数已达上限");Profile p=catalog.lockProfile(in.text("playerId",1,48));validMember(o,p);require(members.stream().noneMatch(m->m.playerId.equals(p.id))&&db.busy(p.id)==null,409,"该成员已加入协作或另有未完成订单");db.occupy(p.id,o.id);add(o,p,members.stream().mapToInt(m->m.position).max().orElse(0)+1);event(o,a.name(),"已添加副手",p.name+(o.memberCommission?" · 服务金额均分后按各自比例抽佣":" · 沿用旧订单净报酬均分规则"));}
-            case "remove-assistant" -> {Inputs in=new Inputs(body,"playerId");lead(o,a);require(o.serviceType.equals("escort")&&o.status.equals("accepted")&&!frozen(o),409,"当前不可变更协作成员");String pid=in.text("playerId",1,48);require(!pid.equals(o.playerId)&&db.members(o.id).stream().anyMatch(m->m.playerId.equals(pid)),400,"只能移除已加入的副手");db.removeMember(o.id,pid);db.releaseMember(o.id,pid);event(o,a.name(),"已移除副手",null);}
-            case "start" -> {new Inputs(body);lead(o,a);require(o.status.equals("accepted")&&!frozen(o),409,"当前无法开始服务");o.status="serving";o.startedAt=clock.millis();event(o,a.name(),"服务已开始",null);}
+            case "add-assistant" -> {Inputs in=new Inputs(body,"playerId");lead(o,a);require(o.serviceType.equals("escort")&&o.status.equals("accepted")&&!frozen(o),409,"仅待开始的护航订单可以添加副手");List<Member> members=db.members(o.id);require(members.size()<8,409,"协作人数已达上限");Profile p=catalog.lockProfile(in.text("playerId",1,48));validMember(o,p);require(members.stream().noneMatch(m->m.playerId.equals(p.id))&&db.busy(p.id)==null,409,"该成员已加入协作或另有未完成订单");db.occupy(p.id,o.id);add(o,p,members.stream().mapToInt(m->m.position).max().orElse(0)+1);event(o,o.playerName,"已添加副手",p.name+(o.memberCommission?" · 服务金额均分后按各自比例抽佣":" · 沿用旧订单净报酬均分规则"));}
+            case "remove-assistant" -> {Inputs in=new Inputs(body,"playerId");lead(o,a);require(o.serviceType.equals("escort")&&o.status.equals("accepted")&&!frozen(o),409,"当前不可变更协作成员");String pid=in.text("playerId",1,48);require(!pid.equals(o.playerId)&&db.members(o.id).stream().anyMatch(m->m.playerId.equals(pid)),400,"只能移除已加入的副手");db.removeMember(o.id,pid);db.releaseMember(o.id,pid);event(o,o.playerName,"已移除副手",null);}
+            case "start" -> {new Inputs(body);lead(o,a);require(o.status.equals("accepted")&&!frozen(o),409,"当前无法开始服务");o.status="serving";o.startedAt=clock.millis();event(o,o.playerName,"服务已开始",null);}
             case "finish" -> {
                 Inputs in = new Inputs(body,"note","taskCompleted");
                 lead(o,a);
@@ -96,12 +113,10 @@ public class OrderService {
                 if(o.serviceType.equals("escort")){
                     require(in.bool("taskCompleted"),400,"请确认任务已经达成");
                     o.taskCompleted = true;
-                }else{
-                    require(o.startedAt!=null&&clock.millis()-o.startedAt>=o.quantity*(long)o.copies*3_600_000L,409,"约定时长尚未完成");
                 }
                 String legacyNote = in.optional("note",200);
                 o.status = "confirming";
-                long submittedAt=event(o,a.name(),OrderMapper.COMPLETION_SUBMITTED_EVENT,legacyNote.isEmpty()?null:legacyNote);
+                long submittedAt=event(o,o.playerName,OrderMapper.COMPLETION_SUBMITTED_EVENT,legacyNote.isEmpty()?null:legacyNote);
                 tasks.enqueue("AUTO_CONFIRM_ORDER",o.id,submittedAt+AUTO_CONFIRM_DELAY_MS);
             }
             case "confirm" -> {
@@ -137,6 +152,25 @@ public class OrderService {
         persistAction(o,a.name(),action);
         return views.view(db.order(o.id),a);
     }
+    private void checkVersion(Order order,Inputs input) {
+        if (input.has("version")) require(input.integer("version",0,Integer.MAX_VALUE)==order.version,409,"订单已更新，请刷新后重试");
+    }
+
+    private void returnToHall(Order order,String actor) {
+        require(order.paidAt!=null && order.startedAt==null && order.settlementId==null && !frozen(order)
+            && ("accepted".equals(order.status) || ("waiting".equals(order.status) && order.preferredPlayerId!=null)),
+            409,"仅待开始或定向待接单的订单可以退回大厅");
+        db.release(order.id);
+        db.clearMembers(order.id);
+        order.playerId=null;
+        order.playerName=null;
+        order.preferredPlayerId=null;
+        order.preferredPlayerName=null;
+        order.earnings=CommissionAmounts.net(CommissionAmounts.revenue(order),order.commissionBps);
+        order.status="waiting";
+        event(order,actor,"订单已退回接单大厅",null);
+    }
+
     private void persistAction(Order o,String actor,String action){
         if(o.memberCommission&&!db.members(o.id).isEmpty())o.earnings=CommissionAmounts.total(o,db.members(o.id));
         require(db.update(o)==1,409,"订单已更新，请刷新后重试");pool.changed();services.statusChanged();audit.record(actor,"订单操作："+action,o.id,"状态："+o.status+"；售后："+o.refundStatus);

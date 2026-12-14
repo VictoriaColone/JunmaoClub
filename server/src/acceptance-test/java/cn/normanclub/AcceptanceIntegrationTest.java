@@ -147,13 +147,12 @@ class AcceptanceIntegrationTest {
         login("user","u-boss");var confirmed=request("POST","/v1/orders/"+id+"/confirm","{}","user");assertEquals(200,confirmed.statusCode(),confirmed.body());assertEquals("credited",json.readTree(confirmed.body()).path("data").path("settlementStatus").asText());
         login("admin","");var list=request("GET","/v1/orders",null,"staff");assertEquals(200,list.statusCode());assertTrue(list.body().contains(id));
     }
-    @Test void hourlyFastForwardAndRefundStillUseDatabaseStateAndChannelConfirmation()throws Exception{
+    @Test void hourlyImmediateFinishAndRefundUseDatabaseStateAndChannelConfirmation()throws Exception{
         login("user","u-boss");
         var created=request("POST","/v1/orders","{\"gameId\":\"delta\",\"region\":\"国服\",\"serviceType\":\"hourly\",\"contactPhone\":\"13800000000\",\"quantity\":1}","user");assertEquals(200,created.statusCode(),created.body());String id=json.readTree(created.body()).path("data").path("id").asText();
         assertEquals(200,request("POST","/v1/acceptance/orders/"+id+"/pay","{}","user").statusCode());
         login("user","u-hourly");assertEquals(200,request("POST","/v1/orders/"+id+"/accept","{}","user").statusCode());assertEquals(200,request("POST","/v1/orders/"+id+"/start","{}","user").statusCode());
-        assertEquals(409,request("POST","/v1/orders/"+id+"/finish","{\"note\":\"还没有达到服务时长\"}","user").statusCode());
-        assertEquals(200,request("POST","/v1/acceptance/orders/"+id+"/demo-elapse","{}","user").statusCode());assertEquals(200,request("POST","/v1/orders/"+id+"/finish","{\"note\":\"时长验收已完成\"}","user").statusCode());
+        assertEquals(200,request("POST","/v1/orders/"+id+"/finish","{}","user").statusCode());
         login("user","u-boss");assertEquals(200,request("POST","/v1/orders/"+id+"/refund","{\"amount\":1000,\"reason\":\"内部验收部分退款流程\"}","user").statusCode());
         login("admin","");var reviewed=request("POST","/v1/orders/"+id+"/review-refund","{\"approve\":true,\"note\":\"同意验收退款\"}","staff");assertEquals(200,reviewed.statusCode(),reviewed.body());
         var reviewing=json.readTree(reviewed.body()).path("data");assertEquals("processing",reviewing.path("refundStatus").asText());assertTrue(payments.processRefund(reviewing.path("refundId").asText()));

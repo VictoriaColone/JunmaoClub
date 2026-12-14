@@ -94,7 +94,8 @@ button{margin:0;font:inherit;line-height:1.4;border:0;border-radius:0;padding:0;
 .qualification-state{font-size:11px;color:var(--club-secondary);line-height:1.8;margin:4px 0 10px}
 .certified .qualification-state,.qualification-access{color:var(--club-primary)}
 .qualification-access{font-size:10px;line-height:1.8;margin-top:auto}
-.qualification-cell>.secondary{width:100%;margin-top:auto;font-size:11px;padding:7px 4px;line-height:1.5;min-height:32px}
+.qualification-cell>.secondary{width:100%;margin-top:auto;font-size:12px;padding:7px 4px;line-height:1.5;min-height:44px}
+.qualification-cell>.secondary[disabled]{color:var(--club-secondary);background:var(--club-surface);border-color:var(--club-border);opacity:1}
 .qualification-feedback{font-size:10px;color:var(--club-secondary);line-height:1.7;margin-bottom:12px;overflow-wrap:anywhere}
 .apply-scope{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid var(--club-border);border-radius:12px;background:var(--club-surface);margin:20px 0}
 .apply-scope>view{font-size:15px;font-weight:600}.apply-scope text{display:block;color:var(--club-secondary);font-size:11px;line-height:1.7;font-weight:400;margin-top:4px}

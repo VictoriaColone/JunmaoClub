@@ -27,7 +27,7 @@ public interface AccountProfileMapper {
     @Update("UPDATE club_user SET default_wechat_cipher=#{cipher} WHERE id=#{id}")
     void defaultWechat(String id, String cipher);
 
-    @Update("UPDATE service_profile SET name=#{name} WHERE user_id=#{id}")
+    @Update("UPDATE service_profile SET name=#{name} WHERE user_id=#{id} AND NOT EXISTS (SELECT 1 FROM member_enrollment e WHERE e.player_id=service_profile.id)")
     void escortName(String id, String name);
 
     @Update("UPDATE service_profile SET bio=#{bio} WHERE user_id=#{id}")

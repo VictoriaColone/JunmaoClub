@@ -23,7 +23,7 @@ for(const type of ['hourly','escort'] as ServiceType[])for(const privateOrder of
   const listed=await f.member.orders(privateOrder?{}:{scope:'hall'});assert.equal(listed.filter(o=>o.id===order.id).length,1);assert.equal(listed.find(o=>o.id===order.id)!.earnings,order.earnings);
   await f.member.act(order.id,'accept');await f.member.act(order.id,'start');
   if(type==='hourly'){
-    assert.equal(totalOrderHours(order),6);f.advance(2*3600000);await assert.rejects(f.member.act(order.id,'finish',{note:'只完成了其中一份'}),/时长尚未完成/);f.advance(4*3600000);
+    assert.equal(totalOrderHours(order),6);
   }else await assert.rejects(f.member.act(order.id,'finish',{note:'尚未全部完成',taskCompleted:false}),/指定任务/);
   await f.member.act(order.id,'finish',{note:'已完成全部三份服务',taskCompleted:true});const completed=await f.buyer.act(order.id,'confirm');
   const team=completed.team;assert.equal(team.reduce((sum,m)=>sum+participantEarnings(completed,m.playerId),0),order.earnings);

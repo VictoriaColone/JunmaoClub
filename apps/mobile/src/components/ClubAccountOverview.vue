@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {copyText, previewPicture} from '../services/display';
 import {computed} from 'vue';
 import {CLUB_NAME} from '@stellar/core';
 import {useButtonKeys} from '../services/button-keys';
@@ -44,12 +45,12 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
   <view class="club-account" :class="{'club-account-worker':isWorker}">
     <view class="club-account-profile">
       <view class="club-account-profile-head">
-        <view class="club-account-avatar" aria-hidden="true">
-          <image v-if="avatar" class="club-account-picture" :src="avatar" mode="aspectFill"/>
+        <view class="club-account-avatar">
+          <image v-if="avatar" class="club-account-picture" aria-label="查看头像大图" @tap.stop="previewPicture(avatar)" :src="avatar" mode="aspectFill"/>
           <text v-else>{{initial}}</text>
         </view>
         <view class="club-account-profile-copy">
-          <view class="club-account-name">{{name}}</view>
+          <view class="club-account-name" @longpress.stop="copyText(name)">{{name}}</view>
           <view v-if="isWorker && bio" class="club-account-welcome club-account-bio">{{bio}}</view>
           <view v-else class="club-account-welcome">欢迎加入{{CLUB_NAME}}</view>
         </view>

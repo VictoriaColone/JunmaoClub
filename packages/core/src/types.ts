@@ -5,6 +5,8 @@ export type ProductUpdate = Partial<Pick<Product,'title'|'description'|'price'|'
 export const isClubProduct=(product:Product)=>product.sellerType==='club';
 export type ServiceType = 'escort' | 'hourly';
 export const serviceLabels: Record<ServiceType,string> = {escort:'护航订单',hourly:'组队订单'};
+export interface MemberEnrollment { userId:string; memberNickname?:string; memberPhone?:string; qrConfigured?:boolean }
+export interface ApplicationInput { serviceType:ServiceType; gameIds:string[]; introduction?:string; expectedUserId?:string; memberNickname?:string; memberPhone?:string; qrCode?:string }
 export interface Application { id:string; userId:string; playerId:string; name:string; serviceType:ServiceType; gameIds:string[]; introduction:string; status:'pending'|'assessment'|'approved'|'rejected'; createdAt:number; score?:number; reviewNote?:string; reviewedAt?:number }
 export interface TeamMember { playerId:string; name:string; settlementId?:string; commissionBps?:number|null }
 export type Role = 'user' | 'boss' | 'player' | 'admin' | 'customer_service' | 'finance' | 'viewer';
@@ -20,11 +22,15 @@ export interface WechatSandboxPayment { attemptId:string; mode:'short_series_goo
 export interface WechatSandboxPaymentStatus { attemptId:string; status:'pending'|'paid'|'closed'|'refunded' }
 export interface Game { id: string; name: string; short: string; color: string; tagline: string; regions: string[] }
 export interface Player { id: string; userId: string; name: string; subtitle: string; gameIds: string[]; tags: string[]; rating: number; completed: number; price: number; commissionBps?:number; color: string; avatar: string; available: boolean; busy?:boolean; approved: boolean; qualifications: ServiceType[]; qualificationGames?: Partial<Record<ServiceType,string[]>>; bio: string }
-export interface AccountProfile { userId: string; nickname: string; avatar: string; defaultWechat?: string; escort: { avatar: string; bio: string } | null }
-export interface AccountProfileInput { expectedUserId: string; nickname?: string; avatar?: string; defaultWechat?: string; escort?: { avatar?: string; bio?: string } }
-export type EscortProfile = Pick<Player,'id'|'name'|'gameIds'|'qualifications'|'qualificationGames'|'available'|'bio'> & { busy: boolean; avatarUrl: string };
+export interface AccountProfile { userId: string; nickname: string; avatar: string; defaultWechat?: string; escort: { name?:string; avatar: string; bio: string; voiceUrl?:string; voiceDurationMs?:number } | null }
+export interface AccountProfileInput { expectedUserId: string; nickname?: string; avatar?: string; defaultWechat?: string; escort?: { avatar?: string; bio?: string; voicePcm?:string } }
+export type EscortProfile = Pick<Player,'id'|'name'|'gameIds'|'qualifications'|'qualificationGames'|'available'|'bio'> & { busy: boolean; avatarUrl: string; voiceUrl?:string; voiceDurationMs?:number };
 export interface ClubUser { id:string; name:string; playerId?:string }
 export interface AdminMemberDetails {
+  userAvatar?:string|null;
+  memberAvatar?:string|null;
+  memberNickname?:string|null;
+  memberPhone?:string|null;
   id:string;
   phone:string|null;
   bank:Pick<WalletBank,'bankName'|'lastFour'|'verification'>|null;
@@ -40,13 +46,13 @@ export interface AdminMemberDetails {
 export interface WechatProfile { nickname?:string|null; avatar?:string }
 export interface WechatProfileInput { nickname?:string; avatar?:string }
 export interface TimelineEvent { at: number; label: string; actor: string; note?: string }
-export interface Order { productId?:string; productTitle?:string; serviceType:ServiceType; task:string; team:TeamMember[]; startedAt?:number; autoConfirmAt?:number; demoElapsedMs?:number; taskCompleted?:boolean; id: string; bossId: string; bossName: string; gameId: string; gameName: string; region: string; playerId?: string; playerName?: string; preferredPlayerId?: string; preferredPlayerName?: string; unitPrice: number; quantity: number; copies?:number; amount: number; commissionBps: number; memberCommission?:boolean; estimatedCommissionBps?:number; earnings: number; status: OrderStatus; refundStatus: RefundStatus; refundReason?: string; refundAmount?: number; refundReviewNote?: string; note: string; contactPhone?:string; contactWechat?:string; createdAt: number; paidAt?: number; finishedAt?: number; paymentId?: string; settlementId?: string; settlementStatus?:'credited'|'paid'; timeline: TimelineEvent[] }
+export interface Order { productId?:string; productTitle?:string; serviceType:ServiceType; task:string; team:TeamMember[]; startedAt?:number; autoConfirmAt?:number; version?:number; gameAccount?:string; taskCompleted?:boolean; id: string; bossId: string; bossName: string; gameId: string; gameName: string; region: string; playerId?: string; playerName?: string; preferredPlayerId?: string; preferredPlayerName?: string; unitPrice: number; quantity: number; copies?:number; amount: number; commissionBps: number; memberCommission?:boolean; estimatedCommissionBps?:number; earnings: number; status: OrderStatus; refundStatus: RefundStatus; refundReason?: string; refundAmount?: number; refundReviewNote?: string; note: string; contactPhone?:string; contactWechat?:string; createdAt: number; paidAt?: number; finishedAt?: number; paymentId?: string; settlementId?: string; settlementStatus?:'credited'|'paid'; timeline: TimelineEvent[] }
 export interface Settlement { id: string; playerId: string; playerName: string; orderIds: string[]; amount: number; status: 'pending' | 'credited' | 'paid'; fundMode?:'real'|'simulation'|'virtual_pending'; createdAt: number; paidAt?: number }
 export interface Audit { id: string; at: number; actor: string; action: string; target: string; detail: string }
 export interface ClubSettings { name: string; commissionBps: number; unpaidTimeoutMinutes: number; announcement: string; icpBeian?: string }
-export interface Database { schema: number; products?:Product[]; catalogRevision?:number; demoIdentityAdults?:Record<string,boolean>; demoClosedAccounts?:string[]; profileAvatars?:Record<string,{user?:string;escort?:string}>; defaultWechats?:Record<string,string>; payeeQrs?:Record<string,{qrCode:string;updatedAt:number}>; applications:Application[]; revision: number; games: Game[]; players: Player[]; orders: Order[]; settlements: Settlement[]; audit: Audit[]; settings: ClubSettings; sessions: Session[]; sequence: number }
+export interface Database { enrollments?:Record<string,MemberEnrollment>; accountNames?:Record<string,string>; voices?:Record<string,string>; schema: number; products?:Product[]; catalogRevision?:number; demoIdentityAdults?:Record<string,boolean>; demoClosedAccounts?:string[]; profileAvatars?:Record<string,{user?:string;escort?:string}>; defaultWechats?:Record<string,string>; payeeQrs?:Record<string,{qrCode:string;updatedAt:number}>; applications:Application[]; revision: number; games: Game[]; players: Player[]; orders: Order[]; settlements: Settlement[]; audit: Audit[]; settings: ClubSettings; sessions: Session[]; sequence: number }
 export interface OrderFilters { status?: string; gameId?: string; query?: string; scope?: 'mine' | 'hall' | 'all'; serviceType?:ServiceType; refund?: string }
-export interface OrderInput { productId?:string; serviceType?:ServiceType; task?:string; taskPrice?:number; gameId: string; region: string; playerId?: string; quantity: number; copies?:number; contactPhone:string; contactWechat?:string; note?: string }
+export interface OrderInput { gameAccount?:string; productId?:string; serviceType?:ServiceType; task?:string; taskPrice?:number; gameId: string; region: string; playerId?: string; quantity: number; copies?:number; contactPhone:string; contactWechat?:string; note?: string }
 export interface Dashboard { todayRevenue: number; todayOrders: number; liveOrders: number; refundPending: number; pendingApplications?: number; pendingWithdrawals?: number; onlinePlayers: number; totalPlayers: number; availablePlayers: number; unassigned: number; pendingPayout: number; revenueTrend: {label: string; revenue: number; orders: number}[]; gameDistribution: {name: string; orders: number; color: string}[]; recentOrders: Order[]; activity: Audit[] }
 export interface Wallet { total: number; pending: number; settled: number; available: number; orders: Order[]; settlements: Settlement[] }
 export type WithdrawalChannel='bank'|'wechat_qr';

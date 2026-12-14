@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {copyGesture} from '../services/display';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ApiError, type EscortProfile, type Product } from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -8,6 +9,7 @@ import { useButtonKeys } from '../services/button-keys';
 import { canRecruitMember, escortStatus } from '../services/escort-catalog';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
+const copying=copyGesture();
 const props = defineProps<{ product: Product; selected: EscortProfile | null; disabled: boolean }>();
 const emit = defineEmits<{ select: [EscortProfile | null] }>();
 const identity = useIdentity();
@@ -164,10 +166,10 @@ onUnmounted(() => {
   <view class="checkout-member-picker">
     <button class="picker-trigger" role="button" :tabindex="disabled ? -1 : 0" :disabled="disabled"
       :aria-expanded="expanded" :aria-label="'选择成员，当前' + (selectedProfile?.name || '公开招募')"
-      hover-class="club-pressed" @tap="toggle">
+      hover-class="club-pressed" @touchstart="copying.begin()" @tap="!copying.consume()&&toggle()">
       <view class="trigger-summary">
         <text class="picker-title">指定成员</text>
-        <text class="picker-value">{{ selectedProfile?.name || '不指定，公开招募' }}</text>
+        <text class="picker-value" @longpress.stop="copying.hold(selectedProfile?.name)">{{ selectedProfile?.name || '不指定，公开招募' }}</text>
       </view>
       <view class="trigger-action"><text>{{ expanded ? '收起' : selected ? '更换成员' : '选择成员' }}</text>
         <UniIcons :type="expanded ? 'top' : 'bottom'" :size="15" color="currentColor"/>
@@ -199,9 +201,9 @@ onUnmounted(() => {
         <scroll-view v-if="matches.length" scroll-y class="candidate-scroll" :style="{height:resultHeight}">
           <button v-for="member in matches" :key="member.id" class="picker-row" role="radio" :disabled="disabled"
             :aria-checked="selected?.id===member.id" :tabindex="selected?.id===member.id ? 0 : -1"
-            :aria-label="member.name+'，'+escortStatus(member)" hover-class="club-pressed" @tap="select(member)">
+            :aria-label="member.name+'，'+escortStatus(member)" hover-class="club-pressed" @touchstart="copying.begin()" @tap="!copying.consume()&&select(member)">
             <EscortAvatar :profile="member"/>
-            <text class="row-name">{{ member.name }}</text>
+            <text class="row-name" @longpress.stop="copying.hold(member.name)">{{ member.name }}</text>
             <text class="row-state">{{ escortStatus(member) }}</text>
             <view class="radio-mark" :class="{checked:selected?.id===member.id}" aria-hidden="true">{{ selected?.id===member.id ? '✓' : '' }}</view>
           </button>

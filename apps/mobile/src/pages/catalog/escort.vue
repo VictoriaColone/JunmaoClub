@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import VoicePlayer from '../../components/VoicePlayer.vue';
+import {copyText} from '../../services/display';
+import {stopVoice} from '../../services/voice';
+import {backToParent} from '../../services/navigation';
 import { computed, ref, watch } from 'vue';
 import { onHide, onLoad, onResize, onShow, onUnload } from '@dcloudio/uni-app';
 import { qualifiedGames, type EscortProfile, type Game, type Product, type ServiceType } from '@stellar/core';
@@ -53,9 +57,9 @@ async function load() {
 watch(()=>identity.session?.userId,()=>{selected.value='';if(visible) void load();});
 onShow(()=>{visible=true;navigating.value=false;void load();});
 function hide(){visible=false;revision++;}
-onHide(hide);onUnload(hide);
+onHide(()=>{stopVoice();hide();});onUnload(hide);
 onResize(()=>{layout.value=getPlatformLayout();});
-function back(){uni.navigateBack({fail:()=>uni.reLaunch({url:'/pages/index/index'})});}
+function back(){backToParent();}
 async function book() {
   if(!member.value?.available || !choice.value || navigating.value) return;
   navigating.value=true;
@@ -80,11 +84,12 @@ async function book() {
             <view class="profile-head">
               <EscortAvatar :profile="member"/>
               <view class="profile-heading">
-                <view class="profile-name">{{member.name}}</view>
+                <view class="profile-name" @longpress.stop="copyText(member.name)">{{member.name}}</view>
                 <text class="profile-status" :class="{ready:member.available&&!member.busy}">{{escortStatus(member)}}</text>
               </view>
             </view>
             <view v-if="qualifiedGameNames" class="profile-qualification">{{type==='hourly'?'组队服务':'护航服务'}} · {{qualifiedGameNames}}</view>
+            <VoicePlayer v-if="member.voiceUrl" :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
             <view class="bio">{{member.bio || '暂未填写公开简介'}}</view>
           </view>
           <view class="escort-card">

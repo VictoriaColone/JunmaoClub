@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {previewPicture} from '../services/display';
 import { computed, ref, watch } from 'vue';
 import { apiRequestUrl, type EscortProfile } from '@stellar/core';
 defineOptions({options:{styleIsolation:'apply-shared'}});
@@ -17,8 +18,8 @@ watch(src, () => { failed.value = false; });
 </script>
 
 <template>
-  <view class="escort-avatar" aria-hidden="true">
-    <image v-if="src && !failed" :src="src" mode="aspectFill" lazy-load @error="failed = true"/>
+  <view class="escort-avatar">
+    <image v-if="src && !failed" @tap.stop="previewPicture(src)" aria-label="预览头像" :src="src" mode="aspectFill" lazy-load @error="failed = true"/>
     <text v-else>{{ initial }}</text>
   </view>
 </template>

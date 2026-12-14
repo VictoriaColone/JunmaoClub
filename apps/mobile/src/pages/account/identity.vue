@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {backToParent} from '../../services/navigation';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onHide, onResize, onShow } from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -39,7 +40,7 @@ let revision = 0;
 let visibilityCheck = 0;
 
 function back() {
-  uni.navigateBack({fail: () => uni.reLaunch({url: '/pages/index/index'})});
+  backToParent();
 }
 function clearDraft() {
   name.value = '';

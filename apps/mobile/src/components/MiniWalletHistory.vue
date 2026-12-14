@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {backToParent} from '../services/navigation';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import { ApiError, time, withdrawalLabels, type MemberWallet } from '@stellar/core';
@@ -24,7 +25,7 @@ let revision = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function back() {
-  uni.navigateBack({fail: () => uni.redirectTo({url: '/pages/account/wallet'})});
+  backToParent('/pages/account/wallet');
 }
 async function load() {
   clearTimeout(timer);

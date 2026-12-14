@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {vCopyOnHold} from '../copy-on-hold';
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { ApiError, time, type AdminMemberDetails, type ClubUser } from '@stellar/core';
@@ -109,8 +110,8 @@ onBeforeUnmount(clearDetails);
     destroy-on-close @close="clearDetails" @update:model-value="onVisibilityChange">
     <template v-if="member">
       <div class="member-heading">
-        <strong>{{member.name}}</strong>
-        <p>{{member.id}}</p>
+        <strong v-copy-on-hold="member.name">{{member.name}}</strong>
+        <p v-copy-on-hold="member.id">{{member.id}}</p>
       </div>
       <div v-if="loading" class="member-feedback" role="status">正在加载成员资料…</div>
       <div v-else-if="error" class="member-feedback" role="alert">
@@ -118,7 +119,11 @@ onBeforeUnmount(clearDetails);
         <el-button link type="primary" @click="loadDetails">重试</el-button>
       </div>
       <dl v-else-if="details" class="member-fields">
-        <div><dt>注册手机号</dt><dd>{{details.phone||'未登记'}}</dd></div>
+        <div v-if="details.userAvatar"><dt>用户头像</dt><dd><el-image :src="details.userAvatar" alt="用户头像" fit="cover" class="member-photo" :preview-src-list="[details.userAvatar]" preview-teleported/></dd></div>
+        <div v-if="details.memberAvatar"><dt>护航头像</dt><dd><el-image :src="details.memberAvatar" alt="护航头像" fit="cover" class="member-photo" :preview-src-list="[details.memberAvatar]" preview-teleported/></dd></div>
+        <div v-if="details.memberNickname"><dt>入驻昵称</dt><dd v-copy-on-hold="details.memberNickname||undefined">{{details.memberNickname}}</dd></div>
+        <div v-if="details.memberNickname"><dt>入驻手机号</dt><dd v-copy-on-hold="details.memberPhone||undefined">{{details.memberPhone||'待补充'}}</dd></div>
+        <div><dt>注册手机号</dt><dd v-copy-on-hold="details.phone||undefined">{{details.phone||'未登记'}}</dd></div>
         <div>
           <dt>收款银行卡</dt>
           <dd v-if="details.bank">
@@ -128,7 +133,7 @@ onBeforeUnmount(clearDetails);
           <dd v-else>未绑定</dd>
         </div>
         <div><dt>小程序微信</dt><dd>{{details.wechatBound?(details.wechatNickname||'已绑定'):details.wechatBound===false?'未绑定':'—'}}</dd></div>
-        <div><dt>默认微信号</dt><dd>{{details.contactWechat||'未填写'}}</dd></div>
+        <div><dt>默认微信号</dt><dd v-copy-on-hold="details.contactWechat||undefined">{{details.contactWechat||'未填写'}}</dd></div>
         <div v-if="details.isPlayer">
           <dt>微信收款码</dt>
           <dd>
@@ -172,6 +177,7 @@ onBeforeUnmount(clearDetails);
 </template>
 
 <style scoped>
+.member-photo{width:52px;height:52px;border-radius:12px;cursor:zoom-in}
 .member-heading { margin-bottom: 18px; }
 .member-heading strong { color: var(--club-text); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 .member-heading p { margin-top: 4px; color: var(--club-secondary); font-size: 12px; overflow-wrap: anywhere; }

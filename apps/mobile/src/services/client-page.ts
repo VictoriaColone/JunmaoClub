@@ -9,7 +9,7 @@ export function useClientPage(){
   onShow(()=>clientPage.value?.showPage());
   onHide(()=>clientPage.value?.hidePage());
   onResize(()=>clientPage.value?.resizePage());
-  onBackPress(()=>clientPage.value?.handleBack()??false);
+  onBackPress(event=>event.from==='navigateBack'?false:clientPage.value?.handleBack()??false);
   function sharePage(){
     return clientPage.value?.sharePage()??{title:CLUB_NAME+' · 好游戏，一起出发',path:'/pages/index/index'};
   }

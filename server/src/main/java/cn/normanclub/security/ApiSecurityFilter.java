@@ -36,7 +36,9 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         String requestId=UUID.randomUUID().toString();request.setAttribute("requestId",requestId);response.setHeader("X-Request-ID",requestId);response.setHeader("Cache-Control","no-store");
         try{
             require(Set.of("GET","POST","PATCH","DELETE","OPTIONS").contains(request.getMethod()),405,"请求方法不支持");
-            require(request.getContentLengthLong()<=65_536,413,"请求内容过大");
+            int bodyLimit = "/v1/account/profile".equals(request.getRequestURI())
+                && Set.of("POST","PATCH").contains(request.getMethod()) ? 768 * 1024 : 65_536;
+            require(request.getContentLengthLong()<=bodyLimit,413,"请求内容过大");
             String origin=request.getHeader("Origin");require(origin==null||config.allowedOrigins.contains(origin),403,"请求来源不受信任");
             String clientType=request.getHeader("X-Client-Type");
             String path=request.getRequestURI();
@@ -73,7 +75,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                 }
             }
             String override=request.getHeader("X-HTTP-Method-Override");
-            HttpServletRequest bounded=new BoundedRequest(request);
+            HttpServletRequest bounded=new BoundedRequest(request,bodyLimit);
             if(override!=null){
                 require(request.getMethod().equals("POST")&&override.equals("PATCH")
                         &&(request.getRequestURI().matches("/v1/admin/players/[A-Za-z0-9_-]+")
@@ -84,12 +86,13 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         }catch(ApiException ex){response.setStatus(ex.status);response.setContentType("application/json;charset=UTF-8");json.writeValue(response.getOutputStream(),new ApiResponse<>(ex.status,ex.getMessage(),null,requestId));}
     }
     static class BoundedRequest extends HttpServletRequestWrapper {
-        BoundedRequest(HttpServletRequest request){super(request);}
+        private final int limit;
+        BoundedRequest(HttpServletRequest request,int limit){super(request);this.limit=limit;}
         @Override public ServletInputStream getInputStream()throws IOException {
             ServletInputStream input=super.getInputStream();return new ServletInputStream(){int read;
-                private void count(int n)throws IOException{read+=Math.max(n,0);if(read>65_536)throw new IOException("Request body exceeds limit");}
+                private void count(int n)throws IOException{read+=Math.max(n,0);if(read>limit)throw new IOException("Request body exceeds limit");}
                 @Override public int read()throws IOException{int n=input.read();if(n>=0)count(1);return n;}
-                @Override public int read(byte[] b,int off,int len)throws IOException{int n=input.read(b,off,Math.min(len,65_537-read));count(n);return n;}
+                @Override public int read(byte[] b,int off,int len)throws IOException{int n=input.read(b,off,Math.min(len,limit+1-read));count(n);return n;}
                 @Override public boolean isFinished(){return input.isFinished();}@Override public boolean isReady(){return input.isReady();}@Override public void setReadListener(ReadListener listener){input.setReadListener(listener);}
             };
         }

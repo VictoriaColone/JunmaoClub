@@ -1,7 +1,7 @@
 import { createMockTransport, ApiError } from './mock';
 import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import { isClubProduct } from './types';
-import type {AccountProfile,AccountProfileInput,EscortProfile} from './types';
+import type {MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
 import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
 export class ClubApi {
@@ -116,7 +116,9 @@ export class ClubApi {
   adminProducts(){return this.request<Product[]>('GET','/v1/admin/products');}
   createProduct(product:ProductCreate){return this.request<Product>('POST','/v1/admin/products',product);}
   updateProduct(id:string,changes:ProductUpdate){return this.request<Product>('PATCH',`/v1/admin/products/${encodeURIComponent(id)}`,changes);}
-  apply(input:{serviceType:ServiceType;gameIds:string[];introduction:string}){return this.request<Application>('POST','/v1/applications',input);}
+  enrollment(){return this.request<MemberEnrollment>('GET','/v1/account/enrollment');}
+  saveEnrollmentQr(expectedUserId:string,qrCode:string){return this.request<MemberEnrollment>('POST','/v1/account/enrollment/qr',{expectedUserId,qrCode});}
+  apply(input:ApplicationInput){return this.request<Application>('POST','/v1/applications',input);}
   reviewApplication(id:string,input:{status:'approved';score:number;note?:string}|{status:'assessment'|'rejected';score?:number;note?:string}){return this.request<Application>('POST',`/v1/admin/applications/${id}/review`,input);}
   /** @deprecated 接单状态仅由平台管理；旧用户写接口始终返回403。 */
   availability(available:boolean){return this.request<Player>('POST','/v1/player/availability',{available});}
@@ -171,7 +173,7 @@ export function createAcceptanceTransport(baseUrl:string,audience:'user'|'staff'
   const http=createHttpTransport(baseUrl,audience);
   return <T>(method:string,path:string,body?:unknown,token?:string,idempotencyKey?:string)=>{
     if(path==='/v1/auth/mock-login'){if(audience==='staff')throw new ApiError(403,'管理后台请使用账号密码登录');path='/v1/auth/sms/login/acceptance';}
-    else if(method==='POST'&&/^\/v1\/orders\/[A-Za-z0-9_-]+\/(pay|demo-elapse)$/.test(path))path=path.replace('/v1/orders/','/v1/acceptance/orders/');
+    else if(method==='POST'&&/^\/v1\/orders\/[A-Za-z0-9_-]+\/pay$/.test(path))path=path.replace('/v1/orders/','/v1/acceptance/orders/');
     return http<T>(method,path,body,token,idempotencyKey);
   };
 }

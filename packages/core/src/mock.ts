@@ -3,7 +3,7 @@ import {parseMockPath,shanghaiDay} from './runtime';
 import { CLUB_NAME, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import {createClubProducts,clubProductId} from './club-products';
 import {isClubProduct} from './types';
-import { canServe, qualifiedGames, orderMembers, participantEarnings, totalMemberEarnings, orderRevenue, totalOrderHours, MAX_ORDER_COPIES, validContactPhone, isStaff, type ApiResponse, type Audit, type Database, type Dashboard, type Order, type OrderInput, type Product, type Role, type Session, type StorageAdapter, type Transport, type Wallet } from './types';
+import { canServe, qualifiedGames, orderMembers, participantEarnings, totalMemberEarnings, orderRevenue, MAX_ORDER_COPIES, validContactPhone, isStaff, type ApiResponse, type Audit, type Database, type Dashboard, type Order, type OrderInput, type Product, type Role, type Session, type StorageAdapter, type Transport, type Wallet } from './types';
 export class ApiError extends Error { constructor(public code: number,message: string){super(message);this.name='ApiError';} }
 export class MemoryStorage implements StorageAdapter { private data=new Map<string,string>(); getItem(k:string){return this.data.get(k)??null;} setItem(k:string,v:string){this.data.set(k,v);} }
 const clone=<T>(data:T):T=>JSON.parse(JSON.stringify(data));
@@ -161,12 +161,25 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
   function dispatch(method:string,path:string,body:any={},token?:string):ApiResponse<unknown>{
     const db=read();expire(db);if(autoSettle(db))save(db);const {route,query:q}=parseMockPath(path);let data:unknown;
     const closedAccounts=db.demoClosedAccounts??[];
+    const enrollments=db.enrollments??(db.enrollments={});
+    const accounts=db.accountNames??(db.accountNames={});
+    const voices=db.voices??(db.voices={});
+    const voiceInfo=(userId:string)=>{
+      const clip=voices[userId];
+      return clip?{voiceUrl:'mock-pcm:'+clip,voiceDurationMs:Math.ceil(clip.replace(/=+$/,'').length*3/128)}:{};
+    };
+    for(const player of db.players){
+      if(closedAccounts.includes(player.userId))continue;
+      accounts[player.userId]??=player.name;
+      if(hasQualification(player)||db.applications.some(a=>a.userId===player.userId))
+        enrollments[player.userId]??={userId:player.userId,memberNickname:player.name,memberPhone:'13800000000'};
+    }
     if(route==='/v1/auth/mock-login'&&method==='POST'){
       const roles:Role[]=['user','boss','player','admin','customer_service','finance','viewer'];check(roles.includes(body.role),'请选择有效的演示身份');
       const identities:Record<Role, Omit<Session,'token'|'role'>>={user:{userId:'u-boss',name:'林序',playerId:'p0'},boss:{userId:'u-boss',name:'林序'},player:{userId:'u-player',name:'岚',playerId:'p1'},admin:{userId:'u-admin',name:'陈安'},customer_service:{userId:'u-cs',name:'许知'},finance:{userId:'u-finance',name:'沈禾'},viewer:{userId:'u-viewer',name:'只读访客'}};
       let identity=identities[body.role as Role];if(body.role==='user'&&body.accountId){const p=db.players.find(p=>p.userId===body.accountId);check(p,'演示账号不存在');identity={userId:p.userId,name:p.name,playerId:p.id};}
       check(!closedAccounts.includes(identity.userId),'该账号已删除',403);
-      const profile=db.players.find(p=>p.userId===identity.userId);const session:Session={token:id('mock-'),role:body.role,...identity,playerId:profile?.id};db.sessions.push(session);db.sessions=db.sessions.slice(-100);save(db);return {code:0,message:'模拟登录成功',data:session,requestId:id('req-')};
+      const profile=db.players.find(p=>p.userId===identity.userId);const session:Session={token:id('mock-'),role:body.role,...identity,name:accounts[identity.userId]||identity.name,playerId:profile?.id};db.sessions.push(session);db.sessions=db.sessions.slice(-100);save(db);return {code:0,message:'模拟登录成功',data:session,requestId:id('req-')};
     }
     if(route==='/v1/catalog/games'&&method==='GET')return {code:0,message:'ok',data:db.games,requestId:id('req-')};
     if(route==='/v1/club'&&method==='GET')return {code:0,message:'ok',data:db.settings,requestId:id('req-')};
@@ -191,13 +204,27 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           &&qualifiedGames(p,direction).some(id=>!game||game===id))).map(p=>({
             id:p.id,name:p.name,gameIds:[...new Set(p.qualifications.flatMap(direction=>qualifiedGames(p,direction)))],
             qualifications:p.qualifications,qualificationGames:Object.fromEntries(p.qualifications.map(direction=>[direction,qualifiedGames(p,direction)])),
-            available:p.available,busy:busyPlayer(db,p.id),bio:p.bio,avatarUrl:avatarDb[p.userId]?.escort||''
+            available:p.available,busy:busyPlayer(db,p.id),bio:p.bio,...voiceInfo(p.userId),avatarUrl:avatarDb[p.userId]?.escort||''
           }));
       if(requestedId)check(escorts.length,'该护航者资料暂不可用',404);
       return {code:0,message:'ok',data:requestedId?escorts[0]:escorts,requestId:id('req-')};
     }
     check(s,'请先登录演示账号',401);const profile=db.players.find(p=>p.userId===s.userId);if(!isStaff(s.role))s.playerId=profile?.id;
-    if(route==='/v1/auth/logout'&&method==='POST'){db.sessions=db.sessions.filter(v=>v.token!==token);save(db);data=null;}
+    function writeQr(playerId:string,qrCode:string) {
+      check(typeof qrCode==='string'&&(!qrCode||/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]{16,60000}$/.test(qrCode)),'请提供有效的收款二维码图片');
+      if(qrCode)payeeQrDb[playerId]={qrCode,updatedAt:clock()};
+      else delete payeeQrDb[playerId];
+    }
+    if((route==='/v1/account/enrollment'&&method==='GET')||(route==='/v1/account/enrollment/qr'&&method==='POST')){
+      check(!isStaff(s.role)&&profile,'请使用用户账号操作',403);
+      if(method==='POST'){
+        check(body.expectedUserId===s.userId,'登录账号已变化',409);
+        check(enrollments[s.userId],'首次上传请随入驻申请提交',409);
+        writeQr(profile.id,body.qrCode);save(db);
+      }
+      data={...(enrollments[s.userId]||{userId:s.userId}),qrConfigured:!!payeeQrDb[profile.id]};
+    }
+    else if(route==='/v1/auth/logout'&&method==='POST'){db.sessions=db.sessions.filter(v=>v.token!==token);save(db);data=null;}
     else if(route==='/v1/auth/contact'&&method==='GET'){check(!isStaff(s.role),'请使用用户账号操作',403);data={userId:s.userId,phone:''};}
     else if(route==='/v1/account/identity'&&method==='GET'){check(!isStaff(s.role),'请使用用户账号操作',403);data=demoIdentity(db,s.userId);}
     else if(route==='/v1/account/identity'&&method==='POST'){throw new ApiError(403,'本地体验模式不接收真实证件，请在服务器用户端填写');}
@@ -211,8 +238,9 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         if('nickname' in body){
           check(typeof body.nickname==='string'&&body.nickname.trim().length>=1&&body.nickname.trim().length<=32
             &&!/[\u0000-\u001f\u007f-\u009f]/.test(body.nickname.trim()),'昵称长度应为 1～32 字');
-          profile.name=body.nickname.trim();
-          db.sessions.filter(session=>session.userId===s.userId).forEach(session=>session.name=profile.name);
+          accounts[s.userId]=body.nickname.trim();
+          if(!enrollments[s.userId])profile.name=accounts[s.userId];
+          db.sessions.filter(session=>session.userId===s.userId).forEach(session=>session.name=accounts[s.userId]);
         }
         if('avatar' in body)avatars.user=mockAvatar(body.avatar);
         if('defaultWechat' in body){
@@ -224,8 +252,14 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           check(eligible,'取得接单资格后可编辑护航者资料',403);
           check(body.escort&&typeof body.escort==='object'&&!Array.isArray(body.escort),'护航者资料格式无效');
           const fields=Object.keys(body.escort);
-          check(fields.length&&fields.every(key=>['avatar','bio'].includes(key)),'请填写要修改的护航者资料');
+          check(fields.length&&fields.every(key=>['avatar','bio','voicePcm'].includes(key)),'请填写要修改的护航者资料');
           if('avatar' in body.escort)avatars.escort=mockAvatar(body.escort.avatar);
+          if('voicePcm' in body.escort){
+            const clip=body.escort.voicePcm;
+            check(typeof clip==='string'&&(!clip||clip.length<=640000&&/^[a-zA-Z0-9+/]{43,}={0,2}$/.test(clip)),'语音不能超过 15 秒');
+            if(clip)voices[s.userId]=clip;
+            else delete voices[s.userId];
+          }
           if('bio' in body.escort){
             check(typeof body.escort.bio==='string'&&body.escort.bio.trim().length<=200&&!body.escort.bio.includes('\u0000'),'个人简介不能超过 200 字');
             profile.bio=body.escort.bio.trim();
@@ -234,12 +268,12 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         avatarDb[s.userId]=avatars;
         save(db);
       }
-      data={userId:s.userId,nickname:s.name,avatar:avatars.user||'',defaultWechat:defaultWechatDb[s.userId]||'',escort:eligible?{avatar:avatars.escort||'',bio:profile.bio}:null};
+      data={userId:s.userId,nickname:s.name,avatar:avatars.user||'',defaultWechat:defaultWechatDb[s.userId]||'',escort:eligible?{name:profile.name,...voiceInfo(s.userId),avatar:avatars.escort||'',bio:profile.bio}:null};
     }
     else if(route==='/v1/players'&&method==='GET'){data=db.players.filter(p=>!closedAccounts.includes(p.userId)&&(isStaff(s.role)||p.approved||p.userId===s.userId)&&(!q.get('gameId')||p.gameIds.includes(q.get('gameId')!))).map(p=>({...p,busy:db.orders.some(o=>orderMembers(o).some(m=>m.playerId===p.id)&&['accepted','serving','confirming'].includes(o.status))}));}
     else if(route==='/v1/admin/users'&&method==='GET'){
       check(isStaff(s.role),'无权查看用户资料',403);
-      const users=new Map(db.players.map(p=>[p.userId,{id:p.userId,name:p.name,playerId:p.id}]));
+      const users=new Map(db.players.map(p=>[p.userId,{id:p.userId,name:accounts[p.userId]||p.name,playerId:p.id}]));
       // Older demo orders may predate a separate user profile.
       for(const o of db.orders)if(!users.has(o.bossId))users.set(o.bossId,{id:o.bossId,name:o.bossName,playerId:''});
       data=Array.from(users.values()).filter(user=>!closedAccounts.includes(user.id));
@@ -250,8 +284,8 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const member=db.players.find(p=>p.userId===userId);
       check(!closedAccounts.includes(userId)&&(member||db.orders.some(o=>o.bossId===userId)),'用户不存在',404);
       const savedQr=member?payeeQrDb[member.id]:undefined;
-      const isPlayer=!!member&&(hasQualification(member)||!!savedQr);
-      data={id:userId,phone:null,bank:null,contactWechat:defaultWechatDb[userId]||null,isPlayer,wechatPayeeQr:savedQr?.qrCode||null,wechatPayeeQrUpdatedAt:savedQr?.updatedAt||null};
+      const isPlayer=!!member&&(hasQualification(member)||!!enrollments[userId]||!!savedQr);
+      data={id:userId,phone:null,userAvatar:avatarDb[userId]?.user,memberAvatar:avatarDb[userId]?.escort,memberNickname:enrollments[userId]?.memberNickname,memberPhone:enrollments[userId]?.memberPhone,bank:null,contactWechat:defaultWechatDb[userId]||null,isPlayer,wechatPayeeQr:savedQr?.qrCode||null,wechatPayeeQrUpdatedAt:savedQr?.updatedAt||null};
     }
     else if(/^\/v1\/admin\/users\/[A-Za-z0-9_-]+\/wechat-payee-qr$/.test(route)&&method==='POST'){
       can(s,'admin');
@@ -266,7 +300,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         save(db);
         data={wechatPayeeQr:null,wechatPayeeQrUpdatedAt:null};
       }else{
-        check(hasQualification(member),'仅已入驻的打手成员可配置收款二维码',409);
+        check(hasQualification(member)||enrollments[userId],'仅已入驻的打手成员可配置收款二维码',409);
         check(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]{16,60000}$/.test(body.qrCode),'收款二维码需使用不超过 44 KiB 的 JPG 或 PNG 图片');
         const updatedAt=clock();
         payeeQrDb[member.id]={qrCode:body.qrCode,updatedAt};
@@ -300,7 +334,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           application.reviewedAt=clock();
           application.reviewNote='账号已删除';
         }
-        delete avatarDb[userId];
+        delete avatarDb[userId];delete voices[userId];delete accounts[userId];delete enrollments[userId];
         if(member)delete payeeQrDb[member.id];
         if(db.demoIdentityAdults)delete db.demoIdentityAdults[userId];
         db.sessions=db.sessions.filter(session=>session.userId!==userId);
@@ -343,7 +377,8 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       check(validContactPhone(b.contactPhone),'请填写有效联系电话（手机或座机）');check(b.contactWechat===undefined||typeof b.contactWechat==='string'&&b.contactWechat.trim().length<=64&&!b.contactWechat.includes('\u0000'),'微信号不能超过 64 字');
       b.task=product.task;const price=product.price,amount=price*b.quantity*copies;
       const resolvedWechat=b.contactWechat===undefined?(defaultWechatDb[s.userId]||''):b.contactWechat.trim();
-      const o:Order={productId:product.id,productTitle:product.title,serviceType,task:serviceType==='escort'?b.task!.trim():'',team:[],id:`XY${new Date(clock()).toISOString().slice(2,10).replace(/-/g,'')}${db.sequence++}`,bossId:s.userId,bossName:s.name,gameId:game.id,gameName:game.name,region:b.region,unitPrice:price,quantity:b.quantity,copies,amount,commissionBps:DEFAULT_COMMISSION_BPS,memberCommission:true,earnings:Math.floor(amount*(10000-DEFAULT_COMMISSION_BPS)/10000),status:'unpaid',refundStatus:'none',note:b.note?.trim()||'',contactPhone:b.contactPhone.trim(),contactWechat:resolvedWechat||undefined,createdAt:clock(),timeline:[{at:clock(),actor:s.name,label:'订单已创建'}]};
+      check(b.gameAccount===undefined||typeof b.gameAccount==='string'&&b.gameAccount.trim().length<=80,'游戏ID不能超过 80 字');
+      const o:Order={version:0,gameAccount:b.gameAccount?.trim()||undefined,productId:product.id,productTitle:product.title,serviceType,task:serviceType==='escort'?b.task!.trim():'',team:[],id:`XY${new Date(clock()).toISOString().slice(2,10).replace(/-/g,'')}${db.sequence++}`,bossId:s.userId,bossName:s.name,gameId:game.id,gameName:game.name,region:b.region,unitPrice:price,quantity:b.quantity,copies,amount,commissionBps:DEFAULT_COMMISSION_BPS,memberCommission:true,earnings:Math.floor(amount*(10000-DEFAULT_COMMISSION_BPS)/10000),status:'unpaid',refundStatus:'none',note:b.note?.trim()||'',contactPhone:b.contactPhone.trim(),contactWechat:resolvedWechat||undefined,createdAt:clock(),timeline:[{at:clock(),actor:s.name,label:'订单已创建'}]};
       if(invitee){o.preferredPlayerId=invitee.id;o.preferredPlayerName=invitee.name;}
       db.orders.unshift(o);audit(db,s,'创建订单',o.id,`${game.name} · ${serviceType==='escort'?'护航任务':b.quantity+' 小时'}`);save(db);data=o;
     }
@@ -357,7 +392,16 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
             if(o.preferredPlayerId)mockInvitee(db,o.preferredPlayerId,s.userId,o.serviceType,o.gameId);
             check(o.status==='unpaid','订单已关闭，无法支付');o.status='waiting';o.paidAt=clock();o.paymentId=id('WXMOCK-');event(o,s,'模拟微信支付成功');audit(db,s,'模拟支付',o.id,`支付 ${(o.amount/100).toFixed(2)} 元`);data=o;
           }
+        }else if(action==='release'||(action==='assign'&&!body?.playerId)){
+          if(action==='release')playerOwner(o,s);else can(s,'admin','customer_service');
+          check(body?.version===undefined||body.version===(o.version||0),'订单已更新，请刷新后重试',409);
+          check(paid(o)&&!o.startedAt&&!o.settlementId&&!['pending','processing'].includes(o.refundStatus)
+            &&(o.status==='accepted'||(action==='assign'&&o.status==='waiting'&&o.preferredPlayerId)),'当前订单不可退回大厅',409);
+          delete o.preferredPlayerId;delete o.preferredPlayerName;delete o.playerId;delete o.playerName;
+          o.team=[];o.status='waiting';o.earnings=Math.floor(orderRevenue(o)*(10000-o.commissionBps)/10000);
+          event(o,s,'已退回接单大厅');audit(db,s,'退回接单大厅',o.id,'公开招募');data=o;
         }else if(action==='accept'||action==='assign'){
+          check(body?.version===undefined||body.version===(o.version||0),'订单已更新，请刷新后重试',409);
           if(action==='accept')check(!isStaff(s.role),'员工账号不能接单',403);else can(s,'admin','customer_service');check(['waiting','accepted'].includes(o.status),'该订单当前不可接单或改派');check(o.refundStatus!=='pending','售后处理中，暂不可派单');
           const pid=action==='accept'?s.playerId:body.playerId;const p=db.players.find(p=>p.id===pid);check(p?.approved&&p.available&&canServe(p,o.serviceType,o.gameId),'队友未通过审核、已休息或不支持该游戏');
           check(p.userId!==o.bossId,'不能接取自己发布的订单');if(action==='accept'){check(o.status==='waiting','订单已被其他队友接走');check(!o.preferredPlayerId||o.preferredPlayerId===p.id,'这是其他队友的指定订单');}
@@ -367,13 +411,11 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           playerOwner(o,s);check(o.serviceType==='escort'&&o.status==='accepted'&&o.refundStatus!=='pending','仅待开始的护航订单可以添加副手');const p=db.players.find(p=>p.id===body.playerId);check(p?.approved&&p.available&&canServe(p,'escort',o.gameId),'副手需通过护航考核、在线且支持该游戏');check(p.userId!==o.bossId,'下单用户不能参与接取自己的订单');check(!orderMembers(o).some(m=>m.playerId===p.id),'该成员已在协作名单中');check(!db.orders.some(other=>other.id!==o.id&&orderMembers(other).some(m=>m.playerId===p.id)&&['accepted','serving','confirming'].includes(other.status)),'该成员还有未完成订单');o.team.push({playerId:p.id,name:p.name,...(o.memberCommission?{commissionBps:p.commissionBps??DEFAULT_COMMISSION_BPS}:{})});event(o,s,'已添加副手',p.name+(o.memberCommission?' · 服务金额均分后按各自比例抽佣':' · 沿用旧订单净报酬均分规则'));audit(db,s,'添加副手',o.id,p.name);data=o;
         }else if(action==='remove-assistant'){
           playerOwner(o,s);check(o.serviceType==='escort'&&o.status==='accepted'&&o.refundStatus!=='pending','当前不能变更协作成员');check(body.playerId!==o.playerId&&o.team.some(m=>m.playerId===body.playerId),'只能移除副手');o.team=o.team.filter(m=>m.playerId!==body.playerId);event(o,s,'已移除副手');data=o;
-        }else if(action==='start'){playerOwner(o,s);check(o.status==='accepted'&&o.refundStatus!=='pending','订单当前无法开始服务');o.status='serving';o.startedAt=clock();o.demoElapsedMs=0;event(o,s,'服务已开始');audit(db,s,'开始服务',o.id,'队友确认开始服务');data=o;
-        }else if(action==='demo-elapse'){playerOwner(o,s);check(o.serviceType==='hourly'&&o.status==='serving'&&o.refundStatus!=='pending','仅时长服务可模拟计时');o.demoElapsedMs=totalOrderHours(o)*3600000;event(o,s,'演示计时已走满','仅模拟环境使用');data=o;
+        }else if(action==='start'){playerOwner(o,s);check(o.status==='accepted'&&o.refundStatus!=='pending','订单当前无法开始服务');o.status='serving';o.startedAt=clock();event(o,s,'服务已开始');audit(db,s,'开始服务',o.id,'队友确认开始服务');data=o;
         }else if(action==='finish'){
           playerOwner(o,s);
           check(o.status==='serving'&&!['pending','processing'].includes(o.refundStatus),'订单当前无法结束服务',409);
           if(o.serviceType==='escort')check(body.taskCompleted===true,'请确认指定任务已达成');
-          else check(clock()-(o.startedAt??clock())+(o.demoElapsedMs||0)>=totalOrderHours(o)*3600000,'约定服务时长尚未完成',409);
           const legacyNote=body.note==null?'':mockText(body.note,200);
           o.taskCompleted=o.serviceType==='escort';
           o.status='confirming';
@@ -389,13 +431,28 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         }else if(action==='review-refund'){
           can(s,'admin','finance');check(o.refundStatus==='pending','该退款已被处理');check(body.approve===true||body.approve===false,'请选择审核结果');o.refundReviewNote=String(body.note||'').trim().slice(0,200);
           if(body.approve){o.refundStatus='refunded';const left=o.amount-o.refundAmount!;o.earnings=o.memberCommission?totalMemberEarnings(o):Math.floor(left*(10000-o.commissionBps)/10000);if(left===0)o.status='cancelled';event(o,s,'模拟原路退款成功',o.refundReviewNote||undefined);}else{o.refundStatus='rejected';event(o,s,'退款申请未通过',o.refundReviewNote||undefined);}audit(db,s,body.approve?'批准退款':'拒绝退款',o.id,o.refundReviewNote);data=o;
-        }else throw new ApiError(404,'模拟接口不存在');if(o.memberCommission&&orderMembers(o).length)o.earnings=totalMemberEarnings(o);autoSettle(db);save(db);
+        }else throw new ApiError(404,'模拟接口不存在');o.version=(o.version||0)+1;if(o.memberCommission&&orderMembers(o).length)o.earnings=totalMemberEarnings(o);autoSettle(db);save(db);
       }else throw new ApiError(405,'请求方法不支持');
     }
     else if(route==='/v1/applications'&&method==='GET'){data=isStaff(s.role)?db.applications:db.applications.filter(a=>a.userId===s.userId);}
     else if(route==='/v1/applications'&&method==='POST'){
-      check(profile&&!isStaff(s.role),'请使用用户账号申请',403);check(['hourly','escort'].includes(body.serviceType),'请选择申请方向');check(Array.isArray(body.gameIds)&&body.gameIds.length===1&&body.gameIds.every((g:unknown)=>db.games.some(game=>game.id===g)),'请每次选择一个有效游戏，分别申请考核');check(String(body.introduction||'').trim().length>=10&&String(body.introduction).length<=500,'请填写 10～500 字的经验及考核申请说明');check(!canServe(profile,body.serviceType,body.gameIds[0]),'该游戏的该类型已通过考核');check(!db.applications.some(a=>a.userId===s.userId&&a.serviceType===body.serviceType&&a.gameIds.includes(body.gameIds[0])&&['pending','assessment'].includes(a.status)),'已有申请正在审核或考核中');
-      const application={id:id('AP-'),userId:s.userId,playerId:profile.id,name:s.name,serviceType:body.serviceType,gameIds:[...new Set<string>(body.gameIds)],introduction:String(body.introduction).trim(),status:'pending' as const,createdAt:clock()};db.applications.unshift(application);audit(db,s,'提交入驻申请',application.id,body.serviceType==='escort'?'护航资格':'组队资格');save(db);data=application;
+      check(profile&&!isStaff(s.role),'请使用用户账号申请',403);check(['hourly','escort'].includes(body.serviceType),'请选择申请方向');check(Array.isArray(body.gameIds)&&body.gameIds.length===1&&body.gameIds.every((g:unknown)=>db.games.some(game=>game.id===g)),'请每次选择一个有效游戏，分别申请考核');check(body.introduction===undefined||typeof body.introduction==='string'&&body.introduction.length<=500,'历史申请说明长度不能超过 500 字');check(!canServe(profile,body.serviceType,body.gameIds[0]),'该游戏的该类型已通过考核');check(!db.applications.some(a=>a.userId===s.userId&&a.serviceType===body.serviceType&&a.gameIds.includes(body.gameIds[0])&&['pending','assessment'].includes(a.status)),'已有申请正在审核或考核中');
+      check(!body.expectedUserId||body.expectedUserId===s.userId,'登录账号已变化',409);
+      const prior=enrollments[s.userId];
+      if(!prior){
+        const name=String(body.memberNickname||'').trim(),phone=String(body.memberPhone||'').trim();
+        check(name.length>0&&name.length<=32,'请填写入驻昵称');
+        check(/^1[3-9][0-9]{9}$/.test(phone),'请填写正确的入驻手机号');
+        const key=(n:string)=>n.normalize('NFKC').trim().toLowerCase();
+        check(!Object.values(enrollments).some(e=>key(e.memberNickname||'')===key(name)),'入驻昵称已被占用',409);
+        enrollments[s.userId]={userId:s.userId,memberNickname:name,memberPhone:phone};
+        profile.name=name;
+      }else{
+        check(body.memberNickname===undefined||prior.memberNickname===body.memberNickname,'入驻昵称提交后不可修改',409);
+        check(body.memberPhone===undefined||prior.memberPhone===body.memberPhone,'后续申请请复用入驻手机号',409);
+      }
+      if('qrCode' in body)writeQr(profile.id,body.qrCode);
+      const application={id:id('AP-'),userId:s.userId,playerId:profile.id,name:profile.name,serviceType:body.serviceType,gameIds:[...new Set<string>(body.gameIds)],introduction:(body.introduction||'').trim(),status:'pending' as const,createdAt:clock()};db.applications.unshift(application);audit(db,s,'提交入驻申请',application.id,body.serviceType==='escort'?'护航资格':'组队资格');save(db);data=application;
     }
     else if(/^\/v1\/admin\/applications\/[^/]+\/review$/.test(route)&&method==='POST'){
       can(s,'admin');const a=db.applications.find(a=>a.id===route.split('/')[4]);check(a,'申请不存在',404);check(['pending','assessment'].includes(a.status),'该申请已处理');check(a.gameIds.length===1,'考核申请需按游戏分别处理');
@@ -519,7 +576,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     else throw new ApiError(404,`模拟接口不存在：${method} ${route}`);
     if(method==='POST'&&/^\/v1\/orders\//.test(route)&&data&&typeof data==='object'&&'bossId' in data){const order=data as Order;if(order.memberCommission&&orderMembers(order).length)order.earnings=totalMemberEarnings(order);}
     const response=clone(data);
-    const redact=(o:Order)=>{if(o.memberCommission&&!o.playerId&&!isStaff(s.role)&&o.bossId!==s.userId&&profile&&(!o.preferredPlayerId||o.preferredPlayerId===profile.id)){o.estimatedCommissionBps=profile.commissionBps??DEFAULT_COMMISSION_BPS;o.earnings=Math.floor(orderRevenue(o)*(10000-o.estimatedCommissionBps)/10000);}if(q.get('scope')==='hall'||!isStaff(s.role)&&o.bossId!==s.userId&&!orderMembers(o).some(m=>m.playerId===s.playerId)){delete o.contactPhone;delete o.contactWechat;}return o;};
+    const redact=(o:Order)=>{if(o.memberCommission&&!o.playerId&&!isStaff(s.role)&&o.bossId!==s.userId&&profile&&(!o.preferredPlayerId||o.preferredPlayerId===profile.id)){o.estimatedCommissionBps=profile.commissionBps??DEFAULT_COMMISSION_BPS;o.earnings=Math.floor(orderRevenue(o)*(10000-o.estimatedCommissionBps)/10000);}if(q.get('scope')==='hall'||!isStaff(s.role)&&o.bossId!==s.userId&&!orderMembers(o).some(m=>m.playerId===s.playerId)){delete o.contactPhone;delete o.contactWechat;delete o.gameAccount;}return o;};
     if(route==='/v1/orders'&&method==='GET'&&Array.isArray(response))response.forEach(redact);
     else if(/^\/v1\/orders\//.test(route)&&response&&typeof response==='object'&&'bossId' in response)redact(response as Order);
     return {code:0,message:'ok',data:response,requestId:id('req-')};

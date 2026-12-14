@@ -17,7 +17,8 @@ import static cn.normanclub.business.Rows.map;
 @Service
 public class CatalogService {
     private final CatalogMapper db;private final OrderMapper orders;private final AuditService audit;private final JsonMapper json;private final Clock clock;private final PresenceUpdates updates;
-    public CatalogService(CatalogMapper db,OrderMapper orders,AuditService audit,JsonMapper json,Clock clock,PresenceUpdates updates){this.db=db;this.orders=orders;this.audit=audit;this.json=json;this.clock=clock;this.updates=updates;}
+    private final MemberEnrollmentService enrollment;
+    public CatalogService(MemberEnrollmentService enrollment,CatalogMapper db,OrderMapper orders,AuditService audit,JsonMapper json,Clock clock,PresenceUpdates updates){this.enrollment=enrollment;this.db=db;this.orders=orders;this.audit=audit;this.json=json;this.clock=clock;this.updates=updates;}
     public org.springframework.web.servlet.mvc.method.annotation.SseEmitter presence(Actor actor){return updates.subscribe(actor);}
     public void statusChanged(){updates.changed();}
     public static final List<Map<String,Object>> GAMES=List.of(
@@ -61,8 +62,15 @@ public class CatalogService {
             return map("id",p.id,"name",p.name,"gameIds",directions.values().stream().flatMap(List::stream).distinct().toList(),
                     "qualifications",new ArrayList<>(directions.keySet()),"qualificationGames",directions,
                     "available",p.available,"busy",busy.contains(p.id),"bio",p.bio,
+                    "voiceDurationMs",p.voiceDurationMs,
+                    "voiceUrl",p.voiceDurationMs==null?null:"/v1/catalog/escorts/"+p.id+"/voice",
                     "avatarUrl",p.hasAvatar?"/v1/catalog/escorts/"+p.id+"/avatar":"");
         }).toList();
+    }
+    public byte[] escortVoice(String id) {
+        var voice=db.voice(Inputs.identifier(id));
+        require(voice!=null,404,"该成员暂无语音简介");
+        return voice.clip;
     }
     public byte[] escortAvatar(String id){
         var image=db.escortAvatar(Inputs.identifier(id));
@@ -167,11 +175,14 @@ public class CatalogService {
     public Map<String,Object> applicationView(Application a){return map("id",a.id,"userId",a.userId,"playerId",a.playerId,"name",a.name,"serviceType",a.serviceType,"gameIds",strings(a.gameIds),"introduction",a.introduction,"status",a.status,"score",a.score,"reviewNote",a.reviewNote,"createdAt",a.createdAt,"reviewedAt",a.reviewedAt);}
     public List<Map<String,Object>> applications(Actor a){return db.applications(a.staff(),a.id()).stream().map(this::applicationView).toList();}
     @Transactional public Map<String,Object> apply(Actor actor,Map<String,Object> body){
-        Profile p=db.lockProfile(self(actor).id);Inputs in=new Inputs(body,"serviceType","gameIds","introduction");String type=type(in.text("serviceType",1,12));List<String> games=in.strings("gameIds",1);String gameId=games.getFirst();game(gameId);
+        Profile p=db.lockProfile(self(actor).id);Inputs in=new Inputs(body,"serviceType","gameIds","introduction","memberNickname","memberPhone","qrCode","expectedUserId");
+        require(!in.has("expectedUserId")||actor.id().equals(in.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开入驻页");
+        String type=type(in.text("serviceType",1,12));List<String> games=in.strings("gameIds",1);String gameId=games.getFirst();game(gameId);
         require(p!=null&&db.activeAccount(actor.id())>0,403,"当前账号不可用");
         require(db.qualified(p.id,type,gameId)==0,409,"该游戏的该类型已取得资格");
         require(db.applications(false,actor.id()).stream().noneMatch(a->a.serviceType.equals(type)&&Set.of("pending","assessment").contains(a.status)&&strings(a.gameIds).contains(gameId)),409,"该游戏该类型已有申请正在审核或考核中");
-        Application a=new Application();a.id=Crypto.id("AP_");a.userId=actor.id();a.playerId=p.id;a.name=p.name;a.serviceType=type;a.gameIds=encode(games);a.introduction=in.text("introduction",10,500);a.status="pending";a.activeKey=actor.id()+":"+type+":"+gameId;a.createdAt=clock.millis();db.insertApplication(a);audit.record(actor.name(),"提交入驻申请",a.id,game(gameId).get("name")+" · "+(type.equals("escort")?"护航资格":"组队资格"));return applicationView(a);
+        enrollment.register(actor,p,in);
+        Application a=new Application();a.id=Crypto.id("AP_");a.userId=actor.id();a.playerId=p.id;a.name=p.name;a.serviceType=type;a.gameIds=encode(games);a.introduction=in.optional("introduction",500);a.status="pending";a.activeKey=actor.id()+":"+type+":"+gameId;a.createdAt=clock.millis();db.insertApplication(a);audit.record(actor.name(),"提交入驻申请",a.id,game(gameId).get("name")+" · "+(type.equals("escort")?"护航资格":"组队资格"));return applicationView(a);
     }
     @Transactional public Map<String,Object> review(Actor actor,String id,Map<String,Object> body){
         actor.roles("admin");Inputs in=new Inputs(body,"status","score","note");String status=in.text("status",1,16);

@@ -11,7 +11,7 @@ test('客户目录包含未下单的注册用户；申请始终关联同一个�
   assert.ok(!server.read().orders.some(o=>o.bossId===user.userId));
   assert.equal(new Set(users().map(u=>u.id)).size,users().length);
   assert.throws(()=>server.dispatch('GET','/v1/admin/users',{},user.token),/无权/);
-  const apply=(serviceType:string)=>server.dispatch('POST','/v1/applications',{serviceType,gameIds:['delta'],introduction:'申请三角洲对应方向的独立资格，接受专项考核。'},user.token).data as Application;
+  const apply=(serviceType:string)=>server.dispatch('POST','/v1/applications',{memberNickname:'专属入驻名',memberPhone:'13800000000',serviceType,gameIds:['delta'],introduction:'申请三角洲对应方向的独立资格，接受专项考核。'},user.token).data as Application;
   const hourly=apply('hourly'),escort=apply('escort');
   const review=(a:Application,input:{status:string;score?:number;note?:string})=>server.dispatch('POST',`/v1/admin/applications/${a.id}/review`,input,admin.token);
   const scheduled=review(hourly,{status:'assessment'}).data as Application;

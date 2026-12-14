@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {copyText} from '../../services/display';
+import {backToParent} from '../../services/navigation';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onHide, onLoad, onResize, onShow } from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -278,7 +280,7 @@ function stop() {
 
 function back() {
   stop();
-  uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/index/index' }) });
+  backToParent();
 }
 
 function loginForOrder() {
@@ -733,7 +735,7 @@ watch(() => identity.session?.userId, (owner, previous) => {
 <template>
   <view class="account-subpage checkout" :style="pageStyle">
     <view class="account-subpage-nav" :style="headerStyle">
-      <button hover-class="club-pressed" class="account-subpage-back" role="button" tabindex="0" aria-label="返回订单" @tap="back">
+      <button hover-class="club-pressed" class="account-subpage-back" role="button" tabindex="0" aria-label="返回上一页" @tap="back">
         <UniIcons type="arrow-left" :size="22" color="currentColor"/>
       </button>
       <view class="account-subpage-title" role="heading" aria-level="1">订单支付</view>
@@ -754,7 +756,7 @@ watch(() => identity.session?.userId, (owner, previous) => {
           <view class="receipt-details">
             <view class="receipt-name">{{order.productTitle || order.gameName}}</view>
             <view v-if="order.productTitle && order.gameName && order.productTitle !== order.gameName" class="receipt-game">{{order.gameName}}</view>
-            <view class="order-ref"><text class="order-ref-label">订单号</text><text class="order-ref-value" selectable user-select>{{order.id}}</text></view>
+            <view class="order-ref"><text class="order-ref-label">订单号</text><text class="order-ref-value" @longpress.stop="copyText(order?.id)" selectable user-select>{{order.id}}</text></view>
           </view>
         </view>
         <view class="payment-panel">
