@@ -90,7 +90,7 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
     </view>
 
     <view class="catalog-list">
-      <view v-for="product in products" :key="product.id" class="catalog-card" hover-class="club-pressed"
+      <view v-for="product in products" :key="product.id" class="catalog-card" hover-class="club-card-pressed"
         :hover-stay-time="70" @tap="emit('book', product)">
         <view class="catalog-card-heading">
           <view class="catalog-card-service">

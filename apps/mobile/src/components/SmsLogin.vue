@@ -247,7 +247,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer);code.value='';password.value='';r
       <button v-if="mode!=='reset'&&wechatEnabled" hover-class="club-pressed" class="secondary full" role="button"
         :tabindex="busy||sending?-1:0" :aria-disabled="busy||sending" :disabled="busy||sending"
         @tap="loginWithBoundWechat">使用已绑定的微信登录</button>
-      <view v-if="mode!=='reset'&&wechatCheckFailed" class="login-notice" role="status">暂时无法查询微信登录方式。<button class="login-alternative" :disabled="busy||sending" @tap="loadChannels">重试</button></view>
+      <view v-if="mode!=='reset'&&wechatCheckFailed" class="login-notice" role="status">暂时无法查询微信登录方式。<button class="login-alternative" hover-class="club-pressed" :disabled="busy||sending" @tap="loadChannels">重试</button></view>
       <view v-if="error" class="login-error" role="alert">{{error}}</view>
     </view>
     <!-- #ifdef H5 -->

@@ -18,6 +18,7 @@ useButtonKeys('.intro-voice');
 </script>
 <template>
   <button v-if="url||pcm" class="intro-voice" role="button" tabindex="0" hover-class="club-pressed"
+    hover-stop-propagation :hover-stay-time="70"
     :class="{compact,'is-playing':active,'is-loading':active&&voiceLoading}"
     :aria-label="active?'停止播放':'播放语音简介，'+length+'秒'" :aria-pressed="active"
     @tap.stop="toggleVoice(key,url||'',pcm)">

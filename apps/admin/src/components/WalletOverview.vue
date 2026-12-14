@@ -189,7 +189,7 @@ onUnmounted(() => {
 .wallet-member-table .table-pagination{justify-content:flex-end}
 .wallet-disclosure>button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;padding:12px 20px;text-align:left;font-size:14px;font-weight:600;color:var(--el-text-color-primary)}
 .wallet-disclosure-title{display:inline-flex;align-items:center;gap:8px}
-.wallet-disclosure>button:hover{background:var(--el-fill-color-lighter)}
+@media (hover:hover){.wallet-disclosure>button:hover{background:var(--el-fill-color-lighter)}}
 .wallet-disclosure>button:focus-visible,.wallet-sections>button:focus-visible{outline:2px solid var(--el-color-primary);outline-offset:-3px}
 .wallet-disclosure-body{min-width:0;padding:0 16px 16px}
 @media(max-width:560px){

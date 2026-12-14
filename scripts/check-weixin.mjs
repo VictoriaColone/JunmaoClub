@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,statSync,existsSync} from 'node:fs';
 import path from 'node:path';
+import {checkMobileControls} from './check-control-styles.mjs';
 const root=path.resolve('apps/mobile/dist/build/mp-weixin');
 function files(dir){return readdirSync(dir).flatMap(name=>{const p=path.join(dir,name);return statSync(p).isDirectory()?files(p):[p];});}
 const all=files(root);
@@ -20,7 +21,11 @@ for(const page of [entry,'pages/catalog/escort','pages/flow/index',...accountPag
   }
 }
 for(const wxml of all.filter(file=>file.endsWith('.wxml'))){
-  assert.doesNotMatch(readFileSync(wxml,'utf8'),/<web-view(?:\s|>)/,'小程序页面应为原生构建');
+  const markup=readFileSync(wxml,'utf8');
+  assert.doesNotMatch(markup,/<web-view(?:\s|>)/,'小程序页面应为原生构建');
+  for(const [control] of markup.matchAll(/<(?:button|navigator)(?=[\s>])[^>]*>/g)){
+    assert.match(control,/\shover-class="(?!button-hover"|navigator-hover")[^"]+"/,path.relative(root,wxml)+' 的控件需显式设置点击反馈，避免系统默认底色');
+  }
 }
 for(const json of all.filter(p=>p.endsWith('.json'))){
   const config=JSON.parse(readFileSync(json,'utf8'));
@@ -47,6 +52,7 @@ const paymentPage=readFileSync(path.join(root,'pages/account/wechat-pay.js'),'ut
 assert.doesNotMatch(paymentPage,/WeixinJSBridge|\/connect\/oauth2\/authorize/,'小程序不得包含公众号 H5 收银台');
 assert.ok(all.some(file=>file.endsWith('.wxss')&&readFileSync(file,'utf8').includes('.is-weixin')),'缺少微信小程序布局适配');
 const appStyle=readFileSync(path.join(root,'app.wxss'),'utf8');
+checkMobileControls(appStyle);
 assert.ok(!appStyle.includes(':root'),'小程序样式不应包含浏览器根选择器');
 assert.ok(appStyle.includes('--club-primary'),'缺少共享主题');
 const bytes=all.reduce((n,p)=>n+statSync(p).size,0);

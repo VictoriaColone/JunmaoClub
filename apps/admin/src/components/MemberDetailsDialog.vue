@@ -192,8 +192,8 @@ onBeforeUnmount(clearDetails);
 .member-verification { display: block; font-size: 12px; margin-top: 2px; }
 .qr-file-input { display: none; }
 .payee-qr-preview { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.payee-qr-thumb-btn { padding: 4px; border: 1px solid var(--club-border); border-radius: 8px; background: #fff; cursor: zoom-in; }
-.payee-qr-thumb { display: block; width: 76px; height: 76px; object-fit: contain; }
+.payee-qr-thumb-btn { padding: 0; border: 1px solid var(--club-border); border-radius: 8px; cursor: zoom-in; }
+.payee-qr-thumb { display: block; box-sizing: content-box; width: 76px; height: 76px; padding: 4px; border-radius: 7px; background: #fff; object-fit: contain; }
 .payee-qr-meta { flex: 1; min-width: 140px; }
 .payee-qr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .payee-qr-full-wrap { display: flex; justify-content: center; padding: 8px; background: #fff; border-radius: 10px; }

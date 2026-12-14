@@ -68,8 +68,8 @@ onUnmounted(cancel);
         <uni-icons v-else type="mic-filled" :size="18" color="currentColor"/>
         {{asking?'准备中…':active?'结束录音':(draft??url)?'重新录制':'开始录音'}}
       </button>
-      <button v-if="active" role="button" tabindex="0" class="voice-remove" @tap="cancel">取消</button>
-      <button v-else-if="draft??url" role="button" tabindex="0" class="voice-remove" :disabled="disabled||asking" @tap="setClip('')">移除</button>
+      <button v-if="active" role="button" tabindex="0" class="voice-remove" hover-class="club-pressed" @tap="cancel">取消</button>
+      <button v-else-if="draft??url" role="button" tabindex="0" class="voice-remove" hover-class="club-pressed" :disabled="disabled||asking" @tap="setClip('')">移除</button>
     </view>
     <text class="voice-note">保存后，用户可在成员列表和详情页听到这段语音。</text>
   </view>

@@ -138,7 +138,7 @@ function detail(member:EscortProfile) {
       :scroll-into-view="scrollTarget" @scroll="trackScroll">
       <view class="directory-track" :class="{single:visible.length===1}">
         <view v-for="member in visible" :id="anchor(member.id)" :key="member.id" class="directory-member"
-          role="button" tabindex="0" hover-class="club-pressed"
+          role="button" tabindex="0" hover-class="club-card-pressed" :hover-stay-time="70"
           :aria-label="'查看'+member.name+'的成员详情，'+escortStatus(member)+'，'+gameNames(member)" @tap="detail(member)">
           <view class="member-top">
             <EscortAvatar :profile="member"/>
@@ -168,7 +168,10 @@ function detail(member:EscortProfile) {
 .rail-control.muted { color:var(--club-muted); opacity:.56; }
 .directory-rail { display:block; width:100%; min-width:0; max-width:100%; }
 .directory-track { display:flex; align-items:stretch; gap:12px; width:100%; min-width:0; }
-.directory-member { display:flex; flex:0 0 80%; flex-direction:column; align-items:flex-start; width:80%; min-width:0; min-height:124px; gap:10px; cursor:pointer; padding:15px; border:1px solid var(--club-border); border-radius:var(--club-radius); background:var(--club-surface); color:var(--club-text); text-align:left; white-space:normal; }
+.directory-member { display:flex; flex:0 0 80%; flex-direction:column; align-items:flex-start; width:80%; min-width:0; min-height:124px; gap:10px; padding:15px; border:1px solid var(--club-border); border-radius:var(--club-radius); background:var(--club-surface); color:var(--club-text); text-align:left; white-space:normal; }
+@media (hover:hover) and (pointer:fine) {
+  .directory-member { cursor:pointer; }
+}
 .single .directory-member { width:100%; flex-basis:100%; }
 .member-top { width:100%; gap:10px; --escort-avatar-size:50px; --escort-avatar-font:20px; }
 .member-identity,.member-info { min-width:0; }

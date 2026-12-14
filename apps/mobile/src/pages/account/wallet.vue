@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {backToParent} from '../../services/navigation';
+import {useButtonKeys} from '../../services/button-keys';
 import {computed,ref,onUnmounted,watch} from 'vue';
 import {onShow,onHide,onResize} from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -19,6 +20,7 @@ const sheetStyle=computed(()=>layout.value?{height:layout.value.sheetHeight+'px'
 const demoMode=!accountServiceAvailable;
 const holder=ref(''),bankName=ref(''),bankNumber=ref(''),password=ref(''),amount=ref(''),bankConsent=ref(false);
 const memberUnavailable=ref(false);
+useButtonKeys('.wallet-refresh');
 const qrProcessing=ref(false),savingQr=ref(false);
 const editingQr=computed(()=>qrProcessing.value||savingQr.value);
 // The native picker may finish before the wallet receives its next onShow.
@@ -253,7 +255,8 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
           <view v-if="wallet" class="wallet-balance">
             <view class="wallet-balance-head">
               <text>余额</text>
-              <button hover-class="club-pressed" class="wallet-refresh" aria-label="刷新钱包" :disabled="busy||loading||editingQr" @tap="load()">
+              <button hover-class="club-pressed" class="wallet-refresh club-refresh" role="button" tabindex="0"
+                aria-label="刷新钱包" :aria-busy="loading" :disabled="busy||loading||editingQr" @tap="load()">
                 <UniIcons type="refresh" :size="18" color="#c4cbb6"/>
               </button>
             </view>

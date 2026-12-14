@@ -4,6 +4,8 @@
 :root,
 /* #endif */
 page, .mobile-app {
+  /* Use component press feedback, including dialogs mounted outside the app. */
+  -webkit-tap-highlight-color: transparent;
   --club-bg: #101218;
   --club-surface: #191d26;
   --club-raised: #222733;

@@ -46,6 +46,7 @@ useButtonKeys('.escort-avatar[role="button"]');
 
 <template>
   <view v-if="image" class="escort-avatar" role="button" tabindex="0"
+    hover-class="club-pressed" hover-stop-propagation :hover-stay-time="70"
     :aria-label="failed?'重新加载护航头像':'预览护航头像'" @tap.stop="open">
     <image v-if="!failed" :src="image" mode="aspectFill" lazy-load @error="recover"/>
     <text v-else>{{initial}}</text>

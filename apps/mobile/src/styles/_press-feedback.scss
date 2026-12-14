@@ -4,6 +4,11 @@
   opacity: 0.84;
 }
 
+// Keep the content and background of a tappable card fully opaque.
+.club-card-pressed {
+  box-shadow: inset 0 0 0 1px var(--club-muted);
+}
+
 /* #ifdef H5 */
 button:focus-visible {
   outline: 2px solid var(--club-primary, #d9fd88);

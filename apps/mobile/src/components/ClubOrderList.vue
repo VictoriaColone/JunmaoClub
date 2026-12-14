@@ -74,7 +74,9 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
       </view>
     </scroll-view>
 
-    <view v-for="card in cards" :key="card.order.id" class="order-list-card" @touchstart="copying.begin()" @tap="!copying.consume() && emit('open', card.order)">
+    <view v-for="card in cards" :key="card.order.id" class="order-list-card"
+      hover-class="club-card-pressed" :hover-stay-time="70"
+      @touchstart="copying.begin()" @tap="!copying.consume() && emit('open', card.order)">
       <view class="order-card-head">
         <view class="order-card-heading">
           <view class="order-card-title">{{ card.order.productTitle || `${card.order.gameName} · ${serviceLabels[card.order.serviceType]}` }}</view>
@@ -104,23 +106,23 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
           <text v-if="card.income" class="order-card-income" :class="{'is-hold': card.income.status === 'frozen'}">{{ card.income.label }}</text>
         </view>
         <view class="order-card-actions">
-          <button v-if="card.canRelease" class="order-details" :disabled="busy" hover-class="club-pressed" @tap.stop="emit('release', card.order)">取消接单</button>
-          <button class="order-details" hover-class="club-pressed" @tap.stop="emit('open', card.order)">
+          <button v-if="card.canRelease" class="order-details" :disabled="busy" hover-class="club-pressed" hover-stop-propagation @tap.stop="emit('release', card.order)">取消接单</button>
+          <button class="order-details" hover-class="club-pressed" hover-stop-propagation @tap.stop="emit('open', card.order)">
             查看详情 <text class="order-details-arrow">›</text>
           </button>
           <button
             v-if="card.canPay"
             class="order-action"
-            hover-class="club-pressed"
+            hover-class="club-pressed" hover-stop-propagation
             :disabled="props.busy"
             @tap.stop="emit('pay', card.order)"
           >{{ props.paymentLabel }}</button>
-          <button v-if="card.canReviewRefund" class="order-action" hover-class="club-pressed" :disabled="props.busy"
+          <button v-if="card.canReviewRefund" class="order-action" hover-class="club-pressed" hover-stop-propagation :disabled="props.busy"
             @tap.stop="emit('pay', card.order)">查看退款进度</button>
           <button
             v-if="card.canAddAssistant"
             class="order-action"
-            hover-class="club-pressed"
+            hover-class="club-pressed" hover-stop-propagation
             :disabled="props.busy"
             @tap.stop="emit('assistants', card.order)"
           >添加副手</button>

@@ -666,11 +666,12 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
           </button>
           <view v-else class="club-nav-spacer"/>
           <view class="club-nav-title">{{pageTitle}}</view>
-          <button v-if="personalView" hover-class="club-pressed" class="club-nav-control" aria-label="刷新订单" :disabled="refreshing" @tap="load(true)">
+          <button v-if="personalView" hover-class="club-pressed" class="club-nav-control club-refresh" role="button" tabindex="0"
+            aria-label="刷新订单" :aria-busy="refreshing" :disabled="refreshing" @tap="load(true)">
             <uni-icons type="refresh" :size="20" color="#a2aaba"/>
           </button>
-          <button v-else-if="canPullRefresh" hover-class="club-pressed" class="club-nav-control" role="button" tabindex="0"
-            :aria-label="workerView?'刷新接单大厅':'刷新首页'" :aria-busy="pullRefreshing" :disabled="loading||pullRefreshing"
+          <button v-else-if="canPullRefresh" hover-class="club-pressed" class="club-nav-control club-refresh" role="button" tabindex="0"
+            :aria-label="workerView?'刷新接单大厅':'刷新首页'" :aria-busy="loading||pullRefreshing" :disabled="loading||pullRefreshing"
             @tap="refreshHome">
             <uni-icons type="refresh" :size="20" color="#a2aaba"/>
           </button>
