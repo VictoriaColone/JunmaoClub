@@ -7,11 +7,13 @@ import EscortAvatar from './EscortAvatar.vue';
 import { api, useIdentity } from '../store';
 import { escortStatus } from '../services/escort-catalog';
 import { useButtonKeys } from '../services/button-keys';
+import { copyGesture } from '../services/display';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
 const props = defineProps<{ gameId:string; serviceType:ServiceType; games:Game[] }>();
 useButtonKeys('.directory-member, .escort-directory .rail-control[role="button"]');
 const identity=useIdentity();
+const copying=copyGesture();
 const members=ref<EscortProfile[]>([]);
 const loading=ref(true), error=ref('');
 let request=0;
@@ -139,10 +141,12 @@ function detail(member:EscortProfile) {
       <view class="directory-track" :class="{single:visible.length===1}">
         <view v-for="member in visible" :id="anchor(member.id)" :key="member.id" class="directory-member"
           role="button" tabindex="0" hover-class="club-card-pressed" :hover-stay-time="70"
-          :aria-label="'查看'+member.name+'的成员详情，'+escortStatus(member)+'，'+gameNames(member)" @tap="detail(member)">
+          :aria-label="'查看'+member.name+'的成员详情，'+escortStatus(member)+'，'+gameNames(member)"
+          @touchstart="copying.begin()" @tap="!copying.consume()&&detail(member)">
           <view class="member-top">
             <EscortAvatar :profile="member"/>
             <view class="member-identity">
+              <text class="directory-name" @longpress.stop="copying.hold(member.name)">{{member.name}}</text>
               <text class="directory-status" :class="{available:member.available}">{{escortStatus(member)}}</text>
             </view>
             <VoicePlayer compact v-if="member.voiceUrl" :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
@@ -173,14 +177,19 @@ function detail(member:EscortProfile) {
   .directory-member { cursor:pointer; }
 }
 .single .directory-member { width:100%; flex-basis:100%; }
-.member-top { width:100%; gap:10px; --escort-avatar-size:50px; --escort-avatar-font:20px; }
+.member-top { width:100%; gap:8px; --escort-avatar-size:48px; --escort-avatar-font:20px; }
 .member-identity,.member-info { min-width:0; }
-.member-identity { flex:1; }
+.member-identity { display:flex; flex-direction:column; flex:1 1 0; gap:3px; line-height:1.3; }
+.directory-name { display:block; width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:16px; font-weight:700; }
 .directory-status,.directory-bio { display:block; }
 .directory-status { font-size:13px; white-space:nowrap; }
+@media(max-width:430px){
+  .directory-member { flex-basis:86%; width:86%; }
+}
 @media(max-width:374px){
-  .directory-member { flex-basis:88%; width:88%; padding:12px; }
+  .directory-member { flex-basis:90%; width:90%; padding:12px; }
   .member-top { gap:7px; --escort-avatar-size:44px; }
+  .directory-name { font-size:15px; }
 }
 .directory-status.available { color:var(--club-primary); }
 .member-info { flex:1; width:100%; }
