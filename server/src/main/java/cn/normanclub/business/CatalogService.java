@@ -175,7 +175,7 @@ public class CatalogService {
     public Map<String,Object> applicationView(Application a){return map("id",a.id,"userId",a.userId,"playerId",a.playerId,"name",a.name,"serviceType",a.serviceType,"gameIds",strings(a.gameIds),"introduction",a.introduction,"status",a.status,"score",a.score,"reviewNote",a.reviewNote,"createdAt",a.createdAt,"reviewedAt",a.reviewedAt);}
     public List<Map<String,Object>> applications(Actor a){return db.applications(a.staff(),a.id()).stream().map(this::applicationView).toList();}
     @Transactional public Map<String,Object> apply(Actor actor,Map<String,Object> body){
-        Profile p=db.lockProfile(self(actor).id);Inputs in=new Inputs(body,"serviceType","gameIds","introduction","memberNickname","memberPhone","qrCode","expectedUserId");
+        Profile p=db.lockProfile(self(actor).id);Inputs in=new Inputs(body,"serviceType","gameIds","introduction","memberNickname","memberPhone","expectedUserId");
         require(!in.has("expectedUserId")||actor.id().equals(in.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开入驻页");
         String type=type(in.text("serviceType",1,12));List<String> games=in.strings("gameIds",1);String gameId=games.getFirst();game(gameId);
         require(p!=null&&db.activeAccount(actor.id())>0,403,"当前账号不可用");

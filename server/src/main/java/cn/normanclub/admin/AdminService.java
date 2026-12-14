@@ -28,7 +28,7 @@ public class AdminService {
     public List<AdminMapper.UserView> users(Actor a){a.roles("admin","finance","customer_service","viewer");return db.users();}
     public record BankDetails(String bankName,String lastFour,String verification){}
     public record UserDetails(String id,String phone,BankDetails bank,boolean wechatBound,String wechatNickname,String contactWechat,
-        boolean isPlayer,String wechatPayeeQr,Long wechatPayeeQrUpdatedAt,String memberNickname,String memberPhone,String userAvatar,String memberAvatar){}
+        boolean isPlayer,String wechatPayeeQr,Long wechatPayeeQrUpdatedAt,String memberNickname,String memberPhone,String userAvatar,String memberAvatar,Integer voiceDurationMs,String voiceUrl){}
     public record PayeeQrStatus(String wechatPayeeQr,Long wechatPayeeQrUpdatedAt){}
     private boolean qualifiedPlayer(Profile profile){
         return profile!=null&&profile.approved&&!catalog.qualifications(profile.id).isEmpty();
@@ -43,8 +43,9 @@ public class AdminService {
         var profile=catalog.byUser(id);
         var avatars=profiles.avatars(id);
         var enrollment=profile==null?null:catalog.enrollment(profile.id);
-        var payeeQr=profile==null?null:wallets.wechatPayeeQr(profile.id);
-        boolean isPlayer=qualifiedPlayer(profile)||enrollment!=null||payeeQr!=null;
+        boolean isPlayer=qualifiedPlayer(profile);
+        var payeeQr=isPlayer?wallets.wechatPayeeQr(profile.id):null;
+        Integer voiceMs=isPlayer&&!user.disabled?catalog.voiceDuration(profile.id):null;
         var details=new UserDetails(id,phone==null?null:crypto.decrypt(phone.subjectCipher),
             bank==null?null:new BankDetails(bank.bankName,bank.lastFour,WalletService.bankVerificationStatus(bank.verificationProvider)),
             contact.bound(),contact.nickname(),contactWechat,isPlayer,
@@ -52,7 +53,8 @@ public class AdminService {
             enrollment==null?null:profile.name,
             enrollment==null||enrollment.phoneCipher==null?null:crypto.decrypt(enrollment.phoneCipher),
             avatars==null?null:AvatarImage.view(avatars.userJpeg),
-            avatars==null?null:AvatarImage.view(avatars.escortJpeg));
+            avatars==null?null:AvatarImage.view(avatars.escortJpeg),
+            voiceMs,voiceMs==null?null:"/v1/catalog/escorts/"+profile.id+"/voice");
         audit.record(operator.name(),"查看成员详情",id,"查看注册联系及脱敏银行卡信息");
         return details;
     }
@@ -67,12 +69,12 @@ public class AdminService {
         var profile=catalog.byUser(id);
         require(profile!=null,409,"仅已入驻的打手成员可配置收款二维码");
         profile=catalog.lockProfile(profile.id);
+        require(qualifiedPlayer(profile),409,"仅已通过考核的打手成员可配置收款二维码");
         if(encoded==null){
             wallets.deleteWechatPayeeQr(profile.id);
             audit.record(operator.name(),"移除打手微信收款码",profile.id,"成员详情移除微信收款二维码");
             return new PayeeQrStatus(null,null);
         }
-        require(qualifiedPlayer(profile)||catalog.enrollment(profile.id)!=null,409,"仅已入驻的打手成员可配置收款二维码");
         long now = clock.millis();
         wallets.replacePayeeQr(profile.id,encoded,operator.name(),now);
         audit.record(operator.name(),"配置打手微信收款码",profile.id,"成员详情更新微信收款二维码");
@@ -84,13 +86,13 @@ public class AdminService {
     private LocalDate date(long value){return Instant.ofEpochMilli(value).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();}
     private int net(Order o){return o.paidAt==null?0:o.amount-(o.refundStatus.equals("refunded")&&o.refundAmount!=null?o.refundAmount:0);}
     public Map<String,Object> dashboard(Actor a){
-        a.roles("admin","finance","customer_service","viewer");List<Profile> members=catalog.profiles().stream().filter(p->p.approved).toList();LocalDate today=date(clock.millis());Set<String> busy=new HashSet<>(orders.busyPlayers());
+        a.roles("admin","finance","customer_service","viewer");List<Profile> members=catalog.profiles().stream().filter(p->p.approved).toList();LocalDate today=date(clock.millis());
         long start=today.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DashboardTotals totals=orders.dashboardTotals(start,start+86_400_000);
         List<Map<String,Object>> trend=new ArrayList<>();
         for(int i=6;i>=0;i--){LocalDate d=today.minusDays(i);long from=d.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DayTotals day=orders.dayTotals(from,from+86_400_000);trend.add(map("label",d.toString().substring(5).replace('-','/'),"revenue",day.revenue,"orders",day.orders));}
         List<Map<String,Object>> distribution=CatalogService.GAMES.stream().map(g->map("name",g.get("name"),"color",g.get("color"),"orders",orders.paidGameCount((String)g.get("id")))).toList();
         WalletTotals amounts=ledger.totals(null);
-        return map("todayRevenue",totals.todayRevenue,"todayOrders",totals.todayOrders,"liveOrders",totals.liveOrders,"refundPending",totals.refundPending,"pendingApplications",catalog.pendingApplicationCount(),"pendingWithdrawals",wallets.pendingWithdrawalCount(),"onlinePlayers",members.stream().filter(p->p.available).count(),"totalPlayers",members.size(),"availablePlayers",members.stream().filter(p->p.available&&!busy.contains(p.id)).count(),"unassigned",totals.unassigned,"pendingPayout",ledger.realPending(),"revenueTrend",trend,"gameDistribution",distribution,"recentOrders",orders.recent().stream().map(views::view).toList(),"activity",List.of());
+        return map("todayRevenue",totals.todayRevenue,"todayOrders",totals.todayOrders,"liveOrders",totals.liveOrders,"refundPending",totals.refundPending,"pendingApplications",catalog.pendingApplicationCount(),"pendingWithdrawals",wallets.pendingWithdrawalCount(),"onlinePlayers",members.stream().filter(p->p.available).count(),"totalPlayers",members.size(),"availablePlayers",members.stream().filter(p->p.available).count(),"unassigned",totals.unassigned,"pendingPayout",ledger.realPending(),"revenueTrend",trend,"gameDistribution",distribution,"recentOrders",orders.recent().stream().map(views::view).toList(),"activity",List.of());
     }
 
     public List<SecurityMapper.Ban> bans(Actor a){a.roles("admin");return security.bans();}

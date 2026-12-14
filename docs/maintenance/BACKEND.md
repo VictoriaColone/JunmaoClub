@@ -11,7 +11,7 @@
 | 产品版本 | **1.0.1**，前后端共用起始版本 |
 | 发布状态 | **未冻结正式发布快照**；公网部署已通过入口与健康检查 |
 | 核对日期 / 初始源码基线 | 2026-12-14（公网部署 `94302c6`），Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地与公网均为 Flyway **V28** |
+| 数据库结构 | 本地开发基线 **V29**，上次公网部署为 **V28** |
 | 公网浏览器来源 | `https://www.veteranclub.icu`，H5 和管理后台共用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
@@ -210,8 +210,8 @@ flowchart LR
 | `GET /v1/products` | 已登录；`scope` 仅支持 `public`，可省略 | 只返回平台在售商品 |
 | `GET /v1/applications` | 已登录 | 用户看本人、员工看全部申请；返回审核进度和反馈 |
 | `GET /v1/account/enrollment` | 用户本人 | 返回 `userId,memberNickname,memberPhone,qrConfigured`，不返回收款图片 |
-| `POST /v1/account/enrollment/qr` | 已提交入驻申请的本人，`expectedUserId,qrCode` | 上传或替换微信收款码，传空串移除 |
-| `POST /v1/applications` | 用户，`serviceType,gameIds,expectedUserId` | 每次一个游戏。首次必填 `memberNickname,memberPhone`。可选 `qrCode`。历史 `introduction` 最多 500 字，省略时写空串。已有同项资格或在审申请时拒绝 |
+| `POST /v1/account/enrollment/qr` | 已通过考核并有接单资格的本人，`expectedUserId,qrCode` | 上传或替换微信收款码，传空串移除 |
+| `POST /v1/applications` | 用户，`serviceType,gameIds,expectedUserId` | 每次一个游戏。首次必填 `memberNickname,memberPhone`。不再接收 `qrCode`，该字段会返回 400。历史 `introduction` 最多 500 字，省略时写空串。已有同项资格或在审申请时拒绝 |
 | `GET /v1/catalog/escorts/{id}/voice` | 公开 | 已获资格且账号可用的成员，返回 WAV，支持 Range |
 | `POST /v1/admin/applications/{id}/review` | 管理员；`status,score?,note?` | 安排考核和考核通过可省略说明；拒绝须提供 2～500 字原因。通过需先进入考核，成绩 60～100，只授予该游戏该类型。新成员接单需平台管理员在成员管理中开启 |
 | `POST /v1/player/availability` | 旧兼容写入口，已禁用 | 已登录调用始终403；用户只可查询，不能自行改变接单状态；管理员使用下行接口 |
@@ -271,10 +271,10 @@ flowchart LR
 
 | 完整路径后缀 | 身份 / 请求体 | 前置条件与效果 |
 |---|---|---|
-| `/accept` | 用户；空体 | 已付款 waiting、非冻结、不能自接；有相应入驻、available=true、无 busy_slot；个人单仅指定本人可接受；变 accepted |
-| `/assign` | 管理员或客服，`playerId?,reason?,version?` | 已付款且未开始服务。选人时校验资格与占用。对已接单或定向待接单，空选退回公开大厅 |
+| `/accept` | 用户；空体 | 已付款 waiting、非冻结、不能自接；已取得对应接单资格并且 available=true。允许同时接不同订单，指定单只允许受邀成员接取；变 accepted |
+| `/assign` | 管理员或客服，`playerId?,reason?,version?` | 已付款且未开始服务。选人时校验资格、平台开关和非买家身份，可指定已有其他订单的成员。对已接单或定向待接单，空选退回公开大厅 |
 | `/release` | 接单负责人，`version?` | 仅 accepted，未开始、无冻结或结算。释放全队占用和定向邀请，保留支付，回到 waiting |
-| `/add-assistant` | 负责人；`playerId` | 护航 accepted、非冻结、开始前；副手按游戏与护航入驻、空闲且非买家；最多 8 人含负责人 |
+| `/add-assistant` | 负责人；`playerId` | 护航 accepted、非冻结、开始前；副手须已获对应游戏护航资格、允许接单、非买家且未加入本单；最多 8 人含负责人 |
 | `/remove-assistant` | 负责人；`playerId` | 同上，只能移除已加入的副手，不能移除负责人 |
 | `/start` | 负责人；空体 | accepted、非冻结；写 startedAt，变 serving，之后名单不能变动 |
 | `/finish` | 负责人；护航提交 `taskCompleted:true`，组队提交空对象 | serving、非冻结；组队不再校验服务持续时间；护航确认任务达成；变 confirming。旧客户端可选附带说明。 |
@@ -299,11 +299,14 @@ stateDiagram-v2
   confirming --> completed: 买家确认或满一小时自动确认并记账
 ```
 
-售后单独为 `none → pending → processing → refunded`，或 `pending → rejected`。pending/processing 冻结接单、开始、提交、确认和记账。渠道确认全额退款变 cancelled 并释放容量；部分退款保留履约状态，按原费率重算预计收入。已有收入记账后禁止新退款，尚无结算冲账流程。
+售后单独为 `none → pending → processing → refunded`，或 `pending → rejected`。pending/processing 冻结接单、开始、提交、确认和记账。渠道确认全额退款变 cancelled 并释放本单参与记录；部分退款保留履约状态，按原费率重算预计收入。已有收入记账后禁止新退款，尚无结算冲账流程。
 
-订单用数据库行锁和 `version` 条件更新；成员容量用 `busy_slot.player_id` 主键约束。负责人和副手都占容量。完成后释放 busy_slot，若原 `available=true` 则显示恢复接单中；被平台设为 false 的成员不会被订单完成自动启用。成员没有修改 available 的权限，空闲和忙碌时调用旧状态写接口均返回403。
+同一订单的抢单和改派通过数据库行锁与 `version` 条件更新串行处理。负责人和副手都可以参加多笔订单。`busy_slot` 按成员和订单记录，用于计算 `busy` 展示标志。只释放指定订单或该订单的一位副手。平台开关 `available` 仍由管理员控制，订单完成不会自动改变该开关。停用、资格不匹配、自接和重复入队的检查保留。
 
 ## 支付与退款接口
+
+小程序客户端只在用户点击付款时开始准备 `wechat_virtual`。服务端仍核对微信身份、可用金币和本单应付金额，复用未决支付尝试。补差额后复核同一付款单，只有服务端确认扣币才能支付成功。H5 支付、独立钱包充值、退款和收入解冻规则不受本次修改影响。
+
 
 | 方法与路径 | 身份 / 参数 | 当前作用 |
 |---|---|---|
@@ -889,3 +892,10 @@ Java 21 回归覆盖已有历史证件摘要时同证两新账号并发成功、
 - 普通服务端测试 228 项通过，未配置测试 Redis 端口的 2 项集成测试跳过，内部验收测试 9 项通过。覆盖 V28 存量迁移、语音长度和 Range 读取、入驻身份锁定、收款码访问边界、退回大厅后的隐私和占用释放。测试使用隔离环境。
 - 16:03（上海时间），生产切换至 `20261214-enrollment-94302c6`，使用 `99-zn-enrollment.conf` 和 Java 21 常规构建。Flyway V28 和档案回填检查通过后，Nginx 仅将资料接口 `/api/v1/account/profile` 的请求体上限放宽至 768 KiB，通用上限仍为 64 KiB。旧程序及切换前的配置已保留。
 - 服务健康状态为 UP。公网目录正常，未登录访问入驻资料和后台商品接口均返回 401。登录与支付渠道响应和切换前一致。本次未发起真实交易。
+
+### 2026-12-14 同时接取多单与收款码权限（1.0.1 开发基线，V29）
+
+- `accept`、`grab`、后台派单、改派和添加副手均允许同一成员同时参与不同订单。平台可接单人数按资格与接单开关统计。成员参与多单时，列表仍返回一个 `busy` 标记。退回大厅、移除副手、退款或完成时只清理对应参与关系。
+- 申请接口拒绝夹带收款码。钱包沿用 `POST /v1/account/enrollment/qr`，校验本人、有效账号、已通过考核和接单资格。管理员代维护也需目标具备资格。钱包只返回 `wechatQrConfigured`，历史提现的收款快照不变。
+- `GET /v1/admin/users/{id}/details` 的 `isPlayer` 以资格为准，符合条件时提供公开的 `voiceUrl` 和 `voiceDurationMs`。仅管理员能查成员详情。接口说明同步至 [OpenAPI](../../server/openapi.json)。
+- 本地使用 H2 MySQL 兼容模式和临时 Redis 运行 Maven clean verify，232 项全部通过。覆盖同成员并发接单、同单竞争、自动抢单、已接单成员改派和协作、单独释放、收款码越权与语音信息。当前未更新线上服务。

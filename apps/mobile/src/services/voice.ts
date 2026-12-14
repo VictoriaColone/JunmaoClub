@@ -1,6 +1,7 @@
 declare const wx: {env:{USER_DATA_PATH:string}};
 import {ref} from 'vue';
-import {apiRequestUrl} from '@stellar/core';
+import {memberMediaUrl,requestMemberMedia} from './member-media';
+import {playWebVoice} from '../../../../shared/voice';
 
 const rate=16000;
 const seconds=15;
@@ -107,56 +108,60 @@ export async function recordVoice(done:Captured,error:Failure):Promise<Recorder>
   // #endif
 }
 
-export const playing=ref('');
-let teardown:(()=>void)|undefined;
+export const playing=ref(''),voiceLoading=ref(false),voiceSeconds=ref(0);
+let teardown:(()=>void)|undefined,generation=0;
 export function stopVoice(){
+  generation++;
   const close=teardown;
-  teardown=undefined;playing.value='';
+  teardown=undefined;
+  playing.value='';
+  voiceLoading.value=false;
+  voiceSeconds.value=0;
   close?.();
 }
 
-export function toggleVoice(key:string,url:string,pcm?:string){
+export async function toggleVoice(key:string,url:string,pcm?:string){
   const same=playing.value===key;
   stopVoice();
   if(same)return;
+  const revision=generation;
   playing.value=key;
+  voiceLoading.value=true;
+  function ended(){if(revision===generation)stopVoice();}
+  function progress(seconds:number){
+    if(revision!==generation)return;
+    voiceLoading.value=false;
+    voiceSeconds.value=seconds;
+  }
   function failed(){
-    if(playing.value!==key)return;
+    if(revision!==generation)return;
     stopVoice();
     uni.showToast({title:'语音播放失败，请重试',icon:'none'});
   }
   try{
     const draft=pcm||(url.startsWith('mock-pcm:')?url.slice(9):'');
     const wav=draft?wave(uni.base64ToArrayBuffer(draft)):null;
-    let source='';
-    if(!wav){
-      if(!/^\/v1\/catalog\/escorts\/[A-Za-z0-9_-]+\/voice$/.test(url))throw new Error();
-      source=apiRequestUrl(import.meta.env.VITE_API_BASE_URL||'/api',url);
-    }
+    const source=wav?'':memberMediaUrl(import.meta.env.VITE_API_BASE_URL||'/api',url,'voice');
+    if(!source&&!wav)throw new Error();
     // #ifdef H5
-    if(wav)source=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
-    const audio=new Audio(source);
-    teardown=()=>{
-      audio.onerror=audio.onended=null;
-      audio.pause();
-      if(wav)URL.revokeObjectURL(source);
-    };
-    audio.onended=stopVoice;audio.onerror=failed;
-    void audio.play().catch(failed);
+    teardown=playWebVoice(wav?URL.createObjectURL(new Blob([wav],{type:'audio/wav'})):source,progress,ended,failed);
     // #endif
     // #ifdef MP-WEIXIN
+    const data=wav||await requestMemberMedia(source,'voice');
+    if(revision!==generation)return;
+    const file=wx.env.USER_DATA_PATH+'/club-intro-'+revision+'.wav';
+    const fs=uni.getFileSystemManager();
     const player=uni.createInnerAudioContext();
-    if(wav){
-      source=wx.env.USER_DATA_PATH+'/club-intro.wav';
-      uni.getFileSystemManager().writeFileSync(source,wav);
-    }
     teardown=()=>{
       player.destroy();
-      if(wav)uni.getFileSystemManager().unlink({filePath:source});
+      fs.unlink({filePath:file});
     };
-    player.onEnded(()=>{if(playing.value===key)stopVoice();});
+    fs.writeFileSync(file,data);
+    player.onEnded(ended);
     player.onError(failed);
-    player.src=source;
+    player.onPlay(()=>progress(0));
+    player.onTimeUpdate(()=>progress(player.currentTime));
+    player.src=file;
     player.play();
     // #endif
   }catch{failed();}

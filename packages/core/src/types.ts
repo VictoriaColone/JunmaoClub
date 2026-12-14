@@ -6,7 +6,7 @@ export const isClubProduct=(product:Product)=>product.sellerType==='club';
 export type ServiceType = 'escort' | 'hourly';
 export const serviceLabels: Record<ServiceType,string> = {escort:'护航订单',hourly:'组队订单'};
 export interface MemberEnrollment { userId:string; memberNickname?:string; memberPhone?:string; qrConfigured?:boolean }
-export interface ApplicationInput { serviceType:ServiceType; gameIds:string[]; introduction?:string; expectedUserId?:string; memberNickname?:string; memberPhone?:string; qrCode?:string }
+export interface ApplicationInput { serviceType:ServiceType; gameIds:string[]; introduction?:string; expectedUserId?:string; memberNickname?:string; memberPhone?:string }
 export interface Application { id:string; userId:string; playerId:string; name:string; serviceType:ServiceType; gameIds:string[]; introduction:string; status:'pending'|'assessment'|'approved'|'rejected'; createdAt:number; score?:number; reviewNote?:string; reviewedAt?:number }
 export interface TeamMember { playerId:string; name:string; settlementId?:string; commissionBps?:number|null }
 export type Role = 'user' | 'boss' | 'player' | 'admin' | 'customer_service' | 'finance' | 'viewer';
@@ -29,6 +29,8 @@ export interface ClubUser { id:string; name:string; playerId?:string }
 export interface AdminMemberDetails {
   userAvatar?:string|null;
   memberAvatar?:string|null;
+  voiceDurationMs?:number|null;
+  voiceUrl?:string|null;
   memberNickname?:string|null;
   memberPhone?:string|null;
   id:string;

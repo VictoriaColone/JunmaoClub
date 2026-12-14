@@ -143,9 +143,9 @@ function detail(member:EscortProfile) {
           <view class="member-top">
             <EscortAvatar :profile="member"/>
             <view class="member-identity">
-              <text class="directory-status" :class="{available:member.available&&!member.busy}">{{escortStatus(member)}}</text>
+              <text class="directory-status" :class="{available:member.available}">{{escortStatus(member)}}</text>
             </view>
-            <VoicePlayer v-if="member.voiceUrl" :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
+            <VoicePlayer compact v-if="member.voiceUrl" :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
           </view>
           <view class="member-info">
             <text class="directory-bio">{{member.bio||'暂未填写个人简介'}}</text>
@@ -174,7 +174,11 @@ function detail(member:EscortProfile) {
 .member-identity,.member-info { min-width:0; }
 .member-identity { flex:1; }
 .directory-status,.directory-bio { display:block; }
-.directory-status { font-size:13px; }
+.directory-status { font-size:13px; white-space:nowrap; }
+@media(max-width:374px){
+  .directory-member { flex-basis:88%; width:88%; padding:12px; }
+  .member-top { gap:7px; --escort-avatar-size:44px; }
+}
 .directory-status.available { color:var(--club-primary); }
 .member-info { flex:1; width:100%; }
 .directory-bio { display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; margin-top:4px; overflow-wrap:anywhere; line-height:1.45; }

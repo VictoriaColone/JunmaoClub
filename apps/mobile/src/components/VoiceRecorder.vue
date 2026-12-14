@@ -2,6 +2,9 @@
 import {onUnmounted,ref} from 'vue';
 import {recordVoice,stopVoice,type Recorder} from '../services/voice';
 import VoicePlayer from './VoicePlayer.vue';
+import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
+import {useButtonKeys} from '../services/button-keys';
+useButtonKeys('.voice-actions uni-button[role="button"]');
 defineOptions({options:{styleIsolation:'apply-shared'}});
 const props=defineProps<{url?:string;duration?:number;disabled:boolean}>();
 const emit=defineEmits<{change:[pcm:string];recording:[busy:boolean]}>();
@@ -54,23 +57,36 @@ onUnmounted(cancel);
 <template>
   <view class="voice-editor">
     <view class="voice-head">语音简介<text>最多 15 秒</text></view>
+    <view v-if="active" class="voice-meter">
+      <view class="voice-time">录音中 · {{elapsed}} 秒</view>
+      <view class="voice-rail"><view :style="{width:(elapsed/15*100)+'%'}"/></view>
+    </view>
+    <VoicePlayer v-else-if="!asking&&(draft??url)" :url="draft===null?url:''" :duration="draft?durationMs:duration" :pcm="draft||undefined"/>
     <view class="voice-actions">
-      <VoicePlayer v-if="!active&&!asking" :url="draft===null?url:''" :duration="draft?durationMs:duration" :pcm="draft||undefined"/>
-      <button class="voice-action" hover-class="club-pressed" :disabled="disabled||asking" @tap="record">{{asking?'准备中…':active?'结束录音 '+elapsed+'s':(draft??url)?'重新录制':'开始录音'}}</button>
-      <button v-if="active" class="voice-remove" @tap="cancel">取消</button>
-      <button v-else-if="draft??url" class="voice-remove" :disabled="disabled||asking" @tap="setClip('')">移除</button>
+      <button class="voice-action" :class="{recording:active}" role="button" tabindex="0" hover-class="club-pressed" :disabled="disabled||asking" @tap="record">
+        <view v-if="active" class="voice-stop"/>
+        <uni-icons v-else type="mic-filled" :size="18" color="currentColor"/>
+        {{asking?'准备中…':active?'结束录音':(draft??url)?'重新录制':'开始录音'}}
+      </button>
+      <button v-if="active" role="button" tabindex="0" class="voice-remove" @tap="cancel">取消</button>
+      <button v-else-if="draft??url" role="button" tabindex="0" class="voice-remove" :disabled="disabled||asking" @tap="setClip('')">移除</button>
     </view>
     <text class="voice-note">保存后，用户可在成员列表和详情页听到这段语音。</text>
   </view>
 </template>
 <style scoped>
-.voice-editor{padding-top:12px;border-top:1px solid var(--club-border)}
-.voice-head,.voice-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.voice-head{font-weight:600;justify-content:space-between}
+.voice-editor{padding-top:16px;border-top:1px solid var(--club-border)}
+.voice-head,.voice-actions,.voice-meter{display:flex;align-items:center;gap:10px}
+.voice-head{font-weight:600;justify-content:space-between;margin-bottom:12px}
 .voice-head text,.voice-note{font-size:12px;font-weight:400;line-height:1.6;color:var(--club-secondary)}
 .voice-actions{margin:10px 0}
-.voice-actions button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;margin:0;border-radius:10px;font-size:14px;line-height:1.3}
-.voice-actions .voice-action{background:var(--club-purple-bg,#262538);color:var(--club-purple,#c3b6ff);font-weight:600}
-.voice-actions .voice-remove{padding:0 6px;color:var(--club-secondary,#aeb3c3)}
+.voice-actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:54px;padding:0 12px;margin:0;border-radius:12px;font-size:14px;line-height:1.3}
+.voice-actions .voice-action{flex:1;background:var(--club-green-bg,#212c2a);color:var(--club-primary);font-weight:600}
+.voice-actions .voice-remove{color:var(--club-secondary);background:transparent;border:1px solid var(--club-border)}
 .voice-actions button::after{border:0}
+.voice-meter{min-height:52px;font-size:13px;color:#ffaeb0;font-variant-numeric:tabular-nums}
+.voice-rail{height:5px;border-radius:5px;overflow:hidden;flex:1;background:var(--club-border)}
+.voice-rail view{height:100%;background:#ffaeb0}
+.voice-actions .recording{background:#39252a;color:#ffaeb0}
+.voice-stop{width:10px;height:10px;background:currentColor;border-radius:2px}
 </style>

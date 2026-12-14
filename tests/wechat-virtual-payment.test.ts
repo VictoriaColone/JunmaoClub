@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ClubApi,type PaymentAttempt,type Transport,type WechatSandboxPayment,type WechatWalletRecharge} from '../packages/core/src';
-import {developmentWechatPayment,invokeWechatCoinRecharge,invokeWechatSandboxPayment,invokeWechatWalletRecharge,productionWechatPayment,readWechatCoinCheckout,wechatWalletCoinCount} from '../apps/mobile/src/services/wechat-virtual-payment';
+import {payOrderWithCoins,developmentWechatPayment,invokeWechatCoinRecharge,invokeWechatSandboxPayment,invokeWechatWalletRecharge,productionWechatPayment,readWechatCoinCheckout,wechatWalletCoinCount} from '../apps/mobile/src/services/wechat-virtual-payment';
 import {createUniHttpTransport} from '../apps/mobile/src/services/transport';
 
 const payment:WechatSandboxPayment={
@@ -172,4 +172,73 @@ test('沙箱重复签名及查单都使用同一个请求号，独立于正式�
     {method:'POST',path:'/v1/orders/NC_TEST/wechat-virtual-sandbox/status',body:{requestId},token:'test-token'},
     {method:'POST',path:'/v1/orders/NC_TEST/wechat-virtual-sandbox',body:{code:'fresh-code-2',requestId},token:'test-token'}
   ]);
+});
+
+function orderCoinFlow(){
+  const order={id:'order-1',amount:300,status:'unpaid' as const};
+  const debit:PaymentAttempt={id:'coin-payment',orderId:order.id,channel:'wechat_virtual',amount:300,currency:'CNY',status:'pending',
+    clientParams:{kind:'debit',requiredCoins:3,balanceCoins:5,shortageCoins:0}};
+  const ticket:PaymentAttempt={...debit,clientParams:{kind:'recharge',requiredCoins:3,balanceCoins:1,shortageCoins:2,
+    rechargeCoins:2,rechargeId:'coin-charge-1'}};
+  const pending:PaymentAttempt={...ticket,clientParams:{...ticket.clientParams,kind:'recharge_pending'}};
+  const calls:string[]=[];
+  const queue:PaymentAttempt[]=[];
+  let visible=true;
+  const actions={
+    current:()=>visible,
+    prepare:async()=>{calls.push('prepare');return queue.shift()||pending;},
+    debit:async(id:string)=>{calls.push('debit '+id);},
+    recharge:async(attempt:PaymentAttempt)=>{calls.push('charge '+attempt.id);return 'submitted' as const;},
+    waitForCredit:async(delay:number)=>{calls.push('wait '+delay);}
+  };
+  return {order,debit,ticket,pending,calls,queue,actions,hide(){visible=false;}};
+}
+
+test('订单支付一次点击足额直接扣币，差额充值到账后只扣同一单一次',async()=>{
+  const f=orderCoinFlow();
+  f.queue.push(f.debit);
+  await payOrderWithCoins(f.order,undefined,f.actions);
+  assert.deepEqual(f.calls,['prepare','debit coin-payment']);
+  f.calls.length=0;
+  f.queue.push(f.ticket,f.pending,f.ticket,f.debit);
+  await payOrderWithCoins(f.order,undefined,f.actions);
+  assert.deepEqual(f.calls,['prepare','charge coin-payment','wait 1000','prepare','wait 2000','prepare','wait 3000','prepare','debit coin-payment']);
+});
+
+test('用户取消、结果未知、页面隐藏及充值迟迟未到账均不得扣币或重复唤起',async()=>{
+  for(const result of ['cancelled','unknown','hidden','delayed'] as const){
+    const f=orderCoinFlow();
+    f.queue.push(f.ticket);
+    await payOrderWithCoins(f.order,undefined,{...f.actions,recharge:async ticket=>{
+      if(result==='hidden')f.hide();
+      await f.actions.recharge(ticket);
+      return result==='hidden'||result==='delayed'?'submitted':result;
+    }});
+    assert.equal(f.calls.filter(v=>v.startsWith('charge')).length,1);
+    assert.equal(f.calls.filter(v=>v.startsWith('debit')).length,0);
+    assert.equal(f.calls.filter(v=>v==='prepare').length,result==='delayed'?4:1);
+  }
+});
+
+test('原充值额不等于差额、订单或付款记录变化时终止自动付款',async()=>{
+  const f=orderCoinFlow();
+  f.queue.push({...f.ticket,clientParams:{...f.ticket.clientParams,rechargeCoins:3}});
+  await assert.rejects(payOrderWithCoins(f.order,undefined,f.actions),/差额不一致/);
+  assert.deepEqual(f.calls,['prepare']);
+  for(const changed of [{id:'new-id'},{orderId:'other'},{amount:500},{currency:'USD'},{channel:'wechat'}]){
+    f.queue.push({...f.debit,...changed} as PaymentAttempt);
+    await assert.rejects(payOrderWithCoins(f.order,f.debit.id,f.actions,true),/付款记录已更新/);
+  }
+  assert.ok(f.calls.every(v=>v==='prepare'));
+});
+
+test('微信返回后复核原付款单，未到账不二次拉起，扣款待确认不重扣',async()=>{
+  const f=orderCoinFlow();
+  f.queue.push(f.ticket,f.debit);
+  await payOrderWithCoins(f.order,f.debit.id,f.actions,true);
+  assert.deepEqual(f.calls,['prepare','wait 1000','prepare','debit coin-payment']);
+  f.calls.length=0;
+  f.queue.push({...f.debit,virtualAction:'debit_pending'});
+  await payOrderWithCoins(f.order,f.debit.id,f.actions);
+  assert.deepEqual(f.calls,['prepare']);
 });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MemberVoice from './MemberVoice.vue';
 import {vCopyOnHold} from '../copy-on-hold';
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -121,6 +122,7 @@ onBeforeUnmount(clearDetails);
       <dl v-else-if="details" class="member-fields">
         <div v-if="details.userAvatar"><dt>用户头像</dt><dd><el-image :src="details.userAvatar" alt="用户头像" fit="cover" class="member-photo" :preview-src-list="[details.userAvatar]" preview-teleported/></dd></div>
         <div v-if="details.memberAvatar"><dt>护航头像</dt><dd><el-image :src="details.memberAvatar" alt="护航头像" fit="cover" class="member-photo" :preview-src-list="[details.memberAvatar]" preview-teleported/></dd></div>
+        <div v-if="details.voiceUrl"><dt>语音简介</dt><dd><MemberVoice :url="details.voiceUrl" :duration="details.voiceDurationMs"/></dd></div>
         <div v-if="details.memberNickname"><dt>入驻昵称</dt><dd v-copy-on-hold="details.memberNickname||undefined">{{details.memberNickname}}</dd></div>
         <div v-if="details.memberNickname"><dt>入驻手机号</dt><dd v-copy-on-hold="details.memberPhone||undefined">{{details.memberPhone||'待补充'}}</dd></div>
         <div><dt>注册手机号</dt><dd v-copy-on-hold="details.phone||undefined">{{details.phone||'未登记'}}</dd></div>

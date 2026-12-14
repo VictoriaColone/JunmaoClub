@@ -3,6 +3,7 @@ import {backToParent} from '../../services/navigation';
 import {computed,ref,onUnmounted,watch} from 'vue';
 import {onShow,onHide,onResize} from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
+import PayeeQrField from '../../components/PayeeQrField.vue';
 import BankSelector from '../../components/BankSelector.vue';
 import {accountServiceAvailable,api,useIdentity} from '../../store';
 import {accountHeaderStyle,accountPageStyle,getPlatformLayout,isWeixinMiniProgram} from '../../services/platform';
@@ -18,6 +19,29 @@ const sheetStyle=computed(()=>layout.value?{height:layout.value.sheetHeight+'px'
 const demoMode=!accountServiceAvailable;
 const holder=ref(''),bankName=ref(''),bankNumber=ref(''),password=ref(''),amount=ref(''),bankConsent=ref(false);
 const memberUnavailable=ref(false);
+const qrProcessing=ref(false),savingQr=ref(false);
+const editingQr=computed(()=>qrProcessing.value||savingQr.value);
+// The native picker may finish before the wallet receives its next onShow.
+let selectedQr:{owner:string;image:string}|null=null;
+async function updateQr(image:string){
+  const owner=identity.session?.userId;
+  if(!owner||!wallet.value||savingQr.value||busy.value||sheet.value)return;
+  if(!alive){selectedQr={owner,image};return;}
+  const revision=++walletRevision;
+  const current=()=>revision===walletRevision&&owner===identity.session?.userId;
+  savingQr.value=true;
+  error.value='';
+  try{
+    const saved=await api.saveEnrollmentQr(owner,image);
+    if(!current()||!wallet.value||saved.userId!==owner)return;
+    wallet.value.wechatQrConfigured=!!saved.qrConfigured;
+    uni.showToast({title:image?'收款码已保存':'收款码已移除',icon:'success'});
+  }catch(cause){
+    if(current())error.value=cause instanceof Error?cause.message:'更新收款码失败，请重试';
+  }finally{
+    if(current())savingQr.value=false;
+  }
+}
 const pendingUnlock=computed(()=>(wallet.value?.pending??0)+(wallet.value?.virtualPending??0));
 const cashBalance=computed(()=>(wallet.value?.available??0)+pendingUnlock.value);
 const holdTip=ref(false);
@@ -66,6 +90,7 @@ async function loadCoins(userId:string){
 function openRecharge(){uni.navigateTo({url:'/pages/account/coin-recharge'});}
 // #endif
 function canAccessWallet(){
+  if(editingQr.value)return false;
   if(wallet.value)return true;
   uni.showToast({title:memberUnavailable.value?'此功能仅供俱乐部成员使用':(!identity.session&&!loading.value?'请先登录':error.value||'钱包加载中，请稍候'),icon:'none'});
   return false;
@@ -153,7 +178,7 @@ async function load(silent=false){
     if(alive && revision===walletRevision)loading.value=false;
   }
 }
-function schedule(){clearTimeout(timer);if(alive)timer=setTimeout(async()=>{if(!sheet.value&&!busy.value&&!memberUnavailable.value)await load(true);schedule();},30000);}
+function schedule(){clearTimeout(timer);if(alive)timer=setTimeout(async()=>{if(!sheet.value&&!busy.value&&!editingQr.value&&!memberUnavailable.value)await load(true);schedule();},30000);}
 async function submit(){
   const owner=identity.session?.userId, action=sheet.value;
   if(!alive || !owner || demoMode || !action || !canSubmit.value)return;
@@ -192,15 +217,26 @@ async function submit(){
   }
 }
 watch(()=>identity.session?.userId,(owner,previous)=>{
+  if(previous)walletRevision++;
+  selectedQr=null;
+  qrProcessing.value=savingQr.value=false;
   close();wallet.value=null;memberUnavailable.value=false;error.value='';key=requestKey();keySignature='';
   // #ifdef MP-WEIXIN
   coinRevision++;coinBalance.value=null;coinHint.value=owner?'正在查询':'登录后可查看';
   // #endif
   if(alive && previous && owner)void load();
 },{flush:'sync'});
-onShow(()=>{alive=true;layout.value=getPlatformLayout();void load();schedule();});
+onShow(()=>{
+  alive=true;
+  layout.value=getPlatformLayout();
+  const selection=selectedQr;
+  selectedQr=null;
+  if(selection&&selection.owner===identity.session?.userId)void updateQr(selection.image);
+  else if(!editingQr.value)void load();
+  schedule();
+});
 onResize(()=>{layout.value=getPlatformLayout();});
-onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=false;clearTimeout(timer);close();});
+onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=false;walletRevision++;selectedQr=null;clearTimeout(timer);close();});
 </script>
 <template>
   <view class="account-subpage" :style="pageStyle">
@@ -217,7 +253,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
           <view v-if="wallet" class="wallet-balance">
             <view class="wallet-balance-head">
               <text>余额</text>
-              <button hover-class="club-pressed" class="wallet-refresh" aria-label="刷新钱包" :disabled="busy||loading" @tap="load()">
+              <button hover-class="club-pressed" class="wallet-refresh" aria-label="刷新钱包" :disabled="busy||loading||editingQr" @tap="load()">
                 <UniIcons type="refresh" :size="18" color="#c4cbb6"/>
               </button>
             </view>
@@ -279,6 +315,9 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
             <view class="wallet-bank-copy"><text>余额提现</text><text class="account-subpage-note">提现至已核验的本人银行卡</text></view>
             <UniIcons type="arrow-right" :size="16" color="#9299aa"/>
           </button>
+          <PayeeQrField v-if="wallet" :key="identity.session?.userId"
+            :configured="!!wallet.wechatQrConfigured" :busy="savingQr||busy||loading||!!sheet"
+            @processing="qrProcessing=$event" @change="updateQr"/>
           <button v-if="wallet&&wallet.wechatQrConfigured" hover-class="club-pressed" class="wallet-bank" @tap="openWechatWithdraw">
             <view class="wallet-bank-icon wallet-wechat-icon"><UniIcons type="weixin" :size="20" color="#72e2a0"/></view>
             <view class="wallet-bank-copy"><text>提现到微信</text><text class="account-subpage-note">由平台财务转账至已登记收款码</text></view>

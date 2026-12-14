@@ -39,7 +39,7 @@ public class MemberEnrollmentService {
         var enrollment = catalog.enrollment(profile.id);
         return Rows.map("userId",actor.id(),"memberNickname",enrollment == null ? null : profile.name,
                 "memberPhone",enrollment == null || enrollment.phoneCipher == null ? null : crypto.decrypt(enrollment.phoneCipher),
-                "qrConfigured",wallet.hasWechatPayeeQr(profile.id));
+                "qrConfigured",qualified(profile) && wallet.hasWechatPayeeQr(profile.id));
     }
 
     // Called inside the application transaction, after taking the service_profile lock.
@@ -63,7 +63,6 @@ public class MemberEnrollmentService {
             else require(!input.has("memberPhone") || crypto.decrypt(prior.phoneCipher).equals(input.optional("memberPhone",11)),
                     409,"后续申请请复用入驻手机号");
         }
-        if (input.has("qrCode")) replaceQr(actor,profile,input);
     }
 
     private String encryptedPhone(Inputs input) {
@@ -76,17 +75,21 @@ public class MemberEnrollmentService {
     public Map<String,Object> saveQr(Actor actor, Map<String,Object> body) {
         actor.user();
         var input = new Inputs(body,"expectedUserId","qrCode");
-        require(actor.id().equals(input.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开入驻页");
+        require(actor.id().equals(input.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开钱包");
         var profile = catalog.lockProfile(actor.playerId());
         require(profile != null && actor.id().equals(profile.userId) && catalog.activeAccount(actor.id()) > 0,403,"当前账号不可用");
-        require(catalog.enrollment(profile.id) != null || profile.approved,409,"首次上传请随入驻申请提交");
+        require(qualified(profile),403,"仅通过考核的成员可以维护收款码");
         replaceQr(actor,profile,input);
         return get(actor);
+    }
+
+    private boolean qualified(Rows.Profile profile) {
+        return profile.approved && !catalog.qualifications(profile.id).isEmpty();
     }
 
     private void replaceQr(Actor actor, Rows.Profile profile, Inputs input) {
         byte[] image = PayeeQrImage.decode(input.text("qrCode",0,PayeeQrImage.MAX_TEXT));
         wallet.replacePayeeQr(profile.id,image,actor.id(),clock.millis());
-        audit.record(actor.name(),image == null ? "移除本人收款码" : "更新本人收款码",profile.id,"入驻与接单资格");
+        audit.record(actor.name(),image == null ? "移除本人收款码" : "更新本人收款码",profile.id,"我的钱包");
     }
 }

@@ -100,10 +100,10 @@ public class OrderService {
                 }
                 String pid=assign?in.text("playerId",1,48):a.playerId();Profile p=catalog.lockProfile(pid);validMember(o,p);if(!assign)require(o.preferredPlayerId==null||o.preferredPlayerId.equals(pid),403,"这是其他成员的指定邀请");
                 if(Objects.equals(o.playerId,pid)&&o.status.equals("accepted"))return views.view(o,a);
-                String reason=in.optional("reason",200);require(db.busy(pid)==null,409,"该成员还有未完成订单");
+                String reason=in.optional("reason",200);
                 String previous=o.playerName;db.release(o.id);db.clearMembers(o.id);db.occupy(pid,o.id);add(o,p,0);o.playerId=p.id;o.playerName=p.name;o.status="accepted";event(o,assign?a.name():p.name,previous==null?"成员已接单":"订单已改派",(previous==null?"":previous+" → ")+p.name+(reason.isEmpty()?"":" · "+reason));
             }
-            case "add-assistant" -> {Inputs in=new Inputs(body,"playerId");lead(o,a);require(o.serviceType.equals("escort")&&o.status.equals("accepted")&&!frozen(o),409,"仅待开始的护航订单可以添加副手");List<Member> members=db.members(o.id);require(members.size()<8,409,"协作人数已达上限");Profile p=catalog.lockProfile(in.text("playerId",1,48));validMember(o,p);require(members.stream().noneMatch(m->m.playerId.equals(p.id))&&db.busy(p.id)==null,409,"该成员已加入协作或另有未完成订单");db.occupy(p.id,o.id);add(o,p,members.stream().mapToInt(m->m.position).max().orElse(0)+1);event(o,o.playerName,"已添加副手",p.name+(o.memberCommission?" · 服务金额均分后按各自比例抽佣":" · 沿用旧订单净报酬均分规则"));}
+            case "add-assistant" -> {Inputs in=new Inputs(body,"playerId");lead(o,a);require(o.serviceType.equals("escort")&&o.status.equals("accepted")&&!frozen(o),409,"仅待开始的护航订单可以添加副手");List<Member> members=db.members(o.id);require(members.size()<8,409,"协作人数已达上限");Profile p=catalog.lockProfile(in.text("playerId",1,48));validMember(o,p);require(members.stream().noneMatch(m->m.playerId.equals(p.id)),409,"该成员已加入协作");db.occupy(p.id,o.id);add(o,p,members.stream().mapToInt(m->m.position).max().orElse(0)+1);event(o,o.playerName,"已添加副手",p.name+(o.memberCommission?" · 服务金额均分后按各自比例抽佣":" · 沿用旧订单净报酬均分规则"));}
             case "remove-assistant" -> {Inputs in=new Inputs(body,"playerId");lead(o,a);require(o.serviceType.equals("escort")&&o.status.equals("accepted")&&!frozen(o),409,"当前不可变更协作成员");String pid=in.text("playerId",1,48);require(!pid.equals(o.playerId)&&db.members(o.id).stream().anyMatch(m->m.playerId.equals(pid)),400,"只能移除已加入的副手");db.removeMember(o.id,pid);db.releaseMember(o.id,pid);event(o,o.playerName,"已移除副手",null);}
             case "start" -> {new Inputs(body);lead(o,a);require(o.status.equals("accepted")&&!frozen(o),409,"当前无法开始服务");o.status="serving";o.startedAt=clock.millis();event(o,o.playerName,"服务已开始",null);}
             case "finish" -> {
@@ -208,7 +208,7 @@ public class OrderService {
     public long event(Order o,String actor,String label,String note){Event e=new Event();e.id=Crypto.id("ev_");e.orderId=o.id;e.at=clock.millis();e.actor=actor;e.label=label;e.note=note;db.event(e);return e.at;}
     @Transactional public Map<String,Object> grab(Actor a,Map<String,Object> body){
         a.user();Inputs in=new Inputs(body,"serviceType","gameId");String type=CatalogService.type(in.text("serviceType",1,12)),game=in.optional("gameId",24);if(!game.isEmpty())CatalogService.game(game);
-        Profile p=catalog.profile(a.playerId());require(p!=null&&p.available&&p.approved&&db.busy(p.id)==null,409,"请确认已入驻、平台已允许接单且当前无未完成服务");
+        Profile p=catalog.profile(a.playerId());require(p!=null&&p.available&&p.approved,409,"请确认已入驻且平台已允许接单");
         for(Order candidate:pool.orders())if(!candidate.bossId.equals(a.id())&&type.equals(candidate.serviceType)&&(game.isEmpty()||game.equals(candidate.gameId))&&services.qualified(p,type,candidate.gameId)){
             Order current=db.lock(candidate.id);
             if(current==null||!current.status.equals("waiting")||current.paidAt==null||current.preferredPlayerId!=null||current.playerId!=null||frozen(current))continue;

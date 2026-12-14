@@ -176,7 +176,6 @@ onUnmounted(() => {
       </view>
     </button>
     <view v-if="unavailable" class="picker-status" role="alert">所选成员当前不可选，请更换成员或选择公开招募。</view>
-    <view v-else-if="!expanded && selectedProfile?.busy" class="picker-status">成员正在服务，预约时间由成员确认。</view>
 
     <view v-if="expanded" class="picker-panel">
       <view class="picker-search">

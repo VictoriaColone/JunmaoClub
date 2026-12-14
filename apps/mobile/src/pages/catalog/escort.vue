@@ -85,11 +85,13 @@ async function book() {
               <EscortAvatar :profile="member"/>
               <view class="profile-heading">
                 <view class="profile-name" @longpress.stop="copyText(member.name)">{{member.name}}</view>
-                <text class="profile-status" :class="{ready:member.available&&!member.busy}">{{escortStatus(member)}}</text>
+                <text class="profile-status" :class="{ready:member.available}">{{escortStatus(member)}}</text>
               </view>
             </view>
             <view v-if="qualifiedGameNames" class="profile-qualification">{{type==='hourly'?'组队服务':'护航服务'}} · {{qualifiedGameNames}}</view>
-            <VoicePlayer v-if="member.voiceUrl" :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
+            <view v-if="member.voiceUrl" class="profile-voice">
+              <VoicePlayer :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
+            </view>
             <view class="bio">{{member.bio || '暂未填写公开简介'}}</view>
           </view>
           <view class="escort-card">
@@ -108,7 +110,7 @@ async function book() {
       </view>
     </scroll-view>
     <view v-if="member&&!error&&!loading" class="escort-footer">
-      <text v-if="member.available && options.length" class="footer-note">{{member.busy?'当前服务中，预约时间由成员确认':'付款后由该成员确认接单'}}</text>
+      <text v-if="member.available && options.length" class="footer-note">付款后由该成员确认接单</text>
       <button class="invite" hover-class="club-pressed" role="button" tabindex="0" :disabled="!member.available||!choice||navigating" @tap="book">
         {{!member.available?'该成员已暂停接单':!options.length?'暂无可招募服务':!choice?'请先选择服务':'发起招募'}}
       </button>
@@ -127,6 +129,7 @@ async function book() {
 .profile-status,.profile-qualification,.footer-note { font-size:13px; line-height:1.6; }
 .profile-status.ready,.product-price { color:var(--club-primary); }
 .profile-qualification { margin-top:15px; }
+.profile-voice { margin-top:14px; }
 .bio { margin-top:12px; padding-top:12px; border-top:1px solid var(--club-border); line-height:1.65; overflow-wrap:anywhere; white-space:pre-wrap; }
 .section-title { margin-bottom:10px; font-size:16px; font-weight:700; }
 .product-row { display:flex; align-items:center; gap:8px; width:100%; min-height:56px; padding:10px; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); text-align:left; }

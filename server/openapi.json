@@ -1972,9 +1972,6 @@
                     "type": "string",
                     "pattern": "^1[3-9][0-9]{9}$",
                     "description": "首次申请或历史资料缺少手机号时必填。"
-                  },
-                  "qrCode": {
-                    "type": "string"
                   }
                 },
                 "required": [
@@ -1985,7 +1982,7 @@
             }
           }
         },
-        "description": "首次提交时校验入驻昵称和入驻手机号。昵称重复返回 409 入驻昵称已被占用。后续申请不重复传入已有资料。收款码选填，省略沿用原值。"
+        "description": "首次提交时校验入驻昵称和入驻手机号。昵称重复返回 409 入驻昵称已被占用。后续申请不重复传入已有资料。不接受 qrCode。通过考核后可在我的钱包单独维护收款码。"
       }
     },
     "/v1/player/wallet": {
@@ -2628,6 +2625,7 @@
     "/v1/orders/grab": {
       "post": {
         "summary": "抢取最早匹配公共单",
+        "description": "已有在途订单的成员仍可抢其他符合资格的公开订单。仅限允许接单且通过对应游戏及服务考核的成员，不得自接。",
         "responses": {
           "200": {
             "description": "成功",
@@ -2860,7 +2858,7 @@
             }
           }
         ],
-        "description": " 新制订单参与人加入时锁定各自commissionBps，服务金额先均分再分别扣佣；成员增减重算预计总收入。开始后名单锁定。旧订单仍沿用历史整单算法。"
+        "description": "同一成员可同时参与不同订单，每单仅限加入一次。新制订单参与人加入时锁定各自commissionBps，服务金额先均分再分别扣佣；成员增减重算预计总收入。开始后名单锁定。旧订单仍沿用历史整单算法。"
       }
     },
     "/v1/orders/{id}/assign": {
@@ -2992,7 +2990,7 @@
             }
           }
         },
-        "description": "管理员或客服可指定成员。对已接未开始的订单或定向待接单订单，传空对象、空 playerId 或仅传 version 会清空团队和定向邀请并退回公开大厅。售后处理中禁止操作。"
+        "description": "管理员或客服可指定具备资格并已开启接单的成员，允许其同时参与其他订单。对已接未开始的订单或定向待接单订单，传空对象、空 playerId 或仅传 version 会清空团队和定向邀请并退回公开大厅。售后处理中禁止操作。"
       }
     },
     "/v1/orders/{id}/add-assistant": {
@@ -3119,7 +3117,7 @@
             }
           }
         },
-        "description": " 新制订单参与人加入时锁定各自commissionBps，服务金额先均分再分别扣佣；成员增减重算预计总收入。开始后名单锁定。旧订单仍沿用历史整单算法。"
+        "description": "同一成员可同时参与不同订单，每单仅限加入一次。新制订单参与人加入时锁定各自commissionBps，服务金额先均分再分别扣佣；成员增减重算预计总收入。开始后名单锁定。旧订单仍沿用历史整单算法。"
       }
     },
     "/v1/orders/{id}/remove-assistant": {
@@ -4550,7 +4548,7 @@
             }
           }
         },
-        "description": "创建支付尝试同样校验成年登记或已入驻资格。原有支付尝试仍可查询和对账。wechat 用于微信内 JSAPI，wechat_h5 用于手机外部浏览器，wechat_native 用于电脑扫码。wechat_virtual 用于小程序金币支付，需要本人 Bearer 会话、已绑定的小程序微信身份及新的 wx.login code。该操作查询金币余额，并在需要时签发独立的差额充值参数。"
+        "description": "创建支付尝试同样校验成年登记或已入驻资格。原有支付尝试仍可查询和对账。wechat 用于微信内 JSAPI，wechat_h5 用于手机外部浏览器，wechat_native 用于电脑扫码。wechat_virtual 用于小程序金币支付，需要本人 Bearer 会话、已绑定的小程序微信身份及新的 wx.login code。一次点击支付后，服务端核对可用金币并在需要时签发差额充值参数。微信充值成功后按原付款单再次准备，确认足额才能扣币。"
       },
       "get": {
         "summary": "仅本人恢复支付尝试",
@@ -6386,7 +6384,7 @@
     "/v1/admin/users/{id}/details": {
       "get": {
         "summary": "查询在册成员联系与收款资料",
-        "description": "仅限管理员本人 StaffCookie。返回注册手机号、当前小程序微信绑定状态、用户保存的联系微信号，以及银行卡名称、尾号和核验状态。可查看用户与护航头像、入驻昵称、入驻手机号及已配置的收款码。",
+        "description": "仅限管理员本人 StaffCookie。返回注册手机号、当前小程序微信绑定状态、用户保存的联系微信号，以及银行卡名称、尾号和核验状态。可查看用户与护航头像、入驻昵称、入驻手机号。仅通过考核的成员返回收款码及可用的语音简介路径。",
         "security": [
           {
             "StaffCookie": []
@@ -6474,14 +6472,14 @@
                             },
                             "isPlayer": {
                               "type": "boolean",
-                              "description": "是否已申请入驻、有服务资格或已有收款码"
+                              "description": "成员档案已通过考核且至少有一项接单资格。平台暂停接单不撤销资格。"
                             },
                             "wechatPayeeQr": {
                               "type": [
                                 "string",
                                 "null"
                               ],
-                              "description": "管理员为该打手配置的微信收款二维码 JPEG data URL"
+                              "description": "打手本人或管理员配置的微信收款二维码 JPEG data URL"
                             },
                             "wechatPayeeQrUpdatedAt": {
                               "type": [
@@ -6500,6 +6498,16 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "voiceDurationMs": {
+                              "type": ["integer", "null"],
+                              "minimum": 1,
+                              "maximum": 15000,
+                              "description": "语音简介时长，单位毫秒。"
+                            },
+                            "voiceUrl": {
+                              "type": ["string", "null"],
+                              "description": "当前可用的成员公开语音路径，相对于 API 根路径。"
                             },
                             "memberAvatar": {
                               "type": [
@@ -6537,7 +6545,7 @@
     "/v1/admin/users/{id}/wechat-payee-qr": {
       "post": {
         "summary": "配置或移除打手成员微信收款二维码",
-        "description": "仅限管理员 StaffCookie + CSRF。已提交入驻申请或已取得接单资格的成员可配置收款码（最长边不超过 960 像素、原始图片不超过 44 KiB 的 JPG/PNG data URL，服务端保持长宽比重新编码为干净 JPEG）；传入空字符串时移除已配置收款码。",
+        "description": "仅限管理员 StaffCookie + CSRF。仅可为已通过考核且具有接单资格的成员配置收款码（最长边不超过 960 像素、原始图片不超过 44 KiB 的 JPG/PNG data URL，服务端保持长宽比重新编码为干净 JPEG）；传入空字符串时移除已配置收款码。",
         "security": [
           {
             "StaffCookie": []
@@ -8084,7 +8092,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope"
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "wechatQrConfigured": {
+                              "type": "boolean",
+                              "description": "成员是否已配置微信收款码。钱包不返回图片。"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -8968,7 +8992,7 @@
     "/v1/wallet/withdrawals": {
       "post": {
         "summary": "幂等申请提现并原子冻结",
-        "description": "支持 bank（默认，要求本人已核验银行卡）与 wechat_qr（提现到微信，要求管理员已在成员管理中为该打手配置微信收款二维码，无需绑定银行卡或用户端前置开通）。",
+        "description": "支持 bank（默认，要求本人已核验银行卡）与 wechat_qr（提现到微信，要求本人在钱包或管理员在成员管理中已配置微信收款二维码，无需绑定银行卡或用户端前置开通）。",
         "responses": {
           "200": {
             "description": "成功",
@@ -10323,13 +10347,13 @@
             "description": "请先登录"
           },
           "403": {
-            "description": "没有操作权限"
+            "description": "当前用户未通过考核、没有接单资格或账号不可用"
           },
           "409": {
-            "description": "未入驻或登录账号已变化"
+            "description": "登录账号已变化"
           }
         },
-        "description": "已提交入驻申请或已取得接单资格的本人可用。空字符串移除，已提交的提现保留原收款快照。",
+        "description": "仅通过考核且具有接单资格的成员本人可用。钱包上传或更换收款码后返回 qrConfigured，图片不回传本人。空字符串移除，已提交的提现保留原收款快照。",
         "requestBody": {
           "required": true,
           "content": {
@@ -10977,7 +11001,8 @@
             "type": "boolean"
           },
           "busy": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "是否参与未结束订单，仅供展示。可继续接其他订单，仍受 available 和资格限制。"
           },
           "bio": {
             "type": "string"

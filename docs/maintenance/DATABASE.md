@@ -5,7 +5,7 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.1**，前后端均未正式发布 |
-| 结构版本 | 本地与公网均为 **Flyway V28** |
+| 结构版本 | 本地开发基线 **Flyway V29**，上次公网部署为 **V28** |
 | 核对日期 / 初始源码基线 | 2026-12-14，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
@@ -129,7 +129,7 @@ SQL迁移位于 [resources/db/migration](../../server/src/main/resources/db/migr
 | 商品 | [`product`](#product) | 服务商品 | `id` |
 | 订单 | [`club_order`](#club-order) | 业务订单 | `id` |
 | 订单 | [`order_member`](#order-member) | 订单协作成员 | `order_id, player_id` |
-| 订单 | [`busy_slot`](#busy-slot) | 成员占单容量 | `player_id` |
+| 订单 | [`busy_slot`](#busy-slot) | 成员参与中的订单 | `player_id, order_id` |
 | 订单 | [`order_event`](#order-event) | 订单时间线 | `id` |
 | 资金 | [`payment_attempt`](#payment-attempt) | 支付尝试 | `id` |
 | 资金 | [`payment_notification`](#payment-notification) | 已处理支付通知 | `event_key` |
@@ -574,16 +574,14 @@ flowchart LR
 
 <a id="busy-slot"></a>
 
-### 15. `busy_slot` — 成员占单容量
+### 15. `busy_slot` — 成员参与中的订单
 
-一位成员最多一行占单；负责人/副手均占用，防止并发接入多个未结束服务。
-
-主键：`(player_id)`。
+V29 起使用联合主键 `(player_id, order_id)`。一位成员可以同时参与多笔订单，负责人或副手在同一订单只保留一行。
 
 | 字段 | 类型 | 可空 / 默认 | 键 | 业务意义 |
 |---|---|---|---|---|
-| `player_id` | `VARCHAR(48)` | 非空；未设默认 | PK / FK | 被占用的成员；主键直接保证一人只有一个容量占位。 |
-| `order_id` | `VARCHAR(48)` | 非空；未设默认 | FK | 占用其容量的订单；完成、全退、改派或移除副手时释放。 |
+| `player_id` | `VARCHAR(48)` | 非空；未设默认 | PK / FK | 参与本单的负责人或副手。 |
+| `order_id` | `VARCHAR(48)` | 非空；未设默认 | PK / FK | 本单完成、取消接单、全退、改派或移除副手时释放相应参与记录。 |
 
 数据库约束与索引：
 
@@ -863,7 +861,7 @@ flowchart LR
 
 | HTTP/UI数据 | 实际来源 |
 |---|---|
-| `busy`、接单中/服务中 | 结合service_profile.available和busy_slot计算；没有service_profile.busy列 |
+| `busy`、接单中/服务中 | `busy_slot` 存在记录表示参与了未结束订单。此标志不限制抢单。接单开关由 `service_profile.available` 控制 |
 | `qualificationGames/qualifications` | 聚合service_qualification，非service_profile里的两列 |
 | `team/timeline` | order_member / order_event，不是club_order里的JSON字段 |
 | `settlementStatus` | 聚合成员收入状态；不是club_order的持久化列 |
@@ -1160,3 +1158,10 @@ RDS 手工快照 `3265555731` 成功后，在公网写入暂停期间执行单�
 - 本地 H2 MySQL 兼容模式验证 V27 升级 V28、预建列、重复昵称、手机号缺失和重复运行。
 - 2026-12-14 生产 RDS 全量快照 `3276075160` 成功后，检查确认待迁移档案无重名或手机号缺失，外键列与数据库默认排序规则一致。沿用已有建表和加列权限，未新增数据库账号。
 - 16:02（上海时间），新版服务启动时执行 Flyway V27 → V28，记录耗时 194 毫秒。已核对两张新表和游戏ID 列，3 份存量档案均完成回填，昵称键唯一，未发现漏填。16:03 切换网页入口。
+
+### 2026-12-14 允许同一成员参与多笔未完成订单（1.0.1 开发基线，V29）
+
+- [Flyway V29](../../server/src/main/java/db/migration/V29__Concurrent_member_orders.java) 把 `busy_slot` 主键从 `player_id` 扩为 `(player_id, order_id)`，保留两列外键。MySQL 使用单条 ALTER TABLE，已是目标主键时直接通过。H2 通过复制现存行更换主键。原在途订单无需重接，订单、成员分成与账务不回填。
+- `member_wechat_payee_qr` 仍按成员存储。本人钱包与管理员成员详情维护同一条记录。原有图片保留，只有通过考核且仍有服务资格的成员可维护。已提交的提现继续使用申请时的快照。护航头像和语音沿用原公开资料来源，不读取账户私有头像。
+- 发布时先备份并核对原在途记录，停止旧版接单写入，执行 V29，核对联合主键、外键和原有行，再切换服务端，最后更新管理端、H5 和小程序。仅有 DML 权限时由 DBA 先执行相同主键变更，再由 Flyway 校验登记。已有多单数据时不能直接恢复旧单列主键或切回假定单行的旧服务。
+- 本地 H2 从 V28 带数据升级并复跑通过，验证存量保留、同单重复受限、不同订单共存、两列外键及独立释放。尚未在公网 MySQL 执行 V29。

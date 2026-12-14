@@ -72,8 +72,8 @@ public interface OrderMapper {
     @Delete("DELETE FROM order_member WHERE order_id=#{id}") void clearMembers(String id);
     @Update("UPDATE order_member SET settlement_id=#{income} WHERE order_id=#{order} AND player_id=#{player}") void linkIncome(String order,String player,String income);
     @Insert("INSERT INTO busy_slot(player_id,order_id) VALUES(#{player},#{order})") void occupy(String player,String order);
-    @Select("SELECT order_id FROM busy_slot WHERE player_id=#{id}") String busy(String id);
-    @Select("SELECT player_id FROM busy_slot") List<String> busyPlayers();
+    @Select("SELECT MIN(order_id) FROM busy_slot WHERE player_id=#{id}") String busy(String id);
+    @Select("SELECT DISTINCT player_id FROM busy_slot") List<String> busyPlayers();
     @Delete("DELETE FROM busy_slot WHERE order_id=#{order} AND player_id=#{player}") void releaseMember(String order,String player);
     @Delete("DELETE FROM busy_slot WHERE order_id=#{id}") void release(String id);
     @Select("SELECT * FROM order_event WHERE order_id=#{id} ORDER BY at,id") List<Event> events(String id);

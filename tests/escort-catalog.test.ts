@@ -20,7 +20,7 @@ test('详情只提供游戏资格匹配的在售官方商品，保留多个可�
 });
 
 test('暂停优先于忙碌状态，忙碌成员可以预约',()=>{
-  assert.equal(escortStatus({...member,busy:true}),'服务中 · 可预约');
+  assert.equal(escortStatus({...member,busy:true}),'接单中');
   assert.equal(escortStatus({...member,busy:true,available:false}),'暂停接单');
 });
 

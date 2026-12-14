@@ -923,10 +923,59 @@ class ServerIntegrationTest {
         try(ExecutorService workers=Executors.newFixedThreadPool(3)){List<Future<?>> futures=new ArrayList<>();for(User u:members)futures.add(workers.submit(()->{try{start.await();taken.add((String)orders.grab(u.actor,map("serviceType","escort","gameId","lol")).get("id"));}catch(ApiException unavailable){assertEquals(404,unavailable.status);}catch(InterruptedException e){throw new RuntimeException(e);}}));start.countDown();for(Future<?> f:futures)f.get(15,TimeUnit.SECONDS);}
         assertEquals(expected,taken);for(String id:expected)assertEquals(1,orderDb.members(id).size());
     }
-    @Test void sameMemberCannotOccupyTwoOrdersConcurrently()throws Exception{
-        User buyer=user(),member=qualified("escort");Order a=create(buyer,"escort",105),b=create(buyer,"escort",107);paid(buyer,a);paid(buyer,b);CountDownLatch start=new CountDownLatch(1);AtomicInteger winners=new AtomicInteger();
-        try(ExecutorService pool=Executors.newFixedThreadPool(2)){List<Future<?>> work=new ArrayList<>();for(Order o:List.of(a,b))work.add(pool.submit(()->{try{start.await();orders.act(member.actor,o.id,"accept",Map.of());winners.incrementAndGet();}catch(Exception expected){}}));start.countDown();for(Future<?> f:work)f.get(15,TimeUnit.SECONDS);}
-        assertEquals(1,winners.get());assertNotNull(orderDb.busy(member.actor.playerId()));
+    @Test void sameMemberCanAcceptDifferentOrdersConcurrentlyAndReleaseOnlyOne() throws Exception {
+        User buyer=user(),member=qualified("escort");
+        Order a=create(buyer,"escort",105),b=create(buyer,"escort",107);
+        paid(buyer,a);paid(buyer,b);
+        retainLegacyInvitation(b,member);
+        CountDownLatch start=new CountDownLatch(1);
+        try(ExecutorService pool=Executors.newFixedThreadPool(2)){
+            List<Future<?>> work=new ArrayList<>();
+            for(Order o:List.of(a,b))work.add(pool.submit(()->{
+                start.await();
+                return orders.act(member.actor,o.id,"accept",Map.of());
+            }));
+            start.countDown();
+            for(Future<?> f:work)f.get(15,TimeUnit.SECONDS);
+        }
+        String player=member.actor.playerId();
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM busy_slot WHERE player_id=?",Integer.class,player));
+        assertEquals(true,catalog.profileView(profiles.profile(player)).get("busy"));
+        assertThrows(ApiException.class,()->orders.act(member.actor,a.id,"accept",Map.of()));
+        orders.act(member.actor,a.id,"release",map("version",(int)orderDb.order(a.id).version));
+        assertEquals(b.id,orderDb.busy(player));
+        assertEquals("waiting",orderDb.order(a.id).status);
+        orders.act(member.actor,b.id,"start",Map.of());
+        orders.act(member.actor,a.id,"accept",Map.of());
+        orders.act(member.actor,b.id,"finish",map("taskCompleted",true));
+        orders.act(buyer.actor,b.id,"confirm",Map.of());
+        assertEquals(a.id,orderDb.busy(player));
+        assertEquals("accepted",orderDb.order(a.id).status);
+
+        Order c=create(buyer,"escort",109);
+        paid(buyer,c);
+        publicPool.orders();
+        var next=orders.grab(member.actor,map("serviceType","escort","gameId",c.gameId));
+        assertNotEquals(a.id,next.get("id"));
+        assertEquals(player,orderDb.order((String)next.get("id")).playerId);
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM busy_slot WHERE player_id=?",Integer.class,player));
+    }
+    @Test void assignmentAndAssistanceAreIndependentAcrossOrders(){
+        User buyer=user(),member=qualified("escort"),lead=qualified("escort");
+        Order a=create(buyer,"escort",107),b=create(buyer,"escort",111);
+        paid(buyer,a);paid(buyer,b);
+        String player=member.actor.playerId();
+        orders.act(lead.actor,b.id,"accept",Map.of());
+        orders.act(lead.actor,b.id,"add-assistant",map("playerId",player));
+        orders.act(operator,a.id,"assign",map("playerId",player));
+        assertEquals(player,orderDb.order(a.id).playerId);
+        assertThrows(ApiException.class,()->orders.act(lead.actor,b.id,"add-assistant",map("playerId",player)));
+        orders.act(lead.actor,b.id,"remove-assistant",map("playerId",player));
+        assertEquals(a.id,orderDb.busy(player));
+        orders.act(lead.actor,b.id,"add-assistant",map("playerId",player));
+        orders.act(operator,a.id,"assign",Map.of());
+        assertEquals(b.id,orderDb.busy(player));
+        assertEquals(2,orderDb.members(b.id).size());
     }
     @Test void collaborationSplitsPenniesOnceAndDoesNotClaimTransfersWerePaid(){
         User buyer=user(),lead=qualified("escort"),assistant=qualified("escort");Order o=create(buyer,"escort",104);paid(buyer,o);orders.act(lead.actor,o.id,"accept",Map.of());orders.act(lead.actor,o.id,"add-assistant",map("playerId",assistant.actor.playerId()));orders.act(lead.actor,o.id,"start",Map.of());assertThrows(ApiException.class,()->orders.act(lead.actor,o.id,"remove-assistant",map("playerId",assistant.actor.playerId())));orders.act(lead.actor,o.id,"finish",map("taskCompleted",true));orders.act(buyer.actor,o.id,"confirm",Map.of());orders.act(buyer.actor,o.id,"confirm",Map.of());
@@ -1078,10 +1127,20 @@ class ServerIntegrationTest {
         var image=new java.awt.image.BufferedImage(64,96,java.awt.image.BufferedImage.TYPE_INT_RGB);
         var out=new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(image,"PNG",out);
-        complete.put("qrCode","data:image/png;base64,"+Base64.getEncoder().encodeToString(out.toByteArray()));
+        String qr="data:image/png;base64,"+Base64.getEncoder().encodeToString(out.toByteArray());
+        complete.put("qrCode",qr);
+        assertEquals(400,assertThrows(ApiException.class,()->catalog.apply(member.actor,complete)).status);
+        complete.remove("qrCode");
         String id=(String)catalog.apply(member.actor,complete).get("id");
         assertEquals("入驻昵称已被占用",assertThrows(ApiException.class,()->catalog.apply(other.actor,complete)).getMessage());
+        var upload=map("expectedUserId",member.actor.id(),"qrCode",qr);
+        assertEquals(403,request("POST","/v1/account/enrollment/qr",upload,bearer(member)).statusCode());
+        assertFalse(admin.userDetails(operator,member.actor.id()).isPlayer());
         approveGame(id);
+        var uploaded=data(request("POST","/v1/account/enrollment/qr",upload,bearer(member)));
+        assertTrue(uploaded.path("qrConfigured").asBoolean());
+        assertFalse(uploaded.has("qrCode"));
+        assertTrue(data(request("GET","/v1/wallet",null,bearer(member))).path("wechatQrConfigured").asBoolean());
         base.put("serviceType","escort");
         assertEquals(name,catalog.apply(member.actor,base).get("name"));
         var saved=data(request("GET","/v1/account/enrollment",null,bearer(member)));
@@ -1101,6 +1160,10 @@ class ServerIntegrationTest {
         var directory=data(request("GET","/v1/catalog/escorts/"+member.actor.playerId(),null,Map.of()));
         assertEquals(url,directory.path("voiceUrl").asText());
         assertEquals(15000,directory.path("voiceDurationMs").asInt());
+        var memberDetails=admin.userDetails(operator,member.actor.id());
+        assertTrue(memberDetails.isPlayer());
+        assertEquals(url,memberDetails.voiceUrl());
+        assertEquals(15000,memberDetails.voiceDurationMs());
         assertFalse(directory.has("memberPhone")||directory.has("qrCode"));
         var partial=request("GET",url,null,Map.of("Range","bytes=0-3"));
         assertEquals(206,partial.statusCode());

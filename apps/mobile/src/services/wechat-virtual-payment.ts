@@ -64,6 +64,48 @@ export function readWechatCoinCheckout(attempt:PaymentAttempt,order:PendingOrder
   throw new Error('金币支付状态无效，请重新查询。');
 }
 
+type OrderCoinActions = {
+  current:()=>boolean;
+  prepare:()=>Promise<PaymentAttempt>;
+  debit:(attemptId:string)=>Promise<void>;
+  recharge:(ticket:PaymentAttempt)=>Promise<NativeOutcome>;
+  waitForCredit:(delay:number)=>Promise<void>;
+};
+
+// One explicit tap authorizes this order only. A native recharge is never a payment receipt.
+export async function payOrderWithCoins(order:PendingOrder,expectedId:string|undefined,actions:OrderCoinActions,
+                                        afterRecharge=false){
+  for(const delay of [0,1000,2000,3000]){
+    if(delay)await actions.waitForCredit(delay);
+    if(!actions.current())return;
+    const attempt=await actions.prepare();
+    if(!actions.current())return;
+    if(!attempt.id||(expectedId&&attempt.id!==expectedId)||attempt.orderId!==order.id
+      ||attempt.channel!=='wechat_virtual'||attempt.amount!==order.amount||attempt.currency!=='CNY'){
+      throw new Error('付款记录已更新，请先查询支付结果。');
+    }
+    if(attempt.status!=='pending')return;
+    expectedId=attempt.id;
+    const checkout=readWechatCoinCheckout(attempt,order);
+    if(checkout.kind==='debit_pending')return '扣款结果正在确认，请勿重复付款。';
+    if(checkout.kind==='debit'){
+      await actions.debit(attempt.id);
+      return;
+    }
+    if(afterRecharge)continue;
+    if(checkout.kind==='recharge_pending')return '充值正在到账，请稍后继续支付。';
+    if(checkout.rechargeCoins!==checkout.shortageCoins){
+      throw new Error('原充值金额与本单差额不一致，请先在钱包核对金币余额。');
+    }
+    const result=await actions.recharge(attempt);
+    if(result==='cancelled')return '已取消充值，订单尚未支付。';
+    if(result!=='submitted')return '充值结果暂未确认，请先在钱包核对到账情况。';
+    if(!actions.current())return;
+    afterRecharge=true;
+  }
+  return '充值正在到账，请稍后继续支付。';
+}
+
 export async function invokeWechatCoinRecharge(
   attempt:PaymentAttempt,order:PendingOrder,nativePayment:NativePayment
 ):Promise<NativeOutcome>{

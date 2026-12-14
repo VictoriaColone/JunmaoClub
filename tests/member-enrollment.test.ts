@@ -16,14 +16,14 @@ async function fixture(){
   return {user,worker,admin};
 }
 
-test('入驻无需经验说明，昵称与账号独立，收款码只向本人返回是否已配置',async()=>{
+test('入驻无需经验说明，昵称独立，收款码仅通过考核后在钱包维护',async()=>{
   const {user,worker,admin}=await fixture();
   const existing=(await worker.enrollment()).memberNickname!;
   const qrCode='data:image/jpeg;base64,'+'A'.repeat(64);
   const input={serviceType:'hourly' as const,gameIds:['delta'],expectedUserId:'u-boss'};
   await assert.rejects(user.apply(input),/入驻昵称/);
   await assert.rejects(user.apply({...input,memberNickname:'新名字'}),/入驻手机号/);
-  const valid={...input,memberPhone:'13800000000',qrCode};
+  const valid={...input,memberPhone:'13800000000'};
   await assert.rejects(user.apply({...valid,memberNickname:existing}),/入驻昵称已被占用/);
   assert.equal((await user.enrollment()).qrConfigured,false);
   const created=await user.apply({...valid,memberNickname:'新的队员'});
@@ -33,15 +33,25 @@ test('入驻无需经验说明，昵称与账号独立，收款码只向本人�
   assert.equal(updated.nickname,'新的用户');
   const enrollment=await user.enrollment();
   assert.equal(enrollment.memberNickname,'新的队员');
-  assert.equal(enrollment.qrConfigured,true);
+  assert.equal(enrollment.qrConfigured,false);
   assert.ok(!('qrCode' in enrollment));
-  assert.equal((await admin.memberDetails('u-boss')).wechatPayeeQr,qrCode);
+  const pending=await admin.memberDetails('u-boss');
+  assert.equal(pending.isPlayer,false);
+  assert.equal(pending.wechatPayeeQr,null);
+  await assert.rejects(user.saveEnrollmentQr('u-boss',qrCode),/通过考核/);
+  await assert.rejects(admin.saveMemberWechatPayeeQr('u-boss',qrCode),/已入驻/);
+  await assert.rejects(user.apply({...valid,serviceType:'escort',qrCode} as typeof valid),/钱包/);
+  const result=await worker.saveEnrollmentQr('u-player',qrCode);
+  assert.equal(result.qrConfigured,true);
+  assert.ok(!('qrCode' in result));
+  assert.equal((await worker.memberWallet()).wechatQrConfigured,true);
+  assert.equal((await admin.memberDetails('u-player')).wechatPayeeQr,qrCode);
   const next={...input,serviceType:'escort' as const};
   await assert.rejects(user.apply({...next,memberNickname:'尝试改名'}),/不可修改/);
   assert.equal((await user.apply(next)).name,'新的队员');
   await assert.rejects(user.saveEnrollmentQr('u-player',''),/账号已变化/);
-  assert.equal((await user.saveEnrollmentQr('u-boss','')).qrConfigured,false);
-  assert.equal((await admin.memberDetails('u-boss')).wechatPayeeQr,null);
+  assert.equal((await worker.saveEnrollmentQr('u-player','')).qrConfigured,false);
+  assert.equal((await admin.memberDetails('u-player')).wechatPayeeQr,null);
 });
 
 test('定向单取消接单与后台空改派都退回大厅，保留游戏ID的查看权限边界',async()=>{

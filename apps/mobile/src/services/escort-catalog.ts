@@ -13,5 +13,5 @@ export function canRecruitMember(profile: EscortProfile, product: Product, ownPl
 
 export function escortStatus(profile: EscortProfile) {
   if (!profile.available) return '暂停接单';
-  return profile.busy ? '服务中 · 可预约' : '接单中';
+  return '接单中';
 }
