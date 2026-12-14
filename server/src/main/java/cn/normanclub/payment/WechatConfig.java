@@ -10,6 +10,7 @@ import cn.normanclub.config.ClubConfig;
 public class WechatConfig {
     private final boolean jobsEnabled;
     private final String nativeAppId;
+    private final String notifyOrigin;
     public final boolean h5Enabled, nativeEnabled;
     public final boolean enabled;public final String merchantId,appId,serial,privateKeyPath,publicKeyPath,publicKeyId,apiKey,appSecret,origin;
     public WechatConfig(Environment env,ClubConfig club){
@@ -18,6 +19,8 @@ public class WechatConfig {
         h5Enabled=env.getProperty("club.wechat.h5-enabled", Boolean.class, false);
         nativeEnabled=env.getProperty("club.wechat.native-enabled", Boolean.class, false);
         merchantId=env.getProperty("club.wechat.merchant-id","");appId=env.getProperty("club.wechat.app-id","");serial=env.getProperty("club.wechat.serial","");privateKeyPath=env.getProperty("club.wechat.private-key-path","");publicKeyPath=env.getProperty("club.wechat.public-key-path","");publicKeyId=env.getProperty("club.wechat.public-key-id","");origin=env.getProperty("club.wechat.origin","");
+        String notifications = env.getProperty("club.wechat.notify-origin", "");
+        notifyOrigin = notifications.isEmpty() ? origin : notificationOrigin(notifications);
         String nativeOverride = env.getProperty("club.wechat.native-app-id", "");
         nativeAppId = nativeOverride.isEmpty() ? appId : nativeOverride;
         if(!anyEnabled()){apiKey="";appSecret="";return;}
@@ -60,6 +63,17 @@ public class WechatConfig {
         return jobsEnabled ? null : "微信支付服务暂停，请稍后再试。";
     }
     private String secret(String file){try{var p=Path.of(file);if(!p.isAbsolute()||Files.size(p)>1024)throw new IllegalStateException();return Files.readString(p).strip();}catch(Exception e){throw new IllegalStateException("微信支付密钥文件不可读");}}
+    // WeChat calls this host directly. It is not a browser origin or an OAuth redirect.
+    private static String notificationOrigin(String value) {
+        try {
+            String host = URI.create(value).getHost();
+            if (host != null && value.equals("https://" + host)
+                    && host.matches("[A-Za-z0-9.-]+\\.[A-Za-z]{2,63}")) return value;
+        } catch (IllegalArgumentException ignored) {
+            // Never include invalid input (potentially containing credentials) in logs.
+        }
+        throw new IllegalStateException("微信支付通知来源必须为不带端口、路径和参数的 HTTPS 域名");
+    }
     public String callback(){return origin+"/api/v1/payments/wechat/oauth/callback";}
-    public String notifyUrl(){return origin+"/api/v1/payments/notify/wechat";}
+    public String notifyUrl(){return notifyOrigin+"/api/v1/payments/notify/wechat";}
 }

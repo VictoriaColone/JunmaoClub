@@ -4,7 +4,7 @@
 
 小程序与 H5 使用同一份云端目录。首页可切换招募队员或招募护航，并按三角洲、无畏契约、英雄联盟筛选在售商品和可选成员。成员列表支持横滑、查看详情及指定招募。进入确认招募前核对实名登记和年满 18 周岁。接单大厅和入驻按对应游戏与服务资格展示，首页与接单大厅支持下拉刷新。
 
-已备案公网后端的联调地址为 `https://www.veteranclub.icu/api`。HTTP 模式在原小程序项目中预览，使用原 AppID。
+已备案公网后端的联调地址为 `https://api.veteranclub.icu/api`。HTTP 模式在原小程序项目中预览，使用原 AppID。
 
 ## 没有 AppID 时预览
 
@@ -36,9 +36,9 @@ VITE_API_MODE=mock WEIXIN_APPID= npm run build:mp-weixin
 | --- | --- |
 | WEIXIN_APPID | 实际小程序 AppID |
 | VITE_API_MODE | http |
-| VITE_API_BASE_URL | `https://www.veteranclub.icu/api` |
+| VITE_API_BASE_URL | `https://api.veteranclub.icu/api` |
 
-将 `https://www.veteranclub.icu` 加入微信小程序「request 合法域名」，保持 `urlCheck=true`。小程序 AppID 为 `wxf997d50cf839e66d`。在仓库根目录构建并打开同一个项目：
+2026-12-14 起将 `https://api.veteranclub.icu` 加入微信小程序的 request 与 downloadFile 合法域名，保持 `urlCheck=true`，保留原 `www` 供旧版使用。小程序 AppID 为 `wxf997d50cf839e66d`。在仓库根目录用以下命令构建并打开同一个项目。
 
 ~~~bash
 npm run build:mp-weixin:public
@@ -52,9 +52,9 @@ npm run build:mp-weixin:public
 ## 手机号登录联调
 
 - 公网小程序可用短信验证码登录，首次验证后自动创建账号。已设置密码的账号也可以使用密码，两端使用同一个手机号账号。
-- 微信原生手机号授权可独立配置。启用后，小程序发送一次性手机号凭证，由服务端向微信取号。当前生产渠道关闭。
+- 微信原生手机号授权可独立配置。启用后，小程序发送一次性手机号凭证，由服务端向微信取号。2026-12-14 公网接口报告该渠道已启用。
 - H5 通过阿里云运营商授权验证本机号码，授权页面按运营商要求补齐号码中间四位。短信验证是两个客户端的备用入口。
-- 微信登录与「我的 → 账号安全」内的微信绑定由小程序专用开关控制，当前生产渠道关闭。凭据及开关见[服务端配置](SERVER.md#手机号登录配置)。
+- 微信登录与「我的 → 账号安全」内的微信绑定由小程序专用开关控制，2026-12-14 公网接口报告小程序登录已启用。凭据及开关见[服务端配置](SERVER.md#手机号登录配置)。
 
 ## 小程序虚拟支付沙箱
 
@@ -62,9 +62,9 @@ npm run build:mp-weixin:public
 
 ## 小程序正式虚拟支付
 
-微信将电竞陪玩列入小程序虚拟支付场景。经营方已确认商户完成签约并开通「1 金币＝1 元」，现网物料的 AppID 已核对。服务端配置现网 OfferID 和 AppKey，启用原小程序 AppID 的微信登录及后台任务。推送地址为 `https://www.veteranclub.icu/api/v1/payments/wechat-virtual/push`，使用 JSON、安全模式及平台的 Token、EncodingAESKey。凭据通过受保护的文件挂载，配置项见[服务端环境变量示例](../server/.env.example)。[微信虚拟支付运营指南](https://developers.weixin.qq.com/community/minihome/doc/00002cf077cd4810fee42f4b865c01)
+微信将电竞陪玩列入小程序虚拟支付场景。经营方已确认商户完成签约并开通「1 金币＝1 元」，现网物料的 AppID 已核对。服务端配置现网 OfferID 和 AppKey，启用原小程序 AppID 的微信登录及后台任务。推送地址为 `https://notify.veteranclub.icu/api/v1/payments/wechat-virtual/push`，使用 JSON、安全模式及平台的 Token、EncodingAESKey。凭据通过受保护的文件挂载，配置项见[服务端环境变量示例](../server/.env.example)。[微信虚拟支付运营指南](https://developers.weixin.qq.com/community/minihome/doc/00002cf077cd4810fee42f4b865c01)
 
-当前生产金币支付关闭。真机验收覆盖金币余额充足、差额充值、充值后中断再恢复、重复推送、扣币及退币。账号从收银台完成微信绑定后可继续原订单。Android、鸿蒙和 Windows 的现金充值走微信侧，iOS 充值受 Apple 支付开通条件约束。小程序订单退款退回金币，iOS 现金充值的退款由付款用户在 App Store 申请。[微信虚拟支付技术文档](https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/business-capabilities/virtual-payment.html)
+2026-12-14 公网渠道接口返回金币支付已启用。域名迁移只验证了消息推送地址和请求链路，未发起真实扣款。真机验收需覆盖金币余额充足、差额充值、充值后中断再恢复、重复推送、扣币及退币。账号从收银台完成微信绑定后可继续原订单。Android、鸿蒙和 Windows 的现金充值走微信侧，iOS 充值受 Apple 支付开通条件约束。小程序订单退款退回金币，iOS 现金充值的退款由付款用户在 App Store 申请。[微信虚拟支付技术文档](https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/business-capabilities/virtual-payment.html)
 
 暂停新交易时使用 `WECHAT_VIRTUAL_CHECKOUT_ENABLED=false`，保持 `WECHAT_VIRTUAL_ENABLED=true` 以继续处理已经受理的订单和退款。
 

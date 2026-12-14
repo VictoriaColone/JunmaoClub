@@ -86,6 +86,7 @@ club:
     api-key-file: ${CLUB_WECHAT_API_KEY_FILE:}
     app-secret-file: ${CLUB_WECHAT_APP_SECRET_FILE:}
     origin: ${CLUB_WECHAT_ORIGIN:}
+    notify-origin: ${CLUB_WECHAT_NOTIFY_ORIGIN:}
   wechat-virtual-sandbox:
     enabled: ${WECHAT_VIRTUAL_SANDBOX_ENABLED:false}
     offer-id: ${WECHAT_VIRTUAL_SANDBOX_OFFER_ID:}

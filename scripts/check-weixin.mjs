@@ -44,6 +44,9 @@ if(process.argv.includes('--check-api')){
   assert.notEqual(project.appid,'touristappid','公网预览须使用项目 AppID');
   const transport=readFileSync(path.join(root,'services/transport.js'),'utf8');
   assert.ok(apiBase?.startsWith('https://')&&transport.includes(JSON.stringify(apiBase)),'产物未接入指定的公网 API');
+  if (apiBase === 'https://api.veteranclub.icu/api') {
+    assert.ok(!js.includes('https://www.veteranclub.icu/api'),'小程序仍依赖用户网页域名');
+  }
   console.log('小程序公网 API 地址校验通过。');
 }
 assert.ok(!/new (?:URL|Intl\.DateTimeFormat)\(/.test(js),'模拟服务不能依赖浏览器 URL / Intl');

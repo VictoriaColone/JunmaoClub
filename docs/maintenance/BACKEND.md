@@ -10,10 +10,21 @@
 |---|---|
 | 产品版本 | **1.0.1**，前后端共用起始版本 |
 | 发布状态 | **未冻结正式发布快照**；公网部署已通过入口与健康检查 |
-| 核对日期 / 初始源码基线 | 2026-12-14（公网部署 `de5545c`），Asia/Shanghai / `33695dc` |
+| 核对日期 / 初始源码基线 | 2026-12-14（公网部署 `20261214-origin-isolation`），Asia/Shanghai / `33695dc` |
 | 数据库结构 | 本地与公网均为 **V29** |
-| 公网浏览器来源 | `https://www.veteranclub.icu`，H5 和管理后台共用同源 `/api/` |
+| 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-14 · 1.0.1 待审核 H5 域名
+
+`www.junmaoclub.com`、`www.junmaoclub.cn` 的生产入口均为 `pending`。已复查两条 DNS 记录为暂停，并在生产机指定主机名验证拒绝访问。仅重载 Nginx，未更改 Java 服务、域名信任列表、数据库或微信配置。四项配置测试与原站公网隔离回归通过。后续步骤见[服务端部署说明](../SERVER.md#2026-12-14-新增两个待审核的-h5-域名)。
+
+## 2026-12-14 · 1.0.1 公网入口与支付通知隔离
+
+- 生产入口按域名和路径分流。用户站点和小程序接口拒绝员工身份及员工接口。后台只开放员工登录、管理接口和管理页面依赖的共享接口，原权限和 CSRF 校验继续生效。小程序 `api` 入口仅使用用户凭证，不转发 Cookie。浏览器不能跨站调用这几组接口。
+- 新增可选 `CLUB_WECHAT_NOTIFY_ORIGIN`。为空时沿用 `CLUB_WECHAT_ORIGIN`，显式配置须为完整 HTTPS 域名，无端口、路径、用户信息、查询或片段。生产值为 `https://notify.veteranclub.icu`。新微信支付预下单的 `notify_url` 使用该来源加 `/api/v1/payments/notify/wechat`。OAuth、浏览器返回地址和运营商认证仍使用 `www`。原退款查询机制未变。
+- 微信小程序安全模式推送地址已改为 `https://notify.veteranclub.icu/api/v1/payments/wechat-virtual/push`，保持原有验签、解密和幂等处理。独立入口只接收上述两条路径，原用户域名保留精确回调路径兼容在途通知。旧版小程序需要的用户接口继续提供。无需迁移数据库。
+- 验证包括 234 项服务端测试、临时回环服务检查、生产健康检查及 [公网隔离回归](../../deploy/public/check_origins.py)。微信消息推送 URL 验证返回 200，未执行真实付款和退款。各入口仍共用主域、主机、Java 服务及数据库。部署与恢复见[服务端手册](../SERVER.md#公网分域部署)。
 
 ## 2026-12-04 备案后移除 VPN 与 Redis+Nginx+RDS 生产架构准备（1.0.1，未正式发布）
 
@@ -710,7 +721,7 @@ Java 21 回归覆盖已有历史证件摘要时同证两新账号并发成功、
 
 16:32（上海时间），公网后端滚动切换至 `2a82dc3`，数据库沿用 Flyway V13。小程序 AppSecret、现网 AppKey 和两项消息推送凭据通过 systemd 加密保存并挂载到应用。小程序微信登录和绑定接口已启用，小程序手机号授权保持关闭。服务号网页授权、JSAPI 和 Native 扫码状态已复核。
 
-微信公众平台供自建服务使用的入口为「开发 → 开发管理 → 消息推送」。生产地址为 `https://www.veteranclub.icu/api/v1/payments/wechat-virtual/push`，使用安全模式和 JSON。公网验证了正确签名的 GET 原样回显、错误签名返回 HTTP 403，以及加密 JSON 非交易通知返回 HTTP 200 和 `success`。微信后台提交结果及真实充值、扣币、退币待验收，生产金币收银仍关闭。配置值保存在项目所有者的私有配置文件中。[腾讯云开发自建回调说明](https://raw.githubusercontent.com/TencentCloudBase/CloudBase-AI-Toolkit/main/config/source/skills/cloudbase-wechat-integration/references/virtual-payment.md)
+微信公众平台供自建服务使用的入口为「开发 → 开发管理 → 消息推送」。当时的推送地址位于 `www`，2026-12-14 已迁至 `https://notify.veteranclub.icu/api/v1/payments/wechat-virtual/push`，使用安全模式和 JSON。公网验证了正确签名的 GET 原样回显、错误签名返回 HTTP 403，以及加密 JSON 非交易通知返回 HTTP 200 和 `success`。微信后台提交结果及真实充值、扣币、退币待验收，生产金币收银仍关闭。配置值保存在项目所有者的私有配置文件中。[腾讯云开发自建回调说明](https://raw.githubusercontent.com/TencentCloudBase/CloudBase-AI-Toolkit/main/config/source/skills/cloudbase-wechat-integration/references/virtual-payment.md)
 
 ### 2026-12-05 公网开放小程序金币收银
 

@@ -297,6 +297,10 @@ server {{
 def deploy_bundle(bundle: Path, release: str, domain: str, cert_dir: Path, include_www: bool) -> dict:
     if not RELEASE_RE.fullmatch(release):
         raise ValueError("Invalid release identifier")
+    # This older installer replaces both systemd and the shared web vhost.
+    current = Path("/etc/nginx/conf.d/junmao-public.conf")
+    if current.is_file() and "upstream jm_service {" in current.read_text():
+        raise RuntimeError("Split production hosts are active. Use deploy/public/isolated.py and docs/SERVER.md.")
     base = Path("/opt/norman-club")
     releases = base / "releases"
     releases.mkdir(parents=True, mode=0o755, exist_ok=True)

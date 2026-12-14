@@ -22,16 +22,35 @@ class WechatWebPrepayTest {
     private final Rows.Payment payment = new Rows.Payment();
     private final Rows.Order order = new Rows.Order();
 
-    WechatWebPrepayTest() {
-        var env = new MockEnvironment().withProperty("club.encryption-key","AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+    private final MockEnvironment env = new MockEnvironment().withProperty("club.encryption-key","AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
                 .withProperty("club.hash-key","AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
                 .withProperty("club.allowed-origins","https://club.example").withProperty("club.wechat.origin", "https://club.example").withProperty("club.wechat.merchant-id", "1234567890")
                 .withProperty("club.wechat.app-id", "wx1234567890123456")
                 .withProperty("club.wechat.native-app-id", "wx9876543210987654");
+
+    WechatWebPrepayTest() {
         payment.id = "fixturepayment"; payment.amount = 199; payment.createdAt = 1_800_000_000_000L;
         var clock = java.time.Clock.fixed(java.time.Instant.ofEpochMilli(payment.createdAt), java.time.ZoneOffset.UTC);
         prepay = new WechatWebPrepay(new WechatConfig(env, new ClubConfig(env)), clock, h5, nativePay);
         order.id = "order_fixture"; order.gameName = "测试商品"; order.expiresAt = payment.createdAt + 600_000;
+    }
+
+    @Test void notificationDomainDoesNotChangeBrowserRedirectsOrGrantCors() {
+        env.withProperty("club.wechat.notify-origin", "https://notify.club.example");
+        var club = new ClubConfig(env);
+        var config = new WechatConfig(env, club);
+        assertEquals("https://notify.club.example/api/v1/payments/notify/wechat", config.notifyUrl());
+        assertEquals("https://club.example/api/v1/payments/wechat/oauth/callback", config.callback());
+        assertFalse(club.allowedOrigins.contains("https://notify.club.example"));
+    }
+
+    @Test void notificationDomainRejectsNonHttpsOrNonOriginValues() {
+        for (String invalid : new String[]{"http://notify.example", "https://notify.example/path",
+                "https://notify.example?x=1", "https://notify.example:443", "https://notify.example#x",
+                "https://user@notify.example", "https://*.example", "https://", " "}) {
+            env.withProperty("club.wechat.notify-origin", invalid);
+            assertThrows(IllegalStateException.class, () -> new WechatConfig(env, new ClubConfig(env)));
+        }
     }
 
     @Test void h5UsesTrustedIpAndOrderAmountAndOnlyAppendsSameOriginReturnUrl() {

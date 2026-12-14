@@ -8,6 +8,47 @@
 
 代码在 `server/`，所有 `v1` 接口均来自真实数据库。前端 `mock` 模式保留独立的浏览器演示；`http` 模式使用真实认证和数据库，禁止演示身份切换、模拟支付、模拟走满时长及重置数据库接口。浏览器 Demo 记录不会自动导入真实库。
 
+## 公网分域部署
+
+2026-12-14，1.0.1 内部验收。阿里云宿主机仍由同一 Nginx 转发到回环地址上的 Java 服务。四个域名共享主域和服务器，无法隔离主域受限、主机故障、账号或商户受限等情况。保留旧内网 `admin` 解析，不用于公网。以下域名均位于 `veteranclub.icu` 下。
+
+| 主机 | 用途 | 边界 |
+| --- | --- | --- |
+| `www` | H5、网页登录、微信授权与网页支付回跳 | 用户 API 和用户静态资源，保留旧版小程序及在途通知。旧后台入口只跳转到 `ops` 首页 |
+| `ops` | 运营后台 | 员工会话、管理接口及后台确实需要的目录、订单等接口。保留角色校验与 CSRF |
+| `api` | 微信小程序 | 用户 API 和成员媒体，禁用 Cookie 转发，禁止员工接口、H5 授权和通知路径 |
+| `notify` | 微信通知 | 只接受 `POST /api/v1/payments/notify/wechat` 以及 `GET`、`POST /api/v1/payments/wechat-virtual/push` |
+
+1. 浏览器前端继续用同源 `/api`。服务端 `ALLOWED_ORIGINS` 设置为 `https://www.veteranclub.icu,https://ops.veteranclub.icu`。生产 systemd 的启动参数优先于环境文件，更新覆盖文件时保留 `--club.allowed-origins` 及 `--club.wechat.notify-origin`。后者对应环境变量 `CLUB_WECHAT_NOTIFY_ORIGIN=https://notify.veteranclub.icu`。网页授权、支付浏览器来源和号码认证维持 `www`。
+2. `veteranclub.icu` 证书覆盖原入口，`junmao-interfaces` 证书覆盖三个新主机。两组证书均由 Certbot 的 webroot 方式续期，挑战目录为 `/var/www/junmao-acme`。保留两组部署钩子并检查 `certbot.timer`。公众平台校验文件仅在 `www` 提供。
+3. 日常更新发布目录时使用下列命令生成候选配置。先备份当前 `/etc/nginx/conf.d/junmao-public.conf` 和 systemd 覆盖配置，核对新目录同时有 `mobile`、`admin` 两套入口与所需静态资源，保留上一版文件。原单站安装脚本 `setup-public.py deploy` 不用于该生产机。
+
+~~~sh
+python3 deploy/public/isolated.py --web-root "$RELEASE/web" --port 8092 > junmao-public.conf.next
+~~~
+
+4. 先确认新服务健康，再原子替换站点文件。用 `nginx -t` 确认配置后重载。从外网运行 `python3 deploy/public/check_origins.py`，用浏览器核对旧后台跳转、新登录页和商品加载。微信开发者工具保持合法域名校验开启。检查脚本只发匿名 GET，不提交登录、订单和支付请求。
+5. 回滚应用时优先恢复上一版程序并保留分域入口、浏览器来源与两条通知链路。回滚前端时用旧发布目录重新生成分域配置。若新配置验证失败，恢复上一次已验证的站点文件并重新检查。已下发的支付通知地址及已安装的小程序可能仍在使用新域名，不直接撤销 DNS 或证书。
+
+### 2026-12-14 新增两个待审核的 H5 域名
+
+`www.junmaoclub.com`、`www.junmaoclub.cn` 在阿里云各有一条已暂停的 A 记录，TTL 600 秒。未改动根域名、员工站、小程序 API 或通知入口。准备时两项域名实名均在审核，尚未确认这两个域名的 ICP 备案。审核通过不会自动启用站点。
+
+`deploy/public/isolated.py` 默认关闭这两个域名。各域名单独用 `--h5-stage 主机全名 阶段` 生成候选文件。一次可分别指定两个主机。每次渲染都要明确保留已启用主机的阶段，遗漏会恢复关闭。生成器只输出文件，不会改解析、申请证书或修改服务端配置。
+
+| 阶段 | Nginx 行为 |
+| --- | --- |
+| `pending` | 当前状态。HTTP 直接断开，TLS 拒绝握手，不引用待签发证书 |
+| `certificate` | 仅为 HTTP-01 校验放行 ACME 目录，HTTPS 仍关闭 |
+| `verify` | 按主机全名加载独立证书，只提供 ACME 与该域名自己的微信验证文件 |
+| `site` | 提供 H5 静态资源与同源用户 API，不提供管理入口和微信通知接口 |
+
+上线前逐个核对域名实名、DNS 委派、备案覆盖与接入状态。确认可启用后再调整阿里云解析。证书按完整主机名存放在 `/etc/letsencrypt/live/` 下。预装的 `junmao-h5-nginx` 续期钩子只匹配这两个证书目录。微信验证原件按主机名隔离在 `/var/www/junmao-wechat-verification/<主机全名>/`。
+
+启用 `site` 前核对服务端精确来源、备案号、服务号网页授权、JSAPI 支付授权目录及阿里云号码认证。当前 `WECHAT_LOGIN_H5_ORIGIN`、`CLUB_WECHAT_ORIGIN` 和 `ALIYUN_PHONE_H5_ORIGIN` 各自使用单一来源。若要多个入口同时独立登录付款，须按来源分别适配并验证回跳、Cookie 和支付，不能只增加 `ALLOWED_ORIGINS`。支付通知继续使用独立的 `notify` 域名。
+
+配置回归用 `python3 -m unittest deploy.public.test_isolated`。本次已在生产机回环端口用临时测试证书验证四种配置。公网仅加载了 `pending`。上线前后按上一节检查原有四个入口，必要时将对应主机恢复到 `pending` 并暂停该条 A 记录。
+
 ## 已保留的真实接口联调环境
 
 当前电脑有单独的 MySQL 8.4 实例，**只监听 `127.0.0.1:3307`**；项目数据库为 `norman_club`，集成测试使用 `norman_test`。数据目录为被 Git 忽略的 `artifacts/mysql-data/`，开发配置保存在权限 600 的 `.local/server.env`。本机联调库与服务器内部验收库独立；云端流程、私人访问和数据库查看见[内部验收说明](ACCEPTANCE.md)。
