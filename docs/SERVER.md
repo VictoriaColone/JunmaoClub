@@ -25,12 +25,34 @@
 
 ~~~sh
 python3 deploy/public/isolated.py --web-root "$RELEASE/web" --port 8092 \
-  --h5-stage www.junmaoclub.com verify \
-  --h5-stage www.junmaoclub.cn verify > junmao-public.conf.next
+  --h5-stage www.junmaoclub.com entry \
+  --h5-stage www.junmaoclub.cn entry > junmao-public.conf.next
 ~~~
 
 4. 先确认新服务健康，再原子替换站点文件。用 `nginx -t` 确认配置后重载。从外网运行 `python3 deploy/public/check_origins.py`，用浏览器核对旧后台跳转、新登录页和商品加载。微信开发者工具保持合法域名校验开启。检查脚本只发匿名 GET，不提交登录、订单和支付请求。
 5. 回滚应用时优先恢复上一版程序并保留分域入口、浏览器来源与两条通知链路。回滚前端时用旧发布目录重新生成分域配置。若新配置验证失败，恢复上一次已验证的站点文件并重新检查。已下发的支付通知地址及已安装的小程序可能仍在使用新域名，不直接撤销 DNS 或证书。
+
+### 2026-12-15 两个新增 H5 域名的访问与续期
+
+当前两条 `www` A 记录按备案安排暂停。生产机 Nginx 已为两个主机配置 `entry`。每个域名备案及接入生效后，可独立恢复该域名现有的 DNS 记录。解析生效后，访问 HTTP 或 HTTPS 首页会临时跳转至 `https://www.veteranclub.icu/`，无须再次发布应用或等待证书续期任务。根域名未纳入本次配置。
+
+该模式依赖原站。浏览器在原站处理登录、微信授权、支付和备案号展示。两个入口不接收用户会话，不转发请求参数或请求体，仅接受首页路径的 GET 和 HEAD。浏览器可保留 `#` 后的前端路由。后台、API、通知路径均不开放。证书验证和各主机自己的微信验证文件独立保留。
+
+2026-12-15 09:58（上海时间）已备份并平滑切换站点配置。两组主机在服务器本地通过真实证书、跳转目标和隔离校验，跳转后的内容与已部署 H5 一致。Chrome 重放首跳响应，验证了原站首页和登录页。原有四个入口公网回归通过。新域名的公网全链路与真实支付尚未验收。
+
+~~~sh
+python3 -m unittest deploy.public.test_isolated deploy.public.test_h5_webroot
+python3 deploy/public/check_origins.py
+# 从生产机回环检查两个入口，保留域名和证书校验
+python3 deploy/public/check_h5_entry.py --local
+# 恢复解析后从公网检查指定入口，两个都恢复后可省略 --host
+python3 deploy/public/check_h5_entry.py --host www.junmaoclub.com
+python3 deploy/public/check_h5_entry.py --host www.junmaoclub.cn
+~~~
+
+两张现有证书于 2027-03-14 到期。生产机已安装 `junmao-h5-webroot.timer`、同名服务及 `/usr/local/lib/junmao/h5_webroot.py`。每六小时独立检查各自的解析。只有解析精确指向 `/etc/junmao/h5-address.env` 中的生产 IPv4 且 HTTP-01 路径读回完整随机内容，才会调用 Certbot 的 `reconfigure` 测试新配置。成功后交给现有 `certbot.timer` 续期及 `junmao-h5-nginx` 重载，已切换的证书不会再次配置。无常驻 DNS 凭据。当前两项处于等待解析状态。
+
+若备案拦截、DNS 或证书验证失败，查看 `journalctl -u junmao-h5-webroot.service`，修复后可用 `systemctl start junmao-h5-webroot.service` 立即重试。若到期前仍无法开通 HTTP-01，须另行完成 DNS 验证。切换后可用 `certbot renew --cert-name "$HOST" --dry-run` 复核。回退单个入口时将该主机改回 `verify`，保留其他主机阶段并执行 Nginx 配置检查与重载。
 
 ### 2026-12-14 两个新增 H5 域名的验证与备案
 
@@ -42,19 +64,13 @@ python3 deploy/public/isolated.py --web-root "$RELEASE/web" --port 8092 \
 | --- | --- |
 | `pending` | HTTP 直接断开，TLS 拒绝握手，不引用待签发证书 |
 | `certificate` | 仅为 HTTP-01 校验放行 ACME 目录，HTTPS 仍关闭 |
-| `verify` | 两个新增域名的当前状态。按主机全名加载独立证书，只提供 ACME 与该域名自己的微信验证文件 |
+| `verify` | 按主机全名加载独立证书，只提供 ACME 与该域名自己的微信验证文件 |
+| `entry` | 当前阶段。首页 302 跳至已授权原站，保留域名验证，关闭 API 与后台 |
 | `site` | 提供 H5 静态资源与同源用户 API，不提供管理入口和微信通知接口 |
 
 22:09（上海时间）已备份 Nginx 配置并加载 `verify`。两个域名通过临时 DNS-01 验证分别取得 Let's Encrypt 证书，位于 `/etc/letsencrypt/live/<主机全名>/`。已移除本次创建的两条 TXT 记录。未向生产机分发阿里云 DNS 凭据。微信验证目录按主机隔离在 `/var/www/junmao-wechat-verification/<主机全名>/`，尚未放入验证文件。
 
-两张证书于 2027-03-14 到期。本次 DNS-01 使用一次性验证。生产机的 `certbot.timer` 已启用，`junmao-h5-nginx` 负责重载证书，这两个域名尚不能自动续期。备案及接入生效后，先在 `/var/www/junmao-acme/.well-known/acme-challenge/` 放置临时测试文件，逐个检查公网 HTTP 能读取正确内容，清理测试文件。确认可达后，把该域名的证书切换为原站使用的 webroot 方式并校验续期。若仍受限，需在到期前另行完成 DNS 验证。
-
-~~~sh
-# 使用已通过 HTTP 校验的主机全名逐一执行
-certbot reconfigure --cert-name "$HOST" --authenticator webroot \
-  --webroot-path /var/www/junmao-acme --preferred-challenges http-01
-certbot renew --cert-name "$HOST" --dry-run
-~~~
+初次签发使用一次性 DNS-01 验证。后续续期方式见上方 2026-12-15 记录。
 
 启用 `site` 前核对服务端精确来源、备案号、服务号网页授权、JSAPI 支付授权目录及阿里云号码认证。当前 `WECHAT_LOGIN_H5_ORIGIN`、`CLUB_WECHAT_ORIGIN` 和 `ALIYUN_PHONE_H5_ORIGIN` 各自使用单一来源。若要多个入口同时独立登录付款，须按来源分别适配并验证回跳、Cookie 和支付，不能只增加 `ALLOWED_ORIGINS`。支付通知继续使用独立的 `notify` 域名。
 

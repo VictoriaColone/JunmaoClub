@@ -45,6 +45,28 @@ class ReservedHostTests(unittest.TestCase):
             self.assertIn("https://" + site.replace(".", "[.]"), tls)
             self.assertNotRegex(tls, r"home/admin|/admin/|/notify/wechat|wechat-virtual/push|veteranclub[.]icu")
 
+    def test_entry_is_temporary_and_forwards_only_the_h5_shell(self):
+        for site, other in (H5_NAMES, H5_NAMES[::-1]):
+            choice = {site: "entry", other: "verify"}
+            http, tls = blocks(site, **choice)
+            self.assertIn("/.well-known/acme-challenge/", http)
+            self.assertIn(f"/live/{site}/fullchain.pem", tls)
+            for text in (http, tls):
+                self.assertIn(f"/junmao-wechat-verification/{site};", text)
+                self.assertIn('add_header Cache-Control "no-store" always;', text)
+                self.assertIn("return 302 https://www.veteranclub.icu/;", text)
+                self.assertIn("return 405;", text)
+                self.assertIn("location / { return 404; }", text)
+                self.assertNotRegex(text, r"proxy_pass|\$args|\$request_uri|\$http_host|return 30[18]")
+            self.assertEqual(blocks(other, **choice), blocks(other, **{other: "verify"}))
+
+    def test_entry_leaves_all_existing_hosts_unchanged(self):
+        choice = {h: "entry" for h in H5_NAMES}
+        for host in ("veteranclub.icu", "www.veteranclub.icu", "api.veteranclub.icu",
+                     "notify.veteranclub.icu", "ops.veteranclub.icu"):
+            self.assertTrue(blocks(host))
+            self.assertEqual(blocks(host, **choice), blocks(host))
+
     def test_unknown_or_misspelled_hosts_fail_closed(self):
         for stages in ({"*.junmaoclub.com": "site"}, {"junmaoclub.cn": "site"},
                        {"www.junmaoclub.cn": "unknown"}):

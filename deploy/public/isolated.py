@@ -185,9 +185,9 @@ def verification_location(host, directory="/var/www/junmao-wechat-verification")
 """
 
 
-def reserved_host(host, stage, server, mobile):
+def reserved_host(host, stage, server, mobile, primary):
     """Keep a pending name closed even when it starts resolving before approval."""
-    if host not in H5_NAMES or stage not in ("pending", "certificate", "verify", "site"):
+    if host not in H5_NAMES or stage not in ("pending", "certificate", "verify", "entry", "site"):
         raise ValueError("Unknown H5 host or stage")
     http = f"""
 server {{
@@ -220,7 +220,19 @@ server {{
     verification = verification_location(host, f"/var/www/junmao-wechat-verification/{host}")
     http += verification
     locations = verification
-    if stage == "site":
+    if stage == "entry":
+        # Only the H5 shell can enter the authorized origin. Browsers retain
+        # Vue's hash route. Never copy arbitrary query parameters or proxy APIs.
+        entry = f"""
+    add_header Cache-Control "no-store" always;
+    location ~ ^/(index[.]html|mobile(/(index[.]html)?)?)?$ {{
+        if ($request_method !~ ^(GET|HEAD)$) {{ return 405; }}
+        return 302 https://{primary}/;
+    }}
+"""
+        http += entry + "    location / { return 404; }\n"
+        locations += entry
+    elif stage == "site":
         http += f"    location / {{ return 308 https://{host}$request_uri; }}\n"
         locations += mobile(host) + api_locations("browser", host.removeprefix("www."))
     else:
@@ -302,7 +314,7 @@ server {{
         + server(ops, frontend("admin") + old_admin + api_locations("ops", domain))
         + server(api, api_locations("native", domain))
         + server(notify, callbacks())
-        + "".join(reserved_host(host, stages.get(host, "pending"), server, mobile) for host in names)
+        + "".join(reserved_host(host, stages.get(host, "pending"), server, mobile, www) for host in names)
     )
 
 
@@ -311,7 +323,7 @@ if __name__ == "__main__":
     parser.add_argument("--web-root", required=True, type=Path)
     parser.add_argument("--port", default=8092, type=int)
     parser.add_argument("--h5-stage", action="append", nargs=2, default=[], metavar=("HOST", "STAGE"),
-                        help="Explicit stage per reserved www name: pending (default), certificate, verify or site.")
+                        help="Explicit stage per reserved www name: pending (default), certificate, verify, entry or site.")
     args = parser.parse_args()
     if len(dict(args.h5_stage)) != len(args.h5_stage):
         parser.error("Specify each reserved hostname at most once")

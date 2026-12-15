@@ -1,0 +1,17 @@
+[Unit]
+Description=Prepare automatic renewal for the two additional Junmao H5 hosts
+Wants=network-online.target
+After=network-online.target nginx.service
+ConditionPathExists=/etc/junmao/h5-address.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/junmao/h5-address.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/junmao/h5_webroot.py --address ${H5_PUBLIC_IP}
+TimeoutStartSec=12min
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/www/junmao-acme
+UMask=0022
