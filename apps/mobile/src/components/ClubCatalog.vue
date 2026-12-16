@@ -33,7 +33,7 @@ defineExpose({refreshEscorts: () => directory.value?.refresh()});
 
 const services = [
   { id: 'hourly', title: '招募队员', detail: '按时长组队' },
-  { id: 'escort', title: '招募护航', detail: '按约定任务护航' },
+  { id: 'escort', title: '招募护航', detail: '按份招募护航' },
 ] as const;
 
 const gameName = (id: string) => props.games.find((game) => game.id === id)?.name || id;
@@ -100,10 +100,12 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
             </view>
             <view class="catalog-card-title">{{ product.title }}</view>
           </view>
-          <text class="catalog-official">官方</text>
+          <view class="catalog-seller">
+            <text class="catalog-club-name">{{ product.sellerName }}</text>
+            <text v-if="product.clubId==='official'" class="catalog-official">官方</text>
+          </view>
         </view>
         <view v-if="product.description" class="catalog-description">{{ product.description }}</view>
-        <view v-if="product.serviceType === 'escort' && product.task" class="catalog-task">任务 · {{ product.task }}</view>
         <view class="catalog-card-footer">
           <view class="catalog-price">
             <!-- #ifdef MP-WEIXIN -->
@@ -115,7 +117,7 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
             <text class="catalog-unit">/ {{ product.serviceType === 'hourly' ? '小时' : '份' }}</text>
           </view>
           <button class="catalog-book" hover-class="club-pressed" hover-stop-propagation @tap.stop="emit('book', product)">
-            立即招募 <text class="catalog-arrow" aria-hidden="true">›</text>
+            {{product.checkoutEnabled===false?'查看服务':'立即招募'}} <text v-if="product.checkoutEnabled!==false" class="catalog-arrow" aria-hidden="true">›</text>
           </button>
         </view>
       </view>
@@ -318,24 +320,34 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
+.catalog-seller {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 48%;
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--club-purple);
+}
+.catalog-club-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .catalog-official {
   flex: none;
-  padding: 3px 7px;
+  padding: 2px 5px;
   border-radius: 5px;
-  background: var(--club-purple-bg);
-  color: var(--club-purple);
   font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--club-primary);
+  background: #d9fd8814;
+  border: 1px solid #d9fd8838;
 }
 .catalog-description {
   margin-top: 6px;
   color: var(--club-secondary);
-  font-size: 12px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-.catalog-task {
-  margin-top: 6px;
-  color: var(--club-text);
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;

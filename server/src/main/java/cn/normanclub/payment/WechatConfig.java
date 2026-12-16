@@ -1,5 +1,6 @@
 package cn.normanclub.payment;
 
+import cn.normanclub.config.H5Site;
 import java.net.URI;
 import java.nio.file.*;
 import org.springframework.core.env.Environment;
@@ -74,6 +75,6 @@ public class WechatConfig {
         }
         throw new IllegalStateException("微信支付通知来源必须为不带端口、路径和参数的 HTTPS 域名");
     }
-    public String callback(){return origin+"/api/v1/payments/wechat/oauth/callback";}
+    public String callback(H5Site site){return site.originOr(origin)+"/api/v1/payments/wechat/oauth/callback";}
     public String notifyUrl(){return notifyOrigin+"/api/v1/payments/notify/wechat";}
 }

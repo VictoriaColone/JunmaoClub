@@ -1,5 +1,6 @@
 package cn.normanclub.payment;
 
+import cn.normanclub.config.H5Site;
 import java.net.*;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
@@ -27,8 +28,9 @@ public class WechatAuthorization {
     private final UserIdentityService identities;
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
     public WechatAuthorization(WechatConfig config,WechatIdentityMapper db,OrderMapper orders,AuthMapper users,Crypto crypto,Clock clock,AbuseService abuse,JsonMapper json,PlatformTransactionManager manager,UserIdentityService identities){this.identities=identities;this.config=config;this.db=db;this.orders=orders;this.users=users;this.crypto=crypto;this.clock=clock;this.abuse=abuse;this.json=json;tx=new TransactionTemplate(manager);}
-    public Start start(Actor actor,Map<String,Object> body){
+    public Start start(Actor actor,Map<String,Object> body,H5Site site){
         actor.user();
+        require(site.jsapi(),403,"当前站点未开放支付授权");
         require(!actor.bearer(),400,"请在微信内打开网页付款");
         String unavailable = config.checkoutUnavailableReason();
         require(unavailable == null, 503, unavailable);
@@ -42,7 +44,7 @@ public class WechatAuthorization {
 
         String token=Crypto.token(),browserToken=Crypto.token();
         var state=new WechatIdentityMapper.State();
-        state.stateHash=stateHash(token,browserToken);
+        state.stateHash=stateHash(token,browserToken,site);
         state.userId=actor.id();
         state.sessionHash=actor.tokenHash();
         state.orderId=id;
@@ -50,22 +52,23 @@ public class WechatAuthorization {
         db.purge(now);
         db.state(state);
         String url="https://open.weixin.qq.com/connect/oauth2/authorize?appid="+config.appId
-            +"&redirect_uri="+URLEncoder.encode(config.callback(),StandardCharsets.UTF_8)
+            +"&redirect_uri="+URLEncoder.encode(config.callback(site),StandardCharsets.UTF_8)
             +"&response_type=code&scope=snsapi_base&state="+token+"#wechat_redirect";
         return new Start(map("authorized",false,"url",url),browserToken);
     }
 
-    public String complete(Actor actor,String token,String code,String browserToken){
+    public String complete(Actor actor,String token,String code,String browserToken,H5Site site){
+        require(site.jsapi(),403,"当前站点未开放支付授权");
         require(config.enabled,403,"支付授权不可用");
         require(token!=null&&token.matches("[A-Za-z0-9_-]{43}")&&browserToken!=null
             &&browserToken.matches("[A-Za-z0-9_-]{43}"),403,"支付授权已失效，请返回订单重试");
-        String hash=stateHash(token,browserToken);
+        String hash=stateHash(token,browserToken,site);
         var state=db.get(hash);
         require(state!=null,403,"支付授权已失效，请返回订单重试");
         // The user login cookie is Strict and can be absent in this top-level cross-site callback.
         require(actor==null||(!actor.staff()&&!actor.bearer()&&state.userId.equals(actor.id())
             &&Crypto.equal(state.sessionHash,actor.tokenHash())),403,"支付授权会话不匹配");
-        String redirect=config.origin+"/mobile/#/pages/account/wechat-pay?orderId="+state.orderId;
+        String redirect=site.originOr(config.origin)+"/mobile/#/pages/account/wechat-pay?orderId="+state.orderId;
         long now=clock.millis();
         if(state.expiresAt<=now||state.consumed||!sessionMatches(state,users.session(state.sessionHash)))return redirect+"&wechatPayAuth=expired";
         if(db.consume(hash,now)!=1)return redirect+"&wechatPayAuth=expired";
@@ -89,7 +92,7 @@ public class WechatAuthorization {
             &&!session.bearer&&session.expiresAt>clock.millis();
     }
 
-    private static String stateHash(String token,String browserToken){return Crypto.sha256(token+"."+browserToken);}
+    private static String stateHash(String token,String browserToken,H5Site site){return Crypto.sha256(site.stateKey(token+"."+browserToken));}
 
     String exchange(String code){
         try{

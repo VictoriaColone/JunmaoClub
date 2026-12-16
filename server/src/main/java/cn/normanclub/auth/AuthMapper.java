@@ -7,7 +7,7 @@ import org.apache.ibatis.annotations.*;
 public interface AuthMapper {
     class User { public String id,name,defaultWechatCipher;public boolean disabled; public long createdAt;public Long closedAt; }
     class Identity { public String id,userId,provider,appId,subjectHash,subjectCipher,maskedValue,contactWechatCipher,wechatNicknameCipher;public byte[] wechatAvatarJpeg;public long createdAt; }
-    class Staff { public String id,username,name,passwordHash,role,totpCipher;public boolean disabled;public long lastTotpStep,createdAt; }
+    class Staff { public String clubId="official",clubNo,clubName,clubStatus; public String id,username,name,passwordHash,role,totpCipher;public boolean disabled;public long lastTotpStep,createdAt; }
     class Session { public String tokenHash,accountId,audience,csrfHash;public boolean bearer;public long expiresAt,lastSeenAt,createdAt; }
     class Sms { public String phoneHash,codeHash,purpose;public int attempts;public long sentAt,expiresAt;public boolean consumed; }
     class Challenge { public String tokenHash,staffId,setupCipher;public int attempts;public long expiresAt;public boolean consumed; }
@@ -24,15 +24,15 @@ public interface AuthMapper {
     @Insert("INSERT INTO login_identity(id,user_id,provider,app_id,subject_hash,subject_cipher,contact_wechat_cipher,wechat_nickname_cipher,wechat_avatar_jpeg,masked_value,created_at) VALUES(#{id},#{userId},#{provider},#{appId},#{subjectHash},#{subjectCipher},#{contactWechatCipher},#{wechatNicknameCipher},#{wechatAvatarJpeg},#{maskedValue},#{createdAt})") void insertIdentity(Identity id);
     @Update("UPDATE login_identity SET wechat_nickname_cipher=#{nickname},wechat_avatar_jpeg=#{avatar} WHERE id=#{id} AND user_id=#{userId} AND provider=#{provider} AND app_id=#{appId}")
     int updateWechatProfile(String id,String userId,String provider,String appId,String nickname,byte[] avatar);
-    @Select("SELECT * FROM staff_account WHERE username=#{username}") Staff staffByUsername(String username);
-    @Select("SELECT * FROM staff_account WHERE id=#{id}") Staff staff(String id);
-    @Select("SELECT * FROM staff_account WHERE id=#{id} FOR UPDATE") Staff lockStaff(String id);
-    @Select("SELECT COUNT(*) FROM staff_account WHERE role='admin' AND disabled=FALSE") int adminCount();
-    @Insert("INSERT INTO staff_account(id,username,name,password_hash,role,disabled,totp_cipher,last_totp_step,created_at) VALUES(#{id},#{username},#{name},#{passwordHash},#{role},#{disabled},#{totpCipher},#{lastTotpStep},#{createdAt})") void insertStaff(Staff staff);
+    @Select("SELECT s.*,c.club_no,c.name AS club_name,c.status AS club_status FROM staff_account s JOIN operating_club c ON c.id=s.club_id WHERE s.username=#{username}") Staff staffByUsername(String username);
+    @Select("SELECT s.*,c.club_no,c.name AS club_name,c.status AS club_status FROM staff_account s JOIN operating_club c ON c.id=s.club_id WHERE s.id=#{id}") Staff staff(String id);
+    @Select("SELECT s.*,c.club_no,c.name AS club_name,c.status AS club_status FROM staff_account s JOIN operating_club c ON c.id=s.club_id WHERE s.id=#{id} FOR UPDATE") Staff lockStaff(String id);
+    @Select("SELECT COUNT(*) FROM staff_account WHERE club_id='official' AND role='admin' AND disabled=FALSE") int adminCount();
+    @Insert("INSERT INTO staff_account(club_id,id,username,name,password_hash,role,disabled,totp_cipher,last_totp_step,created_at) VALUES(#{clubId},#{id},#{username},#{name},#{passwordHash},#{role},#{disabled},#{totpCipher},#{lastTotpStep},#{createdAt})") void insertStaff(Staff staff);
     @Update("UPDATE staff_account SET totp_cipher=#{cipher},last_totp_step=#{step} WHERE id=#{id}") void totp(String id,String cipher,long step);
     @Update("UPDATE staff_account SET disabled=#{disabled} WHERE id=#{id}") void disableStaff(String id,boolean disabled);
     @Update("UPDATE staff_account SET password_hash=#{hash},totp_cipher=NULL,last_totp_step=-1 WHERE id=#{id}") void resetStaff(String id,String hash);
-    @Select("SELECT * FROM staff_account ORDER BY created_at LIMIT 200") List<Staff> staffList();
+    @Select("SELECT * FROM staff_account WHERE club_id='official' ORDER BY created_at LIMIT 200") List<Staff> staffList();
     @Select("SELECT * FROM auth_session WHERE token_hash=#{hash}") Session session(String hash);
     @Select("SELECT * FROM auth_session WHERE token_hash=#{hash} FOR UPDATE") Session lockSession(String hash);
     @Insert("INSERT INTO auth_session(token_hash,account_id,audience,csrf_hash,bearer,expires_at,last_seen_at,created_at) VALUES(#{tokenHash},#{accountId},#{audience},#{csrfHash},#{bearer},#{expiresAt},#{lastSeenAt},#{createdAt})") void insertSession(Session session);

@@ -24,13 +24,35 @@
 3. 日常更新发布目录时使用下列命令生成候选配置。先备份当前 `/etc/nginx/conf.d/junmao-public.conf` 和 systemd 覆盖配置，核对新目录同时有 `mobile`、`admin` 两套入口与所需静态资源，保留上一版文件。原单站安装脚本 `setup-public.py deploy` 不用于该生产机。
 
 ~~~sh
-python3 deploy/public/isolated.py --web-root "$RELEASE/web" --port 8092 \
+python3 deploy/public/isolated.py --web-root "$RELEASE/web" --port 8092 --waf \
   --h5-stage www.junmaoclub.com entry \
   --h5-stage www.junmaoclub.cn entry > junmao-public.conf.next
 ~~~
 
 4. 先确认新服务健康，再原子替换站点文件。用 `nginx -t` 确认配置后重载。从外网运行 `python3 deploy/public/check_origins.py`，用浏览器核对旧后台跳转、新登录页和商品加载。微信开发者工具保持合法域名校验开启。检查脚本只发匿名 GET，不提交登录、订单和支付请求。
 5. 回滚应用时优先恢复上一版程序并保留分域入口、浏览器来源与两条通知链路。回滚前端时用旧发布目录重新生成分域配置。若新配置验证失败，恢复上一次已验证的站点文件并重新检查。已下发的支付通知地址及已安装的小程序可能仍在使用新域名，不直接撤销 DNS 或证书。
+
+### 2026-12-15 公网防护
+
+生产机已安装独立的 ModSecurity 模块与入站规则。站点生成器默认开启 WAF，部署命令显式保留 `--waf`。缺失模块或规则时应先恢复依赖，避免为通过配置检查而关闭防护。主配置和默认 TLS 站点都只允许 TLS 1.2、1.3。正式切流前后分别执行 `nginx -t`、`python3 deploy/public/check_origins.py --local` 和外网检查。隔离测试使用 `python3 deploy/public/verify_waf.py`，仅连接回环测试服务，不访问业务数据库。模块升级、分域接入及回滚见[安全维护说明](SECURITY.md)。
+
+两个备案中的新域名保留 `entry`。四个现有入口仍直连源站。2026-12-15 已为原根域开通并隔离测试 ESA 免费版，未将任何业务主机接入边缘。双向认证和回滚见[安全维护说明](SECURITY.md)。
+
+### 2026-12-15 独立 H5 站点配置（源码已验证，生产尚未切换）
+
+`entry` 会跳回原站。独立运营时需切到 `site`，以本域名提供静态资源、同源 `/api` 和对应授权回跳。仍共用应用、用户和订单数据库，浏览器登录 Cookie 各自独立。小程序、后台和支付通知仍有各自的固定入口。
+
+| 配置 | 作用 |
+| --- | --- |
+| `H5_COM_ICP_BEIAN`、`H5_CN_ICP_BEIAN` | 分别配置两个新站实际获批的备案号。未配置的主机不开放业务 API |
+| `H5_COM_PHONE_SCENE`、`H5_CN_PHONE_SCENE` | 各自获批的本机号认证方案，留空时关闭 |
+| `H5_COM_WECHAT`、`H5_CN_WECHAT` | 对应域名完成服务号网页授权后才启用 |
+| `H5_COM_JSAPI`、`H5_CN_JSAPI` | 对应站点网页授权与[微信支付授权目录](https://pay.weixin.qq.com/doc/v3/merchant/4013287088.md)均核对后才启用 |
+| `H5_COM_NATIVE_PAY`、`H5_CN_NATIVE_PAY` | 各自允许 Native 扫码收款，仍受全局渠道状态限制 |
+
+1. 域名备案、接入和证书准备完毕后，在原 `ALLOWED_ORIGINS` 追加单个精确 HTTPS 来源并填写相应配置。不要让浏览器共用父域 Cookie。原站配置保持不变。新站的渠道默认关闭，外部浏览器专用 `wechat_h5` 仍限原站，避免返回旧域名。新站收款须显式配置独立的 `CLUB_WECHAT_NOTIFY_ORIGIN`，不得列入浏览器来源。
+2. 使用同源 `/api` 构建用户端，先部署服务端和前端。保持其他主机阶段，只将目标主机渲染为 `site`。测试配置并平滑重载后，在服务器执行 `python3 deploy/public/check_h5_entry.py --local --host www.junmaoclub.com --site-icp "$H5_COM_ICP_BEIAN"`，另一站替换域名和变量。该命令检查同域首页、静态资源、备案号、跨域限制及管理与通知路径隔离。
+3. 公网开放前完成各站授权和收款验收。新域名解析启用后去掉 `--local` 复测。故障时将该站切回 `verify`，保留验证和续期入口，或在原站可用时恢复 `entry`。仅停止 DNS 不能让已有连接和缓存即时失效。
 
 ### 2026-12-15 两个新增 H5 域名的访问与续期
 
@@ -72,7 +94,7 @@ python3 deploy/public/check_h5_entry.py --host www.junmaoclub.cn
 
 初次签发使用一次性 DNS-01 验证。后续续期方式见上方 2026-12-15 记录。
 
-启用 `site` 前核对服务端精确来源、备案号、服务号网页授权、JSAPI 支付授权目录及阿里云号码认证。当前 `WECHAT_LOGIN_H5_ORIGIN`、`CLUB_WECHAT_ORIGIN` 和 `ALIYUN_PHONE_H5_ORIGIN` 各自使用单一来源。若要多个入口同时独立登录付款，须按来源分别适配并验证回跳、Cookie 和支付，不能只增加 `ALLOWED_ORIGINS`。支付通知继续使用独立的 `notify` 域名。
+原站的 `WECHAT_LOGIN_H5_ORIGIN`、`CLUB_WECHAT_ORIGIN` 和 `ALIYUN_PHONE_H5_ORIGIN` 保持单一来源。仅增加 `ALLOWED_ORIGINS` 不会启用独立站，具体步骤见上方独立 H5 站点配置。支付通知继续使用独立的 `notify` 域名。
 
 配置回归用 `python3 -m unittest deploy.public.test_isolated`。本次生产机回环检查通过，两个主机均使用各自的正式证书且证书链、私钥匹配。首页、后台和 API 路径均返回 404。公网 HTTP 仍有备案拦截，HTTPS 实测 `.com` 连接重置，`.cn` 完成握手后返回预期的 404。原有四个入口的 `check_origins.py` 回归通过。若需回滚，基于当前网站目录把对应主机改为 `pending`，保留其他主机的阶段并检查、重载 Nginx。
 

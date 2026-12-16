@@ -8,9 +8,9 @@ function fixture(){const storage=new MemoryStorage(),server=createMockServer(sto
 test('目录仅提供俱乐部商品，无资格用户可购买、不能篡改价格或任务',async()=>{
   const {buyer,member}=fixture();await buyer.login('user');await member.login('user','u-hourly');
   const catalog=await buyer.products();assert.equal(catalog.length,6);assert.ok(catalog.every(isClubProduct));
-  const item=catalog.find(p=>p.id==='club-escort-delta')!;assert.equal(item.sellerName,CLUB_NAME);
+  const item=catalog.find(p=>p.id==='club-escort-delta')!;assert.equal(item.sellerName,'君茂电竞');
   const o=await buyer.createOrder({contactPhone:'13800000000',productId:item.id,serviceType:'escort',gameId:'delta',region:'国服',quantity:1,taskPrice:1,task:'改成简单任务'});
-  assert.equal(o.amount,12800);assert.equal(o.task,'100w纯带出');assert.equal(o.preferredPlayerId,undefined);
+  assert.equal(o.amount,12800);assert.equal(o.task,'');assert.equal(o.preferredPlayerId,undefined);
   await assert.rejects(buyer.orders({scope:'hall'}),/资格/);assert.equal((await member.orders({scope:'hall'})).length,0);
   await buyer.act(o.id,'pay');assert.equal((await member.orders({scope:'hall'})).length,0); // 仅组队资格不能看护航单。
   await member.login('user','u-escort');assert.ok((await member.orders({scope:'hall'})).some(p=>p.id===o.id));

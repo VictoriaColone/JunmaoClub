@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render the production host policy. Write to a staging file and run nginx -t before installing."""
-from argparse import ArgumentParser
+from argparse import ArgumentParser, BooleanOptionalAction
+from ipaddress import ip_network
 from pathlib import Path
 import re
 
@@ -27,6 +28,7 @@ map "$request_method:$uri" $jm_staff_route {
     default 0;
     ~^[A-Z]+:/api/v1/admin/ 1;
     ~^POST:/api/v1/auth/(staff/login|logout)$ 1;
+    ~^POST:/api/v1/auth/staff/club-applications(/status)?$ 1;
     ~^GET:/api/v1/(auth/session|club|catalog/games|players|applications|orders)$ 1;
     ~^GET:/api/v1/orders/[A-Za-z0-9_-]+$ 1;
     ~^POST:/api/v1/orders/[A-Za-z0-9_-]+/(assign|review-refund|refund|cancel)$ 1;
@@ -51,12 +53,32 @@ map $uri $jm_login_key {
     default "";
     ~^/api/v1/auth/ "$host:$binary_remote_addr";
 }
+# Share the write budget across client hosts. Notifications have a separate zone.
+map "$request_method:$uri" $jm_write_key {
+    default "";
+    ~^(POST|PATCH|DELETE):/api/v1/(auth|account|applications|orders|payments|player|wallet|admin)(/|$) $binary_remote_addr;
+}
+map $uri $jm_no_store {
+    default "";
+    ~^/api(/|$) "private, no-store";
+}
+map $request_uri $jm_redirect_path {
+    default /;
+    ~^(/[^?]*) $1;
+}
+limit_req_zone $jm_write_key zone=jm_write:5m rate=5r/s;
+limit_req_zone $binary_remote_addr zone=jm_assets:5m rate=60r/s;
+limit_conn_zone $binary_remote_addr zone=jm_connections:5m;
+limit_conn_zone $binary_remote_addr zone=jm_streams:5m;
 limit_req_zone $jm_login_key zone=jm_login:10m rate=2r/s;
 limit_req_zone $binary_remote_addr zone=jm_browser:10m rate=20r/s;
 limit_req_zone $binary_remote_addr zone=jm_native:10m rate=20r/s;
 limit_req_zone $binary_remote_addr zone=jm_ops:10m rate=20r/s;
 limit_req_zone $binary_remote_addr zone=jm_notice:10m rate=30r/s;
 limit_req_status 429;
+limit_conn_status 429;
+limit_req_log_level notice;
+limit_conn_log_level notice;
 log_format jm_origin '$host $remote_addr $request_method $uri $status $request_time';
 
 server {
@@ -70,10 +92,22 @@ server {
     listen 443 ssl default_server;
     listen [::]:443 ssl default_server;
     server_name _;
+    # Protocol negotiation uses the default server before selecting a virtual host.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
     ssl_reject_handshake on;
     access_log off;
     return 421;
 }
+"""
+
+HTTP_REDIRECT = """
+    # Do not redirect a credential-bearing write or reflect plaintext query parameters.
+    location ~* ^/api(/|$) { return 403; }
+    location / {
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+        return 308 https://$host$jm_redirect_path;
+    }
 """
 
 TLS = """
@@ -85,18 +119,24 @@ TLS = """
     ssl_session_timeout 10m;
     ssl_session_tickets off;
     client_max_body_size 64k;
+    client_body_buffer_size 64k;
     client_body_timeout 10s;
     client_header_timeout 10s;
     access_log /var/log/nginx/junmao-access.log jm_origin;
-    error_log /var/log/nginx/junmao-error.log warn;
+    # WAF and upstream diagnostics can include matched values or full URLs.
+    error_log /var/log/nginx/junmao-error.log crit;
+    limit_conn jm_connections 64;
+    limit_req zone=jm_assets burst=120 nodelay;
     gzip on;
     gzip_comp_level 5;
     gzip_min_length 1024;
     gzip_vary on;
-    gzip_types text/plain text/css application/json application/javascript image/svg+xml;
+    gzip_types text/plain text/css application/javascript image/svg+xml;
     add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header Referrer-Policy strict-origin always;
     add_header X-Frame-Options DENY always;
+    add_header Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests" always;
+    add_header Cache-Control $jm_no_store always;
     add_header Strict-Transport-Security "max-age=31536000" always;
 """
 
@@ -109,12 +149,20 @@ PROXY = """
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Forwarded "";
+        proxy_set_header Ali-Real-Client-IP "";
+        proxy_set_header X-Junmao-Origin "";
+        proxy_set_header Accept-Encoding "";
+        proxy_cache off;
+        proxy_max_temp_file_size 0;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        gzip off;
         proxy_connect_timeout 3s;
         proxy_hide_header X-Powered-By;
 """
 
 
-def api_locations(kind, domain):
+def api_locations(kind, domain, waf):
     role = "staff" if kind == "ops" else "user"
     route = {"ops": "staff", "browser": "user", "native": "mini"}[kind]
     rules = f"""
@@ -137,17 +185,19 @@ def api_locations(kind, domain):
     def location(path, extra="", stream=False):
         selector = "= " if path else "^~ "
         timeout = 75 if stream else 30
+        filtering = "\n        modsecurity on;" if waf else ""
         return f"""
-    location {selector}/api/v1/{path} {{{rules}
+    location {selector}/api/v1/{path} {{{rules}{filtering}
         limit_req zone=jm_{kind} burst=40 nodelay;
+        limit_req zone=jm_write burst=15 nodelay;
         limit_req zone=jm_login burst=10 nodelay;{extra}
         proxy_pass http://jm_service/v1/{path};{PROXY}
         proxy_read_timeout {timeout}s;
     }}
 """
     return location("") if kind == "ops" else (
-        location("account/profile", "\n        client_max_body_size 768k;")
-        + location("players/events", "\n        proxy_buffering off;\n        proxy_cache off;", True)
+        location("account/profile", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;")
+        + location("players/events", "\n        proxy_buffering off;\n        limit_conn jm_connections 64;\n        limit_conn jm_streams 24;", True)
         + location("")
     )
 
@@ -185,7 +235,7 @@ def verification_location(host, directory="/var/www/junmao-wechat-verification")
 """
 
 
-def reserved_host(host, stage, server, mobile, primary):
+def reserved_host(host, stage, server, mobile, primary, waf):
     """Keep a pending name closed even when it starts resolving before approval."""
     if host not in H5_NAMES or stage not in ("pending", "certificate", "verify", "entry", "site"):
         raise ValueError("Unknown H5 host or stage")
@@ -233,14 +283,107 @@ server {{
         http += entry + "    location / { return 404; }\n"
         locations += entry
     elif stage == "site":
-        http += f"    location / {{ return 308 https://{host}$request_uri; }}\n"
-        locations += mobile(host) + api_locations("browser", host.removeprefix("www."))
+        http += HTTP_REDIRECT
+        locations += mobile(host) + api_locations("browser", host.removeprefix("www."), waf)
     else:
         http += "    location / { return 404; }\n"
     return http + "}\n" + server(host, locations, host)
 
 
-def render(web, port=8092, domain="veteranclub.icu", *, h5_stages=None):
+def edge_policy(networks):
+    """Only trust the actual ESA socket peers. Never trust X-Forwarded-For.
+
+    The separate, root-only map contains a single random token followed by
+    ' 1;'. A missing token file prevents activation rather than opening access.
+    """
+    peers = []
+    for line in networks:
+        value = line.strip()
+        if not value:
+            continue
+        net = ip_network(value, strict=True)
+        if (not net.is_global or net.is_multicast or net.is_reserved
+                or net.prefixlen < (8 if net.version == 4 else 24)):
+            raise ValueError("Only explicit public ESA origin networks are supported")
+        peers.append(str(net))
+    peers = sorted(set(peers))
+    if not peers:
+        raise ValueError("Refusing to activate an empty ESA origin network list")
+    entries = "".join(f"    {network} edge;\n" for network in peers)
+    trusted = "".join(f"    set_real_ip_from {network};\n" for network in peers)
+    policy = """
+geo $realip_remote_addr $jm_peer {
+    default public;
+    127.0.0.1/32 local;
+    ::1/128 local;
+""" + entries + """}
+map $http_x_junmao_origin $jm_origin_token {
+    default 0;
+    include /etc/nginx/junmao-esa/token.map;
+}
+map "$jm_peer:$jm_origin_token" $jm_allow_origin {
+    default 0;
+    "local:0" 1;
+    "local:1" 1;
+    "edge:1" 1;
+}
+"""
+    guard = trusted + """    real_ip_header Ali-Real-Client-IP;
+    real_ip_recursive off;
+    if ($jm_allow_origin = 0) { return 403; }
+"""
+    return policy, guard
+
+
+def mtls_policy():
+    """Use a dedicated client CA for each host. Never trust a source IP header on a direct host."""
+    # geo maps malformed inputs to 255.255.255.255. Reject chains and port suffixes
+    # before they can be used for accounting or passed to the application.
+    return r"""
+geo $http_ali_real_client_ip $jm_valid_edge_ip {
+    default 1;
+    240.0.0.0/4 0;
+    0.0.0.0/8 0;
+    ::/128 0;
+}
+map "$ssl_client_verify:$jm_valid_edge_ip:$http_ali_real_client_ip" $jm_cert_ip {
+    default "";
+    ~^SUCCESS:1:[0-9a-fA-F:.]+$ $http_ali_real_client_ip;
+}
+map $uri $jm_cert_login_key {
+    default "";
+    ~^/api/v1/auth/ "$host:$jm_cert_ip";
+}
+map "$request_method:$uri" $jm_cert_write_key {
+    default "";
+    ~^(POST|PATCH|DELETE):/api/v1/ $jm_cert_ip;
+}
+limit_req_zone $jm_cert_login_key zone=jm_cert_login:10m rate=2r/s;
+limit_req_zone $jm_cert_write_key zone=jm_cert_write:5m rate=5r/s;
+limit_req_zone $jm_cert_ip zone=jm_cert_assets:5m rate=60r/s;
+limit_req_zone $jm_cert_ip zone=jm_cert_browser:10m rate=20r/s;
+limit_req_zone $jm_cert_ip zone=jm_cert_notice:10m rate=30r/s;
+limit_conn_zone $jm_cert_ip zone=jm_cert_connections:5m;
+limit_conn_zone $jm_cert_ip zone=jm_cert_streams:5m;
+"""
+
+
+def mtls_locations(host, locations):
+    # No shared TLS session between CAs. There is no IP or loopback exception.
+    guard = f"""
+    ssl_session_cache off;
+    ssl_client_certificate /etc/nginx/junmao-esa/{host}.client-ca.pem;
+    ssl_verify_client on;
+    ssl_verify_depth 1;
+    if ($jm_cert_ip = "") {{ return 403; }}
+"""
+    locations = guard + locations.replace("ssl_session_cache shared:JunmaoTLS:10m;", "")
+    locations = locations.replace("proxy_set_header X-Real-IP $remote_addr;", "proxy_set_header X-Real-IP $jm_cert_ip;")
+    return locations.replace("limit_req zone=jm_", "limit_req zone=jm_cert_").replace("limit_conn jm_", "limit_conn jm_cert_")
+
+
+def render(web, port=8092, domain="veteranclub.icu", *, h5_stages=None, waf=True,
+           edge_hosts=(), edge_networks=(), mtls_hosts=()):
     if not re.fullmatch(r"(?:[a-z0-9-]+[.])+[a-z]{2,63}", domain) or not 1 <= port <= 65535:
         raise ValueError("Invalid base domain or backend port")
     if not re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(web)) or ".." in Path(web).parts:
@@ -251,8 +394,17 @@ def render(web, port=8092, domain="veteranclub.icu", *, h5_stages=None):
     stages = h5_stages or {}
     if set(stages).difference(names):
         raise ValueError("Unexpected H5 hostname")
+    h5_hosts = {www} | {host for host in names if stages.get(host) == "site"}
+    if set(mtls_hosts).difference(h5_hosts) or set(mtls_hosts).intersection(edge_hosts):
+        raise ValueError("mTLS requires a serving H5 host with exactly one origin policy")
+    if set(edge_hosts).difference(h5_hosts | {ops, api, notify}):
+        raise ValueError("ESA protection requires an explicit, active production host")
+    if bool(edge_hosts) != bool(edge_networks):
+        raise ValueError("Supply both the ESA host list and the verified origin networks")
+    edge, guard = edge_policy(edge_networks) if edge_hosts else ("", "")
     # Keep the former cached www -> apex redirects from looping.
-    base = POLICY + f"""
+    waf_rules = "modsecurity_rules_file /etc/nginx/junmao-waf/main.conf;\n" if waf else ""
+    base = waf_rules + edge + POLICY + (mtls_policy() if mtls_hosts else "") + f"""
 upstream jm_service {{
     server 127.0.0.1:{port};
     keepalive 16;
@@ -267,21 +419,24 @@ server {{
     listen [::]:80;
     server_name {domain} {www} {ops} {api} {notify};
     access_log /var/log/nginx/junmao-access.log jm_origin;
+    error_log /var/log/nginx/junmao-error.log crit;
     location ^~ /.well-known/acme-challenge/ {{
         root /var/www/junmao-acme;
         try_files $uri =404;
     }}
-{verification}
-    location / {{ return 308 https://$host$request_uri; }}
+{verification}{HTTP_REDIRECT}
 }}
 """
     def server(host, locations, cert="junmao-interfaces"):
-        return f"""
-server {{
-    server_name {host};{TLS}
+        content = TLS + (guard if host in edge_hosts else "") + f"""
     ssl_certificate /etc/letsencrypt/live/{cert}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/{cert}/privkey.pem;
-{locations}
+{locations}"""
+        if host in mtls_hosts:
+            content = mtls_locations(host, content)
+        return f"""
+server {{
+    server_name {host};{content}
     location / {{ return 404; }}
 }}
 """
@@ -310,11 +465,11 @@ server {{
     return (
         base
         + server(domain, apex + old_admin, domain)
-        + server(www, mobile(www, old_admin + verification) + api_locations("browser", domain) + callbacks(), domain)
-        + server(ops, frontend("admin") + old_admin + api_locations("ops", domain))
-        + server(api, api_locations("native", domain))
+        + server(www, mobile(www, old_admin + verification) + api_locations("browser", domain, waf) + callbacks(), domain)
+        + server(ops, frontend("admin") + "\n    location = /admin/official { expires -1; try_files /admin/index.html =404; }\n" + old_admin + api_locations("ops", domain, waf))
+        + server(api, api_locations("native", domain, waf))
         + server(notify, callbacks())
-        + "".join(reserved_host(host, stages.get(host, "pending"), server, mobile, www) for host in names)
+        + "".join(reserved_host(host, stages.get(host, "pending"), server, mobile, www, waf) for host in names)
     )
 
 
@@ -322,9 +477,17 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--web-root", required=True, type=Path)
     parser.add_argument("--port", default=8092, type=int)
+    parser.add_argument("--waf", action=BooleanOptionalAction, default=True,
+                        help="Require ModSecurity and signed OWASP CRS rules (default: enabled)")
+    parser.add_argument("--esa-host", action="append", default=[], help="Restrict this migrated TLS hostname to ESA")
+    parser.add_argument("--esa-networks", type=Path, help="Verified ESA origin networks, one CIDR per line")
+    parser.add_argument("--esa-mtls-host", action="append", default=[],
+                        help="Require a dedicated per-host ESA client certificate on this H5 domain")
     parser.add_argument("--h5-stage", action="append", nargs=2, default=[], metavar=("HOST", "STAGE"),
                         help="Explicit stage per reserved www name: pending (default), certificate, verify, entry or site.")
     args = parser.parse_args()
     if len(dict(args.h5_stage)) != len(args.h5_stage):
         parser.error("Specify each reserved hostname at most once")
-    print(render(args.web_root, args.port, h5_stages=dict(args.h5_stage)), end="")
+    networks = args.esa_networks.read_text().splitlines() if args.esa_networks else ()
+    print(render(args.web_root, args.port, h5_stages=dict(args.h5_stage), waf=args.waf,
+                 edge_hosts=args.esa_host, edge_networks=networks, mtls_hosts=args.esa_mtls_host), end="")

@@ -1,6 +1,8 @@
 import re
 import unittest
+from unittest.mock import patch
 
+from deploy.public.check_h5_entry import check_site
 from deploy.public.isolated import H5_NAMES, render
 
 
@@ -11,6 +13,32 @@ def blocks(site, **stages):
 
 
 class ReservedHostTests(unittest.TestCase):
+    def test_official_admin_and_staff_club_applications_are_ops_only(self):
+        text = render("/srv/junmao/web")
+        path = "location = /admin/official "
+        self.assertIn(path, "".join(blocks("ops.veteranclub.icu")))
+        for label in ("api", "notify", "www"):
+            self.assertNotIn(path, "".join(blocks(f"{label}.veteranclub.icu")))
+        self.assertNotIn("applications|club-applications|", text)
+        self.assertEqual(text.count("~^POST:/api/v1/auth/staff/club-applications(/status)?$ 1;"), 1)
+        self.assertNotIn("~^/api/v1/auth/(staff", text)
+
+
+    def test_independent_site_check_requires_a_local_asset_and_correct_filing(self):
+        host = H5_NAMES[0]
+        html = '<script src="/mobile/assets/index-test.js"></script>'
+        with patch("deploy.public.check_h5_entry.probe") as probe, patch("builtins.print"):
+            probe.side_effect = lambda _, __, path, *args, **kwargs: {
+                "/": html, "/api/v1/club": '{"data":{"icpBeian":"fixture"}}'
+            }.get(path)
+            check_site(host, "fixture", local=True)
+            self.assertTrue(all(c.args[0] == host and c.kwargs["local"] for c in probe.call_args_list))
+            with self.assertRaisesRegex(RuntimeError, "Incorrect filing"):
+                check_site(host, "wrong", local=True)
+            html = '<script src="https://www.veteranclub.icu/mobile/assets/index-test.js"></script>'
+            with self.assertRaisesRegex(RuntimeError, "same-origin"):
+                check_site(host, "fixture", local=True)
+
     def test_pending_names_do_not_need_a_certificate_or_serve_any_content(self):
         self.assertEqual(set(H5_NAMES), {"www.junmaoclub.com", "www.junmaoclub.cn"})
         for site in H5_NAMES:
@@ -39,7 +67,8 @@ class ReservedHostTests(unittest.TestCase):
                 host = original + ".veteranclub.icu"
                 self.assertEqual(blocks(host), blocks(host, **choice))
             http, tls = blocks(site, **choice)
-            self.assertIn(f"https://{site}$request_uri", http)
+            self.assertIn("https://$host$jm_redirect_path", http)
+            self.assertNotIn("$request_uri", http)
             self.assertIn("/mobile/index.html", tls)
             self.assertIn("X-Session-Audience user;", tls)
             self.assertIn("https://" + site.replace(".", "[.]"), tls)
@@ -72,6 +101,93 @@ class ReservedHostTests(unittest.TestCase):
                        {"www.junmaoclub.cn": "unknown"}):
             with self.assertRaises(ValueError):
                 render("/srv/junmao/web", h5_stages=stages)
+
+
+class SecurityPolicyTests(unittest.TestCase):
+    def test_private_origin_certificate_is_opt_in_per_h5_host(self):
+        direct, edge = H5_NAMES
+        stages = {direct: "site", edge: "site"}
+        default = render("/srv/junmao/web", h5_stages=stages)
+        self.assertNotIn("ssl_verify_client", default)
+        conf = render("/srv/junmao/web", h5_stages=stages, mtls_hosts=[edge])
+        self.assertEqual(conf.count("ssl_verify_client on;"), 1)
+        self.assertNotIn("set_real_ip_from", conf)
+        for block in re.findall(r"\nserver \{\n(.*?)\n\}", conf, re.S):
+            if f"server_name {edge};" in block and "listen 443 ssl;" in block:
+                self.assertIn(f"/etc/nginx/junmao-esa/{edge}.client-ca.pem", block)
+                self.assertIn('if ($jm_cert_ip = "") { return 403; }', block)
+                self.assertIn('ssl_session_cache off;', block)
+                self.assertNotIn("shared:JunmaoTLS", block)
+                self.assertIn("limit_req zone=jm_cert_browser", block)
+                self.assertIn("proxy_set_header X-Real-IP $jm_cert_ip;", block)
+            else:
+                self.assertNotIn("ssl_verify_client", block)
+                self.assertNotIn("$jm_cert_ip", block)
+        for host in (edge, "*.veteranclub.icu", "ops.veteranclub.icu", "notify.veteranclub.icu"):
+            with self.assertRaises(ValueError):
+                render("/srv/junmao/web", h5_stages={edge: "entry"}, mtls_hosts=[host])
+        with self.assertRaises(ValueError):
+            render("/srv/junmao/web", h5_stages=stages, edge_hosts=[edge],
+                   edge_networks=["1.1.1.1/32"], mtls_hosts=[edge])
+
+    def test_esa_only_trusts_the_connected_peer_for_enabled_hosts(self):
+        hosts = ["www.veteranclub.icu", "ops.veteranclub.icu"]
+        conf = render("/srv/junmao/web", waf=True, edge_hosts=hosts,
+                      edge_networks=["1.1.1.1/32", "2606:4700::/32"])
+        self.assertIn("geo $realip_remote_addr $jm_peer", conf)
+        self.assertIn('include /etc/nginx/junmao-esa/token.map;', conf)
+        self.assertIn('"edge:1" 1;', conf)
+        self.assertNotIn('"edge:0" 1;', conf)
+        self.assertIn("default 0;", conf)
+        self.assertEqual(conf.count("real_ip_header Ali-Real-Client-IP;"), 2)
+        for block in re.findall(r"\nserver \{\n(.*?)\n\}", conf, re.S):
+            guarded = any(f"server_name {host};" in block for host in hosts)
+            self.assertEqual("if ($jm_allow_origin = 0)" in block, guarded)
+            self.assertEqual("set_real_ip_from 1.1.1.1/32;" in block, guarded)
+            if "proxy_pass " in block:
+                self.assertIn('proxy_set_header X-Junmao-Origin "";', block)
+        for bad in ([], [""], ["*"], ["0.0.0.0/0"], ["::/0"], ["127.0.0.1"], ["10.0.0.0/8"],
+                    ["1.1.1.1; return 200;"], ["example.org"], ["192.168.1.1"]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                render("/srv/junmao/web", edge_hosts=hosts, edge_networks=bad)
+        for bad in ([], ["*.veteranclub.icu"], list(H5_NAMES)):
+            with self.assertRaises(ValueError):
+                render("/srv/junmao/web", edge_hosts=bad, edge_networks=["1.1.1.1/32"])
+
+    def test_tls_policy_on_default_server_and_plain_http(self):
+        conf = render("/srv/junmao/web")
+        default_tls = conf.split("listen 443 ssl default_server;")[1].split("\n}")[0]
+        self.assertIn("ssl_protocols TLSv1.2 TLSv1.3;", default_tls)
+        self.assertIn("ssl_reject_handshake on;", default_tls)
+        self.assertNotIn("return 308 https://$host$request_uri", conf)
+        self.assertIn("location ~* ^/api(/|$) { return 403; }", conf)
+        self.assertIn("return 308 https://$host$jm_redirect_path;", conf)
+
+    def test_api_limits_privacy_and_waf_are_inherited_without_caching_callbacks(self):
+        conf = render("/srv/junmao/web")
+        self.assertEqual(conf, render("/srv/junmao/web", waf=True))
+        self.assertNotIn("modsecurity", render("/srv/junmao/web", waf=False))
+        self.assertEqual(conf.count("modsecurity_rules_file "), 1)
+        self.assertIn('~^/api(/|$) "private, no-store";', conf)
+        self.assertIn("limit_conn_status 429;", conf)
+        self.assertNotIn("$request_uri", conf.split("log_format jm_origin")[1].split(";")[0])
+        self.assertEqual(conf.count("limit_conn jm_streams 24;"), 2)
+        locations = re.findall(r"    location (?:=|\^~) (/api/v1/\S*) \{(.*?)\n    \}", conf, re.S)
+        self.assertEqual(len(locations), 11)
+        for url, location in locations:
+            self.assertIn("proxy_cache off;", location)
+            self.assertIn("proxy_hide_header Cache-Control;", location)
+            self.assertIn("gzip off;", location)
+            self.assertIn("proxy_set_header X-Real-IP $remote_addr;", location)
+            self.assertIn('proxy_set_header X-Forwarded-For "";', location)
+            if url.startswith("/api/v1/payments/"):
+                self.assertIn("limit_req zone=jm_notice ", location)
+                self.assertNotIn("modsecurity on;", location)
+                self.assertNotIn("jm_write", location)
+            else:
+                self.assertIn("modsecurity on;", location)
+                self.assertIn("limit_req zone=jm_write ", location)
+                self.assertIn("limit_req zone=jm_login ", location)
 
 
 if __name__ == "__main__":

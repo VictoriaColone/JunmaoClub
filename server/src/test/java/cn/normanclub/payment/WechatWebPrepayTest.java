@@ -1,5 +1,7 @@
 package cn.normanclub.payment;
 
+import cn.normanclub.config.H5Site;
+
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
@@ -40,7 +42,7 @@ class WechatWebPrepayTest {
         var club = new ClubConfig(env);
         var config = new WechatConfig(env, club);
         assertEquals("https://notify.club.example/api/v1/payments/notify/wechat", config.notifyUrl());
-        assertEquals("https://club.example/api/v1/payments/wechat/oauth/callback", config.callback());
+        assertEquals("https://club.example/api/v1/payments/wechat/oauth/callback", config.callback(H5Site.DEFAULT));
         assertFalse(club.allowedOrigins.contains("https://notify.club.example"));
     }
 

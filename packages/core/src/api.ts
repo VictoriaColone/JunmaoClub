@@ -1,7 +1,7 @@
 import { createMockTransport, ApiError } from './mock';
 import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import { isClubProduct } from './types';
-import type {MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
+import type {ClubReport,ClubReportFilters,ClubReportSection,OperatingClub,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
 import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
 export class ClubApi {
@@ -76,8 +76,8 @@ export class ClubApi {
   }
   async logout(){await this.request('POST','/v1/auth/logout');this.session=null;}
   games(){return this.request<Game[]>('GET','/v1/catalog/games');}
-  escorts(gameId?:string,serviceType?:ServiceType,query?:string){
-    const params=Object.entries({gameId,serviceType,query}).filter(([,value])=>value)
+  escorts(gameId?:string,serviceType?:ServiceType,query?:string,clubId?:string){
+    const params=Object.entries({gameId,serviceType,query,clubId}).filter(([,value])=>value)
       .map(([key,value])=>key+'='+encodeURIComponent(value!)).join('&');
     return this.request<EscortProfile[]>('GET','/v1/catalog/escorts'+(params?'?'+params:''));
   }
@@ -92,6 +92,20 @@ export class ClubApi {
       const subtitle=currentWelcomeSubtitle(player.subtitle);
       return subtitle===player.subtitle?player:{...player,subtitle};
     });
+  }
+  updateClubRate(id:string,platformBps:number,expectedPlatformBps:number){
+    return this.request<void>('PATCH','/v1/admin/clubs/'+encodeURIComponent(id),{platformBps,expectedPlatformBps});
+  }
+  clubReport(section:ClubReportSection,filters:ClubReportFilters,own=false){
+    const path=own?'/v1/admin/wallet/revenue':'/v1/admin/clubs/reports/'+section;
+    const params=new URLSearchParams({page:String(filters.page),source:filters.source});
+    if(filters.clubId&&!own)params.set('clubId',filters.clubId);
+    if(filters.q.trim())params.set('q',filters.q.trim());
+    return this.request<ClubReport>('GET',path+'?'+params.toString());
+  }
+  adminClubs(){return this.request<OperatingClub[]>('GET','/v1/admin/clubs');}
+  changeClub(id:string,status:OperatingClub['status'],platformBps?:number){
+    return this.request<void>('PATCH','/v1/admin/clubs/'+encodeURIComponent(id),{status,platformBps});
   }
   users(){return this.request<ClubUser[]>('GET','/v1/admin/users');}
   memberDetails(id:string){

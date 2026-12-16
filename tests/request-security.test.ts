@@ -11,6 +11,19 @@ test('接口请求限定在API根路径，拒绝外站跳转、路径穿越与�
   for(const path of ['https://evil.example/v1/auth/login','//evil.example','/v1/../auth','/v1/%2e%2e/auth','/v1/orders#secret','/v1/orders\\evil','/v1/orders?x=\nsecret'])assert.throws(()=>apiRequestUrl('/api',path));
 });
 
+test('生产页面禁止在明文连接上使用相对路径访问会话和状态流',()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'location');
+  try{
+    Object.defineProperty(globalThis,'location',{configurable:true,value:{protocol:'http:',hostname:'app.example.org'}});
+    for(const path of ['/v1/auth/session','/v1/players/events','/v1/admin/users']){
+      assert.throws(()=>apiRequestUrl('/api',path),/HTTPS/);
+    }
+  }finally{
+    if(original)Object.defineProperty(globalThis,'location',original);
+    else delete (globalThis as any).location;
+  }
+});
+
 test('用户端和后台阻止自动重定向，禁止缓存，保留Cookie和CSRF隔离',async()=>{
   const oldFetch=globalThis.fetch,oldDocument=Object.getOwnPropertyDescriptor(globalThis,'document');const calls:RequestInit[]=[];
   try{

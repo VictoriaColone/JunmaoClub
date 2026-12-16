@@ -10,10 +10,28 @@
 |---|---|
 | 产品版本 | **1.0.1**，前后端共用起始版本 |
 | 发布状态 | **未冻结正式发布快照**；公网部署已通过入口与健康检查 |
-| 核对日期 / 初始源码基线 | 2026-12-15（Java 仍运行 `20261214-origin-isolation`，仅更新域名入口和续期任务），Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地与公网均为 **V29** |
+| 核对日期 / 初始源码基线 | 2026-12-16（本地开发基线，公网以独立部署记录为准），Asia/Shanghai / `33695dc` |
+| 数据库结构 | 本地 **V32**，上次公网记录为 V29 |
 | 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-15 · 1.0.1 独立用户站和 ESA 验证
+
+独立站代码尚未部署。Nginx 的 `site` 模式保留同源 API，后端只在固定主机名、精确来源和该站备案号配置完成后启用。通过网关转发的 Host 选站，忽略客户端转发头。新域名的 `/v1/club`、本机号方案和微信授权回跳按站点选择。短信和密码沿用原业务。网页授权状态与该站绑定。新站 JSAPI 和 Native 需要分别开启，签发支付和渠道查询共用同一规则。外部浏览器专用 H5 支付仅原站提供。支付通知保持独立。配置项见[独立站部署](../SERVER.md)。
+
+ESA 免费版已开通并用临时主机验证双向 TLS。已删除临时主机、证书与规则，原站、运营后台、小程序和通知均继续直连。未启用付费 IP 白名单。回源认证的启用条件见[安全维护说明](../SECURITY.md)。
+
+## 2026-12-15 · 1.0.1 服务器 SSH 免密运维
+
+生产主机关闭 SSH 密码登录与键盘交互认证，保留公钥和云助手。已核对 IPv4、IPv6 下管理员及受限运维账号的生效配置。平滑重载后原连接可用，独立 Workbench 客户端新建 SSH 会话成功，日志确认公钥认证，云助手复核通过。用户、员工和数据库的认证逻辑均未修改。配置及维护步骤见[安全维护说明](../SECURITY.md)。
+
+## 2026-12-15 · 1.0.1 源站防护与传输校验
+
+生产 Nginx 已启用 ModSecurity 3.0.18、连接模块 1.0.5 及 OWASP CRS 4.25.2 的入站规则。用户、后台和小程序业务接口执行请求检查。两个精确匹配的微信通知路径单独限流，继续由服务端验签解密。小程序更新个人资料时只对约定的 POST 请求放行 PATCH 兼容头，保留 JSON 检查和原有身份校验。
+
+公网接口拒绝 HTTP，HTTPS 使用 TLS 1.2 或 1.3，API 响应一律禁止缓存。增加跨入口写请求限速、并发连接上限和 SSH 新连接限速。生产 Java 仅监听回环地址。RDS 仅有私网连接，生产 JDBC 校验证书及主机名。新增 MyBatis 映射回归测试，覆盖预编译、参数绑定和搜索通配符转义。未改 Java 业务包、数据库或支付配置。
+
+本地后端测试 233 项通过，2 项外部 Redis 测试跳过。网关单元测试 13 项通过。隔离实例验证了 WAF、429、模拟回源身份和合法业务请求。生产验证了公网四入口及新增域名的回环访问。云 CDN 未启用，回源 IP 限制仅在隔离测试中生效。详见[安全维护说明](../SECURITY.md)。
 
 ## 2026-12-15 · 1.0.1 新增 H5 入口和证书续期
 
@@ -206,7 +224,9 @@ flowchart LR
 |---|---|---|
 | `POST /v1/auth/sms/send` | 匿名；`phone` | 发送六位短信验证码；返回 `expiresIn/retryAfter/delivery`；材料未配置不假装发送成功 |
 | `POST /v1/auth/sms/login` | 匿名；`phone,code` | 只登录已注册手机号；新建用户请使用sms/register |
-| `POST /v1/auth/staff/login` | 匿名；`username,password` | 员工密码登录；返回会话，设置 staff Cookie；没有 TOTP 第二步 |
+| `POST /v1/auth/staff/login` | 匿名，`username,password` | 员工密码正确且已启用才发放 staff Cookie。待审主理人密码正确时提示审核中，凭据错误统一返回 401 |
+| `POST /v1/auth/staff/club-applications` | 后台未登录，`name,ownerName,username,password,merchantId?` | 申请俱乐部，返回 pending 及随机回执。每 IP 每 10 分钟限 5 次 |
+| `POST /v1/auth/staff/club-applications/status` | 后台未登录，`receipt` | 只返回该申请状态。每 IP 每分钟限 30 次 |
 | `GET /v1/auth/session` | 已登录 | 恢复当前身份、名称、角色、服务档案 ID |
 | `GET /v1/auth/contact` | 普通用户本人 | 按短信身份返回本人注册手机号；无短信身份则为空，供招募表单默认填写；不支持跨用户查询 |
 | `POST /v1/auth/logout` | 已登录 | 撤销当前会话，清空对应 Cookie |
@@ -222,13 +242,13 @@ flowchart LR
 |---|---|---|
 | `GET /v1/players` | 已登录；可选 `gameId` | 员工看档案列表；用户看已认证成员和本人；返回 `qualificationGames`、`available`、从占单计算的 `busy` 等 |
 | `GET /v1/players/events` | 仅用户；SSE | 推送 `presence`/`heartbeat` 失效通知，让前端重读成员状态；不是聊天、订单完整推送或在线心跳系统 |
-| `GET /v1/products` | 已登录；`scope` 仅支持 `public`，可省略 | 只返回平台在售商品 |
-| `GET /v1/applications` | 已登录 | 用户看本人、员工看全部申请；返回审核进度和反馈 |
-| `GET /v1/account/enrollment` | 用户本人 | 返回 `userId,memberNickname,memberPhone,qrConfigured`，不返回收款图片 |
+| `GET /v1/products` | 已登录；`scope` 仅支持 `public`，可省略 | 返回营业中俱乐部的在售商品，含所属俱乐部与 checkoutEnabled |
+| `GET /v1/applications` | 已登录 | 用户看本人的各店申请、员工仅看本店申请；返回审核进度和反馈 |
+| `GET /v1/account/enrollment` | 用户本人 | 返回 `clubs,userId,memberNickname,memberPhone,qrConfigured`，clubs 仅列出营业中的俱乐部，不返回收款图片 |
 | `POST /v1/account/enrollment/qr` | 已通过考核并有接单资格的本人，`expectedUserId,qrCode` | 上传或替换微信收款码，传空串移除 |
-| `POST /v1/applications` | 用户，`serviceType,gameIds,expectedUserId` | 每次一个游戏。首次必填 `memberNickname,memberPhone`。不再接收 `qrCode`，该字段会返回 400。历史 `introduction` 最多 500 字，省略时写空串。已有同项资格或在审申请时拒绝 |
+| `POST /v1/applications` | 用户，`clubId,clubName,serviceType,gameIds,expectedUserId` | 必选一家俱乐部，编号为六位字符串，名称须匹配。每次一个游戏。首次必填 `memberNickname,memberPhone`。不再接收 `qrCode`，该字段会返回 400。历史 `introduction` 最多 500 字，省略时写空串。同一俱乐部已有同项资格或在审申请时拒绝 |
 | `GET /v1/catalog/escorts/{id}/voice` | 公开 | 已获资格且账号可用的成员，返回 WAV，支持 Range |
-| `POST /v1/admin/applications/{id}/review` | 管理员；`status,score?,note?` | 安排考核和考核通过可省略说明；拒绝须提供 2～500 字原因。通过需先进入考核，成绩 60～100，只授予该游戏该类型。新成员接单需平台管理员在成员管理中开启 |
+| `POST /v1/admin/applications/{id}/review` | 管理员；`status,score?,note?` | 安排考核和考核通过可省略说明；拒绝须提供 2～500 字原因。通过需先进入考核，成绩 60～100，只授予本俱乐部该游戏和类型的资格。新成员由本店管理员在打手管理中开启接单 |
 | `POST /v1/player/availability` | 旧兼容写入口，已禁用 | 已登录调用始终403；用户只可查询，不能自行改变接单状态；管理员使用下行接口 |
 | `PATCH /v1/admin/players/{id}` | 管理员；`commissionBps?,available?,approved?` | 调整成员抽佣（0～10000基点，默认2000）/平台接单启用标志；`approved` 只能传 false，撤销全部入驻项目；不能通过 true 绕过考核 |
 | `GET /v1/player/wallet` | 用户 | 本人报酬总额、待转账/已到账金额、完成订单和收入记录；API 存在，前端无独立钱包底部 tab |
@@ -243,21 +263,21 @@ flowchart LR
 |---|---|---|
 | `GET /v1/orders` | 已登录；`scope,status,serviceType,gameId,query,refund` | 列表；scope 为 mine/all/hall；用户始终按归属授权，hall 再按入驻项目筛选；最多 500 条 |
 | `GET /v1/orders/{id}` | 下单人、参与者、指定待接成员、员工 | 单笔订单、商品/金额快照、团队、时间线和记账状态 |
-| `POST /v1/orders` | 用户；幂等键 + 下表字段 | 创建一个待支付订单和超时任务；价格与任务由服务端平台商品确定 |
+| `POST /v1/orders` | 用户；幂等键 + 下表字段 | 创建一个待支付订单和超时任务；价格与俱乐部归属由服务端商品确定 |
 | `POST /v1/orders/grab` | 已入驻用户；`serviceType,gameId?` | 从公共池找到最早可接订单并接单；行锁、意愿、入驻和容量检查 |
 
 ### 创建订单字段
 
 | 字段 | 含义与校验 |
 |---|---|
-| `productId` | 当前客户端必带选中商品；旧请求缺省时按类型与游戏补齐对应平台商品 |
+| `productId` | 当前客户端必带选中商品；旧请求缺省时按类型与游戏补齐对应的官方俱乐部商品 |
 | `serviceType` | `hourly/escort`，必须与商品一致；旧请求缺省 hourly |
 | `gameId,region` | 必填，必须在游戏/区服目录中且匹配商品 |
 | `quantity` | 组队总时长1～8小时；护航固定1；整数 |
 | `copies` | 护航1～99；组队固定1；省略默认1，显式null/小数/字符串不接受 |
 | `contactPhone` / `contactWechat` | 电话必填（7～15位数字，可带+、空格/短横线）；微信选填，最长64字符；两项加密保存 |
-| `playerId` | 选填，指定符合当前游戏及服务资格的成员，付款后进入定向招募 |
-| `task,taskPrice` | 兼容旧字段名，不能用来替换商品任务或定价；当前前端不提供买家定价 |
+| `playerId` | 选填，指定本俱乐部符合当前游戏及服务资格的成员，付款后进入定向招募 |
+| `task,taskPrice` | 仅兼容旧请求，不影响履约和计价，客户端不再提交 |
 | `gameAccount` | 选填，游戏ID，最多 80 字。按联系方式权限加密和展示 |
 | `note` | 兼容历史备注，最多 200 字 |
 
@@ -292,14 +312,14 @@ flowchart LR
 | `/add-assistant` | 负责人；`playerId` | 护航 accepted、非冻结、开始前；副手须已获对应游戏护航资格、允许接单、非买家且未加入本单；最多 8 人含负责人 |
 | `/remove-assistant` | 负责人；`playerId` | 同上，只能移除已加入的副手，不能移除负责人 |
 | `/start` | 负责人；空体 | accepted、非冻结；写 startedAt，变 serving，之后名单不能变动 |
-| `/finish` | 负责人；护航提交 `taskCompleted:true`，组队提交空对象 | serving、非冻结；组队不再校验服务持续时间；护航确认任务达成；变 confirming。旧客户端可选附带说明。 |
+| `/finish` | 负责人提交空对象 | serving 且未冻结时进入 confirming。组队无时长门槛，护航无任务完成勾选。旧字段仅供兼容。 |
 | `/confirm` | 下单人；空对象 | 待确认且未被售后冻结时确认。与到期自动确认共用事务，释放占单并记入每位成员的钱包。同一订单只记账一次。 |
 | `/cancel` | 下单人/管理员/客服；空体 | 仅 unpaid，且没有 creating/pending/unknown 支付尝试；变 cancelled |
 | `/refund` | 下单人/管理员/客服；`amount,reason?` | 已付款、未取消、无已记账份额，售后 none/rejected；金额 1～订单金额分；原因选填，空时“用户申请售后”；进入 pending |
 | `/review-refund` | 管理员/财务；`approve,note` | 仅 pending；说明 2～500；同意进入 processing 并排退款任务；拒绝变 rejected |
 | `/pay` | 不支持真实收款 | 普通包直接返回 503；不能靠客户端调用把订单改成已支付 |
 
-公开平台商品订单付款后进入公共池，经抢单或后台派单确定负责人。指定平台商品订单付款后进入所选成员的定向列表。历史定向订单保留指定人，已付款订单可继续履约和售后。旧个人商品订单不能创建新的支付尝试，已有支付尝试仍可查询、按快照处理渠道通知及退款。
+公开订单付款后进入所属俱乐部的待接单列表，经抢单或本店后台派单确定负责人。定向订单付款后进入所选成员的定向列表。历史定向订单保留指定人，已付款订单可继续履约和售后。旧个人商品订单不能创建新的支付尝试，已有支付尝试仍可查询、按快照处理渠道通知及退款。
 
 ### 状态及一致性
 
@@ -340,16 +360,21 @@ stateDiagram-v2
 
 | 方法与路径 | 身份 / 参数 | 用途；当前 UI |
 |---|---|---|
-| `GET /v1/admin/users` | 任一员工 | 注册用户目录、档案和脱敏手机号，供成员管理使用。已关闭账号不出现在目录中 |
-| `DELETE /v1/admin/users/{id}` | 管理员 | `confirm:true`；关闭账号并清理资料，保留历史交易 |
-| `PATCH /v1/admin/users/{id}` | 管理员；`disabled` | 停用/启用用户并撤销用户会话；当前无对应按钮 |
-| `GET /v1/admin/users/{id}/details` | 管理员 | 注册手机号、核验银行卡尾号、小程序微信绑定状态与微信昵称（`wechatNickname`），以及默认微信号（兼容历史联系微信号）；成员详情弹窗 |
-| `GET /v1/admin/dashboard` | 任一员工 | 实收、订单、成员、7 日趋势和游戏分布；概览页 |
-| `GET /v1/admin/settlements` | 管理员/财务 | 收入记账记录，只读；没有独立结算菜单 |
-| `GET /v1/admin/audit` | 管理员 | 旧后台兼容入口，返回空列表 |
-| `GET /v1/admin/staff` | 管理员 | 员工目录，不返回密码哈希或 TOTP 密文；无员工管理页 |
-| `POST /v1/admin/staff` | 管理员；`username,name,role,password` | 创建真实员工，角色 admin/customer_service/finance；无管理页 |
-| `PATCH /v1/admin/staff/{id}` | 管理员；`disabled` | 停用/启用并撤销会话；不能停用自己或最后一个有效管理员；无管理页 |
+| `GET /v1/admin/users` | 官方任一员工 | 注册用户目录、档案和脱敏手机号，供成员管理使用。已关闭账号不出现在目录中 |
+| `DELETE /v1/admin/users/{id}` | 官方管理员 | `confirm:true`；关闭账号并清理资料，保留历史交易 |
+| `PATCH /v1/admin/users/{id}` | 官方管理员；`disabled` | 停用/启用用户并撤销用户会话；当前无对应按钮 |
+| `GET /v1/admin/users/{id}/details` | 官方管理员 | 注册手机号、核验银行卡尾号、小程序微信绑定状态与微信昵称（`wechatNickname`），以及默认微信号（兼容历史联系微信号）；成员详情弹窗 |
+| `GET /v1/admin/dashboard` | 任一员工 | 经营概览和本店待办，官方管理员另有待审俱乐部数 `pendingClubs` |
+| `GET /v1/admin/clubs` | 官方管理员 | 俱乐部列表、公开 ID、主理人和约定抽佣比例 |
+| `GET /v1/admin/clubs/reports/{section}` | 官方管理员 | 跨店只读，`players`、`orders`、`revenue`。可选 `clubId` 为内部键，可搜索六位公开 ID |
+| `GET /v1/admin/wallet/revenue` | 管理员、财务、只读员工 | 仅按登录账号所属俱乐部查询订单收益，不接受客户端指定店铺。第三方响应省略平台收益及平台抽佣比例 |
+| `GET /v1/admin/wallet/overview` | 官方管理员、财务、只读员工 | 自营订单收益与打手资金的来源汇总、打手明细和来源标志 |
+| `PATCH /v1/admin/clubs/{id}` | 官方管理员 | 状态操作传 `status`，首次通过同时传 `platformBps`。单独调佣只传 `platformBps,expectedPlatformBps`，均为 0～10000 整数，原值不一致返回 409 |
+| `GET /v1/admin/settlements` | 官方管理员/财务 | 收入记账记录，只读；没有独立结算菜单 |
+| `GET /v1/admin/audit` | 官方管理员 | 旧后台兼容入口，返回空列表 |
+| `GET /v1/admin/staff` | 官方管理员 | 员工目录，不返回密码哈希或 TOTP 密文；无员工管理页 |
+| `POST /v1/admin/staff` | 官方管理员；`username,name,role,password` | 创建真实员工，角色 admin/customer_service/finance；无管理页 |
+| `PATCH /v1/admin/staff/{id}` | 官方管理员；`disabled` | 停用/启用并撤销会话；不能停用自己或最后一个有效管理员；无管理页 |
 | `GET /v1/admin/security/ip-bans` | 管理员 | 封禁列表；无独立 UI |
 | `POST /v1/admin/security/ip-bans` | 管理员；`ip,reason,minutes` | IP 字面值、原因 2～200、时长 1～10080 分钟；不能封当前管理连接 IP |
 | `DELETE /v1/admin/security/ip-bans?ip=...` | 管理员 | 解除指定 IP 封禁；无独立 UI |
@@ -440,6 +465,38 @@ SSE 在实例内发送刷新信号，事务提交后每 300ms 合并，10 秒心
 `GET /v1/auth/contact`：仅普通用户登录态，返回`{userId,phone}`，不接受目标用户ID，不提供员工代查。通过`login_identity`的本人phone身份解密注册号码，没有身份则返回空字符串。沿用API默认`Cache-Control: no-store`；登录/会话响应继续不携带完整手机号。订单的contactPhone依旧必须显式有效，用户可使用其他联系电话，不会因此修改登录身份。短信验证码登录/注册是当前正式登录方案；已有发送SDK、限流、验证码与注册实现，当时线上短信发送仍待配置，后续 PNVS 配置见 2026-12-05 记录。
 
 ## 1.0.1 开发记录（未正式发布）
+
+### 2026-12-16 俱乐部订单金额与收益字段
+
+- 本店收益与官方收益报表同时提供原金额 `amount` 和扣除已确认退款后的 `orderNet`。官方财务概览与来源汇总增加原金额，收益计算沿用净额。
+- `GET /v1/admin/wallet/revenue` 对第三方账号按字段白名单返回明细与汇总，移除 `platformProfit` 和 `platformBps`。官方账号保留原有财务权限。仍可从净额、打手报酬与俱乐部收益推算差额。
+- 本地服务端 248 项测试通过，包含部分退款、来源统计、第三方接口字段和官方收益核算。未改动资金流转。
+
+### 2026-12-16 俱乐部只读报表与收益来源
+
+- `ClubReportController` 分离官方跨店读取和本店收益读取。查询使用绑定参数，`q` 最长 100 字，`page` 从 1 开始，每页 20 条。订单与收益按 `source=all|h5|mini` 筛选。打手按俱乐部与成员聚合，接单状态考虑该店开关、营业状态、账号和资格。列表不返回联系电话、微信、收款码或支付标识。
+- `RevenueSql` 按订单绑定的唯一成功付款识别渠道。仅计已完成、已付款、币种为 CNY、用户与金额一致、有商户号和交易号的微信付款。普通微信、H5 跳转和 Native 归 H5，微信虚拟支付归小程序。无有效付款的历史资金标未识别，不根据解冻状态推断渠道。平台收益查询排除模拟支付、重复支付和未付款订单。
+- 订单净额为实付扣除已确认退款（最低 0）。自营净额减打手报酬全计平台，俱乐部不重复计收益。第三方按订单快照的约定比例乘净额，向下取整到分计平台收益，净额再扣平台收益和打手报酬为俱乐部收益。金额均为扣渠道手续费前。历史缺少约定比例的第三方订单保留净额和报酬，分成留空并统计 `unpricedCount`。收益总计对全部匹配订单计算。
+- 本次不启动第三方收款或实际分账。H2 集成测试覆盖两种来源、调佣前后、部分退款、历史缺失、重复支付、权限与分页。第三方支付凭证仅使用隔离测试数据。
+
+### 2026-12-16 六位编号、单店申请与平台抽佣调整
+
+- V31 为俱乐部新增六位公开 ID。返回的 `clubNo` 保留前导零，见员工会话、俱乐部列表、打手入驻选项及公开商品。俱乐部内部主键仍用于授权、管理路由和外键，君茂电竞为 `official`。注册时对名称执行 NFKC 规范化，合并连续空格，按小写占用唯一名称，重复返回 409。取号先锁官方行再读最新普通号，跳过六位相同数字，超出范围停止发号。
+- 打手申请必须提交六位字符串 `clubId` 和匹配的 `clubName`。服务端解析到营业中俱乐部并核对名称，每次只写一条，不默认申请官方。旧请求缺少选择时返回 400。主理人发布商品时从员工会话写入所属俱乐部，确认招募沿用商品关联。指定成员列表、选中校验及创建订单核对本店、游戏、服务、接单状态。
+- 概览增加 `pendingClubs`，只有官方管理员返回全站待审核俱乐部数。其他员工返回 0。打手入驻按本店待审核和考核中两种状态计数。调整平台抽佣只变更入驻俱乐部约定比例及更新时间，并记录调整前后的基点。保留历史订单、打手佣金及原收款限制。
+- 验证完成 247 项普通服务端测试（含临时 Redis）和 9 项验收测试。覆盖并发分号、名称冲突、豹子号边界、调佣权限与并发冲突、申请和指定成员的俱乐部隔离。未连接正式数据库或收款渠道。
+
+### 2026-12-16 俱乐部管理、数据边界和收款限制
+
+- 俱乐部入驻改用上表后台匿名接口。只允许可信来源、`X-Session-Audience: staff`、`X-Client-Type: h5` 且未登录的申请人。独立域名配置仅向后台放行两个 POST。移除用户端 `/v1/club-applications` 读写接口，申请与用户账号解耦，名称和登录名须唯一。商户号仅登记，禁止提交证书或私钥。提交后主理人账号仍处于禁用状态，未签发会话。
+- 本地验收命令只在回环地址启动前端 4237 和服务端 8091，第二套预览可使用 4238 和 8092。验收包启用 H2 运行时，正式包仍仅测试时引入 H2。启动器生成随机测试配置，不读取正式服务器环境文件，不启用真实支付或短信。官方账号由本机初始化，密码哈希文件仅当前用户可读。修正验收样例打手授权的官方俱乐部归属。
+- 官方管理员通过 `GET /v1/admin/clubs` 查看俱乐部，通过 `PATCH /v1/admin/clubs/{id}` 审核、切换状态或单独调整在营和暂停俱乐部的平台抽佣。首次通过填写 `platformBps`（0～10000 基点），启用主理人。驳回释放申请、名称和登录名。暂停后停止新招募，已有订单可继续履约。清退前检查未完成订单和售后，清退后关闭申请、禁用员工账号并撤销会话。君茂电竞不可暂停或清退。
+- 员工会话提供 `clubId,clubName,official`。服务端从员工身份限定本店商品、订单、打手、入驻申请、派单、售后和概览。官方工作台的经营数据同样只取君茂电竞。全站用户、员工管理、审计、财务及运维接口另外校验官方身份和角色。用户按商品确定订单归属。大厅、指定成员、抢单、改派与副手均核对所属俱乐部、游戏、服务类型和接单资格。旧打手入驻请求缺少 clubId 时归官方。
+- 约定平台比例与本店打手抽佣分别存储。当前只有官方商品开放客户端下单和收款，第三方商品返回 `checkoutEnabled=false`，移动端关闭招募入口。订单 API 可按营业中店铺的商品生成待支付订单，服务端拒绝对该类订单发起支付或扣金币，无付款时沿用超时关单。官方 H5 微信支付及小程序金币沿用原通道。未接入第三方真实支付、分账、退款及结算，登记商户号不启用扣款。后续 H5 接入可参考[微信支付服务商分账](https://pay.wechatpay.cn/static/partner_ability/fund_split.shtml)及[查询最大分账比例](https://pay.weixin.qq.com/doc/v3/partner/4012466864)。
+- 本地使用独立 Redis 跑完 244 项服务端测试，另通过 9 项验收包测试和 16 项部署配置测试，覆盖多店同一打手、跨店读写隔离、暂停恢复、驳回重申、存量订单迁移及清退后会话失效。第三方已付款订单为测试夹具，未发生真实资金操作。接口定义同步到 `server/openapi.json`。
+
+
+2026-12-15 增加两个 H5 域名的精确来源、备案号、授权状态和渠道隔离，保留原站授权兼容性。验证了跨站授权拒绝、错误主机拒绝、双向 TLS、客户端地址传递、独立站路由和公网四入口。未触发真实登录、发短信或支付，未改生产 Java 和业务网关配置。
 
 | 日期 | 内容 | 验证与部署 |
 |---|---|---|

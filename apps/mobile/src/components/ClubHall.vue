@@ -9,14 +9,18 @@ import {useButtonKeys} from '../services/button-keys';
 defineOptions({ options: { styleIsolation: 'apply-shared' } });
 useButtonKeys('uni-button.workbench-claim[role="button"]');
 
-defineProps<{
+const props=defineProps<{
   scope: HallScope;
   orders: Order[];
   receiving: boolean;
+  memberships?:import('@stellar/core').ClubMembership[];
   busy: boolean;
   unavailableReason?: string;
 }>();
 
+function canAccept(o:Order){
+  return props.receiving&&(!props.memberships||props.memberships.some(q=>q.clubId===o.clubId&&q.gameId===o.gameId&&q.serviceType===o.serviceType&&q.available));
+}
 const emit = defineEmits<{
   'select-scope': [scope: HallScope];
   accept: [order: Order];
@@ -62,6 +66,10 @@ const scopes = [
         </view>
 
         <view class="workbench-row">
+          <text class="workbench-label">俱乐部</text>
+          <text class="workbench-value">{{order.clubName||'君茂电竞'}}</text>
+        </view>
+        <view class="workbench-row">
           <text class="workbench-label">游戏</text>
           <view class="workbench-value workbench-game">
             <GameIcon :game-id="order.gameId" :size="16"/>
@@ -91,9 +99,9 @@ const scopes = [
             <view class="workbench-amount"><text class="workbench-currency">¥</text>{{ money(order.earnings) }}</view>
             <!-- #endif -->
           </view>
-          <button class="workbench-claim" role="button" :tabindex="busy || !receiving ? -1 : 0" :aria-disabled="busy || !receiving"
-            :disabled="busy || !receiving" hover-class="club-pressed" @tap="emit('accept', order)">
-            {{ scope === 'private' ? '接受邀请' : '立即抢单' }}
+          <button class="workbench-claim" role="button" :tabindex="busy || !canAccept(order) ? -1 : 0" :aria-disabled="busy || !canAccept(order)"
+            :disabled="busy || !canAccept(order)" hover-class="club-pressed" @tap="emit('accept', order)">
+            {{ !canAccept(order)?'暂停接单':scope === 'private' ? '接受邀请' : '立即抢单' }}
           </button>
         </view>
       </view>

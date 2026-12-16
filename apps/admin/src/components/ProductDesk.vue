@@ -8,7 +8,7 @@ const props=defineProps<{products:Product[];games:Game[];readonly?:boolean}>();
 const emit=defineEmits<{saved:[product:Product]}>();
 const staff=useStaff();
 const filter=ref('all'), editing=ref<Product|null>(null), dialog=ref(false), saving=ref(false), error=ref('');
-const form=ref({title:'',description:'',price:'',task:'',gameId:'',serviceType:'' as ServiceType|''});
+const form=ref({title:'',description:'',price:'',gameId:'',serviceType:'' as ServiceType|''});
 const creating=computed(()=>dialog.value&&!editing.value);
 const serviceType=computed(()=>editing.value?.serviceType||form.value.serviceType);
 let createRequestId='';
@@ -16,14 +16,14 @@ const gameName=(id:string)=>props.games.find(g=>g.id===id)?.name||id;
 const visible=computed(()=>props.products.filter(p=>filter.value==='all'||p.active===(filter.value==='active')));
 function add(){
   editing.value=null;
-  form.value={title:'',description:'',price:'',task:'',gameId:'',serviceType:''};
+  form.value={title:'',description:'',price:'',gameId:'',serviceType:''};
   createRequestId=requestKey();
   error.value='';
   dialog.value=true;
 }
 function edit(product:Product){
   editing.value={...product};
-  form.value={title:product.title,description:product.description,price:(product.price/100).toFixed(2),task:product.task,gameId:product.gameId,serviceType:product.serviceType};
+  form.value={title:product.title,description:product.description,price:(product.price/100).toFixed(2),gameId:product.gameId,serviceType:product.serviceType};
   error.value='';
   dialog.value=true;
 }
@@ -56,25 +56,23 @@ async function save(request:()=>Promise<Product>,successMessage:string,onSaved?:
 async function submit(){
   const original=editing.value;
   if(saving.value||!dialog.value)return;
-  const title=form.value.title.trim(),description=form.value.description.trim(),task=form.value.task.trim(),priceText=form.value.price.trim();
+  const title=form.value.title.trim(),description=form.value.description.trim(),priceText=form.value.price.trim();
   const cents=Math.round(Number(priceText)*100);
   const selectedType=serviceType.value;
   if(!original&&(!form.value.gameId||!selectedType)){error.value='请选择游戏和服务类型';return;}
   if(!title||title.length>40){error.value='商品名称须为 1 至 40 字';return;}
   if(!/^\d+(\.\d{1,2})?$/.test(priceText)||cents<100||cents>100000){error.value='单价范围为 1 至 1000 元';return;}
   if(!original&&cents%100!==0){error.value='请输入整元单价，以支持小程序金币支付';return;}
-  if(selectedType==='escort'&&!task){error.value='请填写约定任务';return;}
   if(!original){
     if(!selectedType)return;
     await create({gameId:form.value.gameId,serviceType:selectedType,title,description,price:cents,
-      task:selectedType==='escort'?task:'',requestId:createRequestId});
+      requestId:createRequestId});
     return;
   }
   const changes:ProductUpdate={};
   if(title!==original.title)changes.title=title;
   if(description!==original.description)changes.description=description;
   if(cents!==original.price)changes.price=cents;
-  if(original.serviceType==='escort'&&task!==original.task)changes.task=task;
   if(!Object.keys(changes).length){dialog.value=false;return;}
   await update(original,changes);
 }
@@ -89,7 +87,7 @@ function beforeClose(done:()=>void){if(!saving.value)done();}
       </div>
       <el-button v-if="!props.readonly" type="primary" :disabled="saving||!games.length" @click="add">新增商品</el-button>
     </div>
-    <el-table :data="visible" row-key="id" empty-text="暂无此状态的官方商品" class="clean-table">
+    <el-table :data="visible" row-key="id" empty-text="暂无此状态的俱乐部商品" class="clean-table">
       <el-table-column label="商品名称" min-width="190"><template #default="{row}"><div class="table-game"><strong>{{row.title}}</strong><small>{{gameName(row.gameId)}} · {{serviceLabels[row.serviceType as keyof typeof serviceLabels]}}</small></div></template></el-table-column>
       <el-table-column label="单价" width="140"><template #default="{row}"><span class="table-money">¥{{money(row.price)}} / {{row.serviceType==='hourly'?'小时':'份'}}</span></template></el-table-column>
       <el-table-column label="状态" width="90"><template #default="{row}"><span class="status-badge" :class="{serving:row.active}">{{row.active?'已上架':'已下架'}}</span></template></el-table-column>
@@ -116,7 +114,7 @@ function beforeClose(done:()=>void){if(!saving.value)done();}
         <el-form-item label="服务类型" for="club-product-service" required>
           <el-select id="club-product-service" v-model="form.serviceType" placeholder="请选择服务类型">
             <el-option label="时长组队" value="hourly"/>
-            <el-option label="任务护航" value="escort"/>
+            <el-option label="护航服务" value="escort"/>
           </el-select>
         </el-form-item>
       </div>
@@ -126,7 +124,6 @@ function beforeClose(done:()=>void){if(!saving.value)done();}
         <div v-if="creating" class="product-hint">1 至 1000 元，使用整元单价</div>
       </el-form-item>
       <el-form-item label="商品说明" for="club-product-description"><el-input id="club-product-description" v-model="form.description" type="textarea" maxlength="200" :rows="3" show-word-limit/></el-form-item>
-      <el-form-item v-if="serviceType==='escort'" label="约定任务" for="club-product-task" required><el-input id="club-product-task" v-model="form.task" type="textarea" maxlength="200" :rows="2" show-word-limit/></el-form-item>
       <p v-if="error" role="alert" class="product-error">{{error}}</p>
       <div class="product-actions"><el-button :disabled="saving" @click="dialog=false">取消</el-button><el-button type="primary" native-type="submit" :loading="saving">{{creating?'保存商品':'保存'}}</el-button></div>
     </el-form>

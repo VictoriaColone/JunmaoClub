@@ -1,4 +1,4 @@
-import { createSeed, STORAGE_KEY, SUPPORTED_GAMES, DEFAULT_ESCORT_TASK, CATALOG_REVISION, DEFAULT_COMMISSION_BPS, UNPAID_TIMEOUT_MINUTES } from './seed';
+import { createSeed, STORAGE_KEY, SUPPORTED_GAMES, CATALOG_REVISION, DEFAULT_COMMISSION_BPS, UNPAID_TIMEOUT_MINUTES } from './seed';
 import {parseMockPath,shanghaiDay} from './runtime';
 import { CLUB_NAME, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import {createClubProducts,clubProductId} from './club-products';
@@ -63,7 +63,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           db.games=SUPPORTED_GAMES.map(g=>({...g,regions:[...g.regions]}));
           db.players.forEach(p=>{p.gameIds=mapIds(p.gameIds);if(p.qualificationGames)for(const type of ['hourly','escort'] as const){if(p.qualificationGames[type])p.qualificationGames[type]=mapIds(p.qualificationGames[type]!);}p.subtitle=p.subtitle.replace(/王者荣耀.*|和平精英.*/g,'三角洲 · 战术协作');});
           db.applications.forEach(a=>a.gameIds=mapIds(a.gameIds));
-          db.orders.forEach(o=>{if(legacy[o.gameId]){const old=o.gameName;o.gameId='delta';o.gameName='三角洲';o.region='国服';o.timeline.push({at:clock(),actor:'系统',label:'演示游戏配置已更新',note:old+' → 三角洲'});}if(o.serviceType==='escort'&&(!o.task||o.task==='完成指定地图任务并成功撤离'))o.task=DEFAULT_ESCORT_TASK;});
+          db.orders.forEach(o=>{if(legacy[o.gameId]){const old=o.gameName;o.gameId='delta';o.gameName='三角洲';o.region='国服';o.timeline.push({at:clock(),actor:'系统',label:'演示游戏配置已更新',note:old+' → 三角洲'});}});
           db.catalogRevision=CATALOG_REVISION;changed=true;
         }
         // Materialize legacy grants once, before any later application can extend gameIds.
@@ -222,7 +222,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         check(hasQualification(profile),'仅通过考核的成员可以维护收款码',403);
         writeQr(profile.id,body.qrCode);save(db);
       }
-      data={...(enrollments[s.userId]||{userId:s.userId}),qrConfigured:hasQualification(profile)&&!!payeeQrDb[profile.id]};
+      data={...(enrollments[s.userId]||{userId:s.userId}),clubs:[{id:'official',name:'君茂电竞',clubNo:'000001'}],qrConfigured:hasQualification(profile)&&!!payeeQrDb[profile.id]};
     }
     else if(route==='/v1/auth/logout'&&method==='POST'){db.sessions=db.sessions.filter(v=>v.token!==token);save(db);data=null;}
     else if(route==='/v1/auth/contact'&&method==='GET'){check(!isStaff(s.role),'请使用用户账号操作',403);data={userId:s.userId,phone:''};}
@@ -367,17 +367,17 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const serviceType=b.serviceType||'hourly';check(['hourly','escort'].includes(serviceType),'订单类型无效');
       const game=db.games.find(g=>g.id===b.gameId);check(game,'请选择游戏');check(game.regions.includes(b.region),'请选择有效的游戏区服');
       check(Number.isInteger(b.quantity)&&b.quantity>=1&&b.quantity<=8,'服务时长应为 1～8 小时');const copies=b.copies===undefined?1:b.copies;check(Number.isInteger(copies)&&copies>=1&&copies<=MAX_ORDER_COPIES,'购买份数应为 1～99 的整数');check((b.note||'').length<=200,'备注不能超过 200 字');
-      if(b.task!==undefined)check(typeof b.task==='string'&&b.task.trim().length>0&&b.task.length<=200,'任务项必须为非空字符串，且不超过 200 字');
       const product=db.products!.find(p=>p.id===(b.productId||clubProductId(serviceType,game.id)));check(product?.active,'商品已下架或不存在',409);
       check(game.id===product.gameId&&serviceType===product.serviceType,'商品游戏或类型与订单不一致');
       const invitee=b.playerId===undefined?undefined:mockInvitee(db,b.playerId,s.userId,serviceType,game.id);
-      if(serviceType==='escort')check(b.quantity===1,'每份护航按一次约定任务计价');
+      if(serviceType==='escort')check(b.quantity===1,'护航按份计价');
       if(serviceType==='hourly')check(copies===1,'组队订单只需选择服务时长，不支持购买份数');
       check(validContactPhone(b.contactPhone),'请填写有效联系电话（手机或座机）');check(b.contactWechat===undefined||typeof b.contactWechat==='string'&&b.contactWechat.trim().length<=64&&!b.contactWechat.includes('\u0000'),'微信号不能超过 64 字');
-      b.task=product.task;const price=product.price,amount=price*b.quantity*copies;
+      if(b.task!==undefined)check(typeof b.task==='string'&&b.task.trim().length>0&&b.task.length<=200,'任务项必须为非空字符串，且不超过 200 字');
+      const price=product.price,amount=price*b.quantity*copies;
       const resolvedWechat=b.contactWechat===undefined?(defaultWechatDb[s.userId]||''):b.contactWechat.trim();
       check(b.gameAccount===undefined||typeof b.gameAccount==='string'&&b.gameAccount.trim().length<=80,'游戏ID不能超过 80 字');
-      const o:Order={version:0,gameAccount:b.gameAccount?.trim()||undefined,productId:product.id,productTitle:product.title,serviceType,task:serviceType==='escort'?b.task!.trim():'',team:[],id:`XY${new Date(clock()).toISOString().slice(2,10).replace(/-/g,'')}${db.sequence++}`,bossId:s.userId,bossName:s.name,gameId:game.id,gameName:game.name,region:b.region,unitPrice:price,quantity:b.quantity,copies,amount,commissionBps:DEFAULT_COMMISSION_BPS,memberCommission:true,earnings:Math.floor(amount*(10000-DEFAULT_COMMISSION_BPS)/10000),status:'unpaid',refundStatus:'none',note:b.note?.trim()||'',contactPhone:b.contactPhone.trim(),contactWechat:resolvedWechat||undefined,createdAt:clock(),timeline:[{at:clock(),actor:s.name,label:'订单已创建'}]};
+      const o:Order={version:0,gameAccount:b.gameAccount?.trim()||undefined,productId:product.id,productTitle:product.title,serviceType,task:'',clubId:product.clubId||'official',team:[],id:`XY${new Date(clock()).toISOString().slice(2,10).replace(/-/g,'')}${db.sequence++}`,bossId:s.userId,bossName:s.name,gameId:game.id,gameName:game.name,region:b.region,unitPrice:price,quantity:b.quantity,copies,amount,commissionBps:DEFAULT_COMMISSION_BPS,memberCommission:true,earnings:Math.floor(amount*(10000-DEFAULT_COMMISSION_BPS)/10000),status:'unpaid',refundStatus:'none',note:b.note?.trim()||'',contactPhone:b.contactPhone.trim(),contactWechat:resolvedWechat||undefined,createdAt:clock(),timeline:[{at:clock(),actor:s.name,label:'订单已创建'}]};
       if(invitee){o.preferredPlayerId=invitee.id;o.preferredPlayerName=invitee.name;}
       db.orders.unshift(o);audit(db,s,'创建订单',o.id,`${game.name} · ${serviceType==='escort'?'护航任务':b.quantity+' 小时'}`);save(db);data=o;
     }
@@ -413,9 +413,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         }else if(action==='finish'){
           playerOwner(o,s);
           check(o.status==='serving'&&!['pending','processing'].includes(o.refundStatus),'订单当前无法结束服务',409);
-          if(o.serviceType==='escort')check(body.taskCompleted===true,'请确认指定任务已达成');
           const legacyNote=body.note==null?'':mockText(body.note,200);
-          o.taskCompleted=o.serviceType==='escort';
           o.status='confirming';
           o.autoConfirmAt=clock()+mockAutoConfirmDelay;
           event(o,s,'服务已结束，等待用户确认',legacyNote||undefined);
@@ -434,6 +432,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     }
     else if(route==='/v1/applications'&&method==='GET'){data=isStaff(s.role)?db.applications:db.applications.filter(a=>a.userId===s.userId);}
     else if(route==='/v1/applications'&&method==='POST'){
+      check(body.clubId==='000001'&&body.clubName==='君茂电竞','请选择匹配的俱乐部 ID 和名称');
       check(profile&&!isStaff(s.role),'请使用用户账号申请',403);check(['hourly','escort'].includes(body.serviceType),'请选择申请方向');check(Array.isArray(body.gameIds)&&body.gameIds.length===1&&body.gameIds.every((g:unknown)=>db.games.some(game=>game.id===g)),'请每次选择一个有效游戏，分别申请考核');check(body.introduction===undefined||typeof body.introduction==='string'&&body.introduction.length<=500,'历史申请说明长度不能超过 500 字');check(!canServe(profile,body.serviceType,body.gameIds[0]),'该游戏的该类型已通过考核');check(!db.applications.some(a=>a.userId===s.userId&&a.serviceType===body.serviceType&&a.gameIds.includes(body.gameIds[0])&&['pending','assessment'].includes(a.status)),'已有申请正在审核或考核中');
       check(!body.expectedUserId||body.expectedUserId===s.userId,'登录账号已变化',409);
       check(!('qrCode' in body),'请通过考核后在钱包上传收款码');
@@ -450,7 +449,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         check(body.memberNickname===undefined||prior.memberNickname===body.memberNickname,'入驻昵称提交后不可修改',409);
         check(body.memberPhone===undefined||prior.memberPhone===body.memberPhone,'后续申请请复用入驻手机号',409);
       }
-      const application={id:id('AP-'),userId:s.userId,playerId:profile.id,name:profile.name,serviceType:body.serviceType,gameIds:[...new Set<string>(body.gameIds)],introduction:(body.introduction||'').trim(),status:'pending' as const,createdAt:clock()};db.applications.unshift(application);audit(db,s,'提交入驻申请',application.id,body.serviceType==='escort'?'护航资格':'组队资格');save(db);data=application;
+      const application={id:id('AP-'),clubId:'official',clubName:'君茂电竞',userId:s.userId,playerId:profile.id,name:profile.name,serviceType:body.serviceType,gameIds:[...new Set<string>(body.gameIds)],introduction:(body.introduction||'').trim(),status:'pending' as const,createdAt:clock()};db.applications.unshift(application);audit(db,s,'提交入驻申请',application.id,body.serviceType==='escort'?'护航资格':'组队资格');save(db);data=application;
     }
     else if(/^\/v1\/admin\/applications\/[^/]+\/review$/.test(route)&&method==='POST'){
       can(s,'admin');const a=db.applications.find(a=>a.id===route.split('/')[4]);check(a,'申请不存在',404);check(['pending','assessment'].includes(a.status),'该申请已处理');check(a.gameIds.length===1,'考核申请需按游戏分别处理');
@@ -511,17 +510,16 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     else if(route==='/v1/admin/products'&&method==='POST'){
       can(s,'admin');
       check(body&&typeof body==='object'&&!Array.isArray(body),'商品资料格式不正确');
-      check(Object.keys(body).every(k=>['gameId','serviceType','title','description','task','price','requestId'].includes(k)),'含有不支持的参数');
+      check(Object.keys(body).every(k=>['gameId','serviceType','title','description','price','requestId'].includes(k)),'含有不支持的参数');
       const {gameId,serviceType,price}=body;
       check(db.games.some(game=>game.id===gameId),'请选择有效游戏');
       check(serviceType==='hourly'||serviceType==='escort','请选择组队或护航类型');
       check(Number.isInteger(price)&&price>=100&&price<=100000&&price%100===0,'新商品须使用整元单价，以支持小程序金币支付');
       const title=mockText(body.title,40);
       const description=mockText(body.description??'',200);
-      const task=mockText(body.task??'',200);
+      const task='';
       const requestId=mockText(body.requestId??'',80);
       check(title,'请填写商品名称');
-      check(serviceType==='escort'?!!task:!task,'护航商品须填写约定任务，组队商品无需任务');
       check(!requestId||/^[A-Za-z0-9_-]{8,80}$/.test(requestId),'商品保存请求号无效');
       const productId=requestId?`product_${s.userId}_${requestId}`:id('product_');
       const existing=db.products!.find(item=>item.id===productId);
@@ -530,7 +528,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           &&existing.description===description&&existing.price===price&&existing.task===task,'该保存请求已处理，请刷新商品列表',409);
         data=existing;
       }else{
-        const product:Product={id:productId,userId:null,playerId:null,sellerType:'club',sellerName:CLUB_NAME,
+        const product:Product={id:productId,userId:null,playerId:null,sellerType:'club',sellerName:'君茂电竞',clubId:'official',
           gameId,serviceType,title,description,price,task,active:false,createdAt:clock()};
         db.products!.push(product);
         audit(db,s,'新增官方商品',product.id,product.title);
@@ -544,14 +542,13 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       check(product,'官方商品不存在',404);
       check(body&&typeof body==='object'&&!Array.isArray(body),'商品资料格式不正确');
       const fields=Object.keys(body);
-      check(fields.length>0&&fields.every(k=>['title','description','price','task','active'].includes(k)),'请提供支持的商品字段');
+      check(fields.length>0&&fields.every(k=>['title','description','price','active'].includes(k)),'请提供支持的商品字段');
       const next={...product},changes:string[]=[];
-      for(const key of ['title','description','task'] as const){
+      for(const key of ['title','description'] as const){
         if(!(key in body))continue;
         const value=mockText(body[key],key==='title'?40:200);
         if(key==='title')check(value.length>0,'请填写商品名称');
-        if(key==='task')check(product.serviceType==='escort'?value.length>0:value.length===0,'约定任务与服务类型不符');
-        if(next[key]!==value)changes.push({title:'商品名称',description:'商品说明',task:'约定任务'}[key]);
+        if(next[key]!==value)changes.push({title:'商品名称',description:'商品说明'}[key]);
         next[key]=value;
       }
       if('price' in body){

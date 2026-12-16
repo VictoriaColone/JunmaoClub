@@ -53,7 +53,7 @@ async function refresh() {
   loading.value = true;
   error.value = '';
   try {
-    const data = await api.escorts(props.product.gameId, props.product.serviceType, term || undefined);
+    const data = await api.escorts(props.product.gameId, props.product.serviceType, term || undefined, props.product.clubId||'official');
     if (request !== revision) return;
     if (!term) baseMembers.value = data;
     results.value = data;
@@ -109,7 +109,9 @@ watch(() => props.selected?.id, () => {
 });
 
 function select(member: EscortProfile | null) {
-  if (!props.disabled) emit('select', member);
+  if (props.disabled) return;
+  if (member && !canRecruitMember(member, props.product, identity.session?.playerId)) return;
+  emit('select', member);
 }
 
 function moveRadio(event: KeyboardEvent) {
@@ -131,7 +133,7 @@ function moveRadio(event: KeyboardEvent) {
   // #endif
 }
 
-watch(() => [props.product.id, identity.session?.userId, identity.session?.playerId], () => {
+watch(() => [props.product.id, props.product.clubId, identity.session?.userId, identity.session?.playerId], () => {
   clearTimeout(searchTimer);
   revision++;
   selectionRevision++;

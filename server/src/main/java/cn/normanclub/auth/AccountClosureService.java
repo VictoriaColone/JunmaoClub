@@ -26,7 +26,7 @@ public class AccountClosureService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public void deleteUser(Actor operator,String id,Map<String,Object> body) {
-        operator.roles("admin");
+        operator.requireOfficial();operator.roles("admin");
         require(new Inputs(body,"confirm").bool("confirm"),400,"请确认删除用户");
         var user=users.lockUser(Inputs.identifier(id));
         require(user!=null,404,"用户不存在");

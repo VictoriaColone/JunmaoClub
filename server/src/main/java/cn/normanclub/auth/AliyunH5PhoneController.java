@@ -1,5 +1,6 @@
 package cn.normanclub.auth;
 
+import cn.normanclub.config.H5Site;
 import cn.normanclub.common.ApiResponse;
 import cn.normanclub.common.Inputs;
 import cn.normanclub.security.AbuseService;
@@ -36,7 +37,7 @@ class AliyunH5PhoneController {
         requireH5(request);
         new Inputs(body);
         abuse.limit("h5-phone-token", abuse.ip(request), 20, 60_000);
-        return ApiResponse.ok(provider.acquireTokens(), request);
+        return ApiResponse.ok(provider.acquireTokens(H5Site.current(request)), request);
     }
 
     @PostMapping("/login")
@@ -52,11 +53,12 @@ class AliyunH5PhoneController {
     }
 
     private void requireH5(HttpServletRequest request) {
-        require(config.enabled(), 503, "H5 手机号登录尚未开通");
+        H5Site h5 = H5Site.current(request);
+        require(config.enabled() && h5.phoneEnabled(), 503, "H5 手机号登录尚未开通");
         require("h5".equals(request.getHeader("X-Client-Type")) && !"staff".equals(request.getHeader("X-Session-Audience")),
             400, "请在用户网页使用手机号登录");
         String site = request.getHeader("Sec-Fetch-Site");
-        require(config.origin.equals(request.getHeader(HttpHeaders.ORIGIN)) && (site == null || "same-origin".equals(site)),
+        require(h5.originOr(config.origin).equals(request.getHeader(HttpHeaders.ORIGIN)) && (site == null || "same-origin".equals(site)),
             403, "浏览器请求来源不受信任");
     }
 }

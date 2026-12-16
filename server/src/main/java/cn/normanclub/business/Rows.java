@@ -8,16 +8,19 @@ public final class Rows {
         public String id,userId,name,subtitle,gameIds,tags,color,avatar,bio;
         public double rating; public int completed,price;public int commissionBps=2000;public boolean available,approved;public long createdAt;
     }
-    public static class Qualification { public String playerId,serviceType,gameId;public long grantedAt; }
-    public static class Application {
+    public static class Qualification { public boolean available; public int commissionBps; public String clubName; public String clubId="official"; public String playerId,serviceType,gameId;public long grantedAt; }
+    public static class Application { public String clubName; public String clubId="official";
         public String id,userId,playerId,name,serviceType,gameIds,introduction,status,activeKey,reviewNote;
         public Integer score;public long createdAt;public Long reviewedAt;
     }
-    public static class Product {
-        public String id,userId,playerId,sellerType="club",sellerName,gameId,serviceType,title,description,task;
+    public static class Product { public boolean checkoutEnabled; public String clubId="official",clubNo;
+        public String id,userId,playerId,sellerType="club",sellerName,gameId,serviceType,title,description;
+        @com.fasterxml.jackson.annotation.JsonIgnore public String task="";
         public int price;public boolean active;public long createdAt;
     }
     public static class Order {
+        @com.fasterxml.jackson.annotation.JsonIgnore public Integer platformBps;
+        public String clubName="君茂电竞"; public String clubId="official";
         public String id,productId,productTitle,bossId,bossName,gameId,gameName,region,serviceType,task;
         public String preferredPlayerId,preferredPlayerName,playerId,playerName,status,refundStatus,refundId,refundReason,refundReviewNote,note,paymentId,settlementId;
         public String contactPhoneEnc,contactWechatEnc,gameAccountEnc;

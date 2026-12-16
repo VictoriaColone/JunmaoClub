@@ -40,6 +40,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                 && Set.of("POST","PATCH").contains(request.getMethod()) ? 768 * 1024 : 65_536;
             require(request.getContentLengthLong()<=bodyLimit,413,"请求内容过大");
             String origin=request.getHeader("Origin");require(origin==null||config.allowedOrigins.contains(origin),403,"请求来源不受信任");
+            config.selectH5Site(request);
             String clientType=request.getHeader("X-Client-Type");
             String path=request.getRequestURI();
             // WeChat DevTools can attach cross-site metadata to native API requests. Use its fixed Referer

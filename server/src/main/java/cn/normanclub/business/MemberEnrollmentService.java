@@ -37,7 +37,7 @@ public class MemberEnrollmentService {
         var profile = catalog.byUser(actor.id());
         require(profile != null,404,"用户档案不存在");
         var enrollment = catalog.enrollment(profile.id);
-        return Rows.map("userId",actor.id(),"memberNickname",enrollment == null ? null : profile.name,
+        return Rows.map("clubs",catalog.activeClubs(),"userId",actor.id(),"memberNickname",enrollment == null ? null : profile.name,
                 "memberPhone",enrollment == null || enrollment.phoneCipher == null ? null : crypto.decrypt(enrollment.phoneCipher),
                 "qrConfigured",qualified(profile) && wallet.hasWechatPayeeQr(profile.id));
     }

@@ -1,6 +1,7 @@
 package cn.normanclub.auth;
 
 import cn.normanclub.common.ApiException;
+import cn.normanclub.config.H5Site;
 import cn.normanclub.security.AbuseService;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -267,6 +268,21 @@ class WechatLoginIntegrationTest {
         assertEquals(409, request("POST", WECHAT + "/mini-program/bind",
             Map.of("code", "other-bind", "smsCode", bindCode(other)), headers(other)).statusCode());
         assertFalse(data(request("GET", WECHAT + "/bindings", null, headers(other))).path("miniProgram").asBoolean());
+    }
+
+    @Test void secondaryOauthReturnsToItsOwnSiteAndRejectsCrossHostState() {
+        String origin = "https://www.junmaoclub.com";
+        var site = new H5Site(origin, "fixture", "", true, false, false);
+        var flow = login.h5Authorize(null, null, "127.0.0.1", origin, site);
+        assertTrue(URLDecoder.decode(flow.url(), StandardCharsets.UTF_8)
+            .contains("redirect_uri=" + origin + WechatLoginConfig.PUBLIC_CALLBACK_PATH + "&"));
+        String state = URI.create(flow.url()).getQuery().split("&state=")[1];
+        var wrongSite = login.h5Callback(state, flow.browserToken(), null, "127.0.0.1", H5Site.DEFAULT);
+        assertFalse(wrongSite.consumed());
+        var correctSite = login.h5Callback(state, flow.browserToken(), null, "127.0.0.1", site);
+        assertTrue(correctSite.consumed());
+        assertTrue(correctSite.location().startsWith(origin + "/mobile/"));
+        assertFalse(login.h5Callback(state, flow.browserToken(), null, "127.0.0.1", site).consumed());
     }
 
     @Test

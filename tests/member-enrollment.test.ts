@@ -20,7 +20,7 @@ test('入驻无需经验说明，昵称独立，收款码仅通过考核后在�
   const {user,worker,admin}=await fixture();
   const existing=(await worker.enrollment()).memberNickname!;
   const qrCode='data:image/jpeg;base64,'+'A'.repeat(64);
-  const input={serviceType:'hourly' as const,gameIds:['delta'],expectedUserId:'u-boss'};
+  const input={clubId:'000001',clubName:'君茂电竞',serviceType:'hourly' as const,gameIds:['delta'],expectedUserId:'u-boss'};
   await assert.rejects(user.apply(input),/入驻昵称/);
   await assert.rejects(user.apply({...input,memberNickname:'新名字'}),/入驻手机号/);
   const valid={...input,memberPhone:'13800000000'};

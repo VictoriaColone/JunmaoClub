@@ -31,7 +31,7 @@ public class AcceptanceSeed implements ApplicationRunner {
         AuthMapper.User u=new AuthMapper.User();u.id=uid;u.name=name;u.createdAt=clock.millis();auth.insertUser(u);
         Profile p=new Profile();p.id=pid;p.userId=uid;p.name=name;p.subtitle="内部验收测试账号";p.gameIds="[\"delta\",\"valorant\",\"lol\"]";p.tags="[\"验收样例\"]";p.rating=5;p.price=6800;p.color="#b6c89a";p.avatar=name.substring(0,1);p.available=!types.isEmpty();p.approved=!types.isEmpty();p.bio="仅供内部验收，不代表真实用户。";p.createdAt=clock.millis();catalog.insertProfile(p);
         for(String type:types)for(String game:List.of("delta","valorant","lol")){
-            Qualification q=new Qualification();q.playerId=pid;q.serviceType=type;q.gameId=game;q.grantedAt=clock.millis();catalog.grant(q);
+            Qualification q=new Qualification();q.clubId=cn.normanclub.security.Actor.OFFICIAL;q.playerId=pid;q.serviceType=type;q.gameId=game;q.grantedAt=clock.millis();catalog.grant(q);
         }
     }
 }

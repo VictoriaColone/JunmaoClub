@@ -23,11 +23,13 @@ public class OrderViews {
         Map<String,Set<String>> paidByOrder=settlements.isEmpty()?Map.of():ledger.paidSharesForOrders(settlements).stream()
             .collect(Collectors.groupingBy(i->i.orderId,Collectors.mapping(i->i.playerId,Collectors.toSet())));
         Profile receiver=!offerOnly&&batch.stream().anyMatch(o->estimateFor(o,actor))?catalog.profile(actor.playerId()):hallReceiver;
+        var rates=receiver==null||batch.stream().allMatch(o->Actor.OFFICIAL.equals(o.clubId))?Map.<String,Integer>of():catalog.qualifications(receiver.id).stream()
+            .collect(Collectors.toMap(q->q.clubId,q->q.commissionBps,(a,b)->a));
         return batch.stream().map(o->{
             List<Member> team=teams.getOrDefault(o.id,List.of());
             Set<String> paid=paidByOrder.getOrDefault(o.id,Set.of());
             boolean fullyPaid=team.stream().allMatch(m->paid.contains(m.playerId));
-            return render(o,actor,team,timelines.getOrDefault(o.id,List.of()),fullyPaid,offerOnly,receiver);
+            return render(o,actor,team,timelines.getOrDefault(o.id,List.of()),fullyPaid,offerOnly,receiver==null?null:rates.getOrDefault(o.clubId,receiver.commissionBps));
         }).toList();
     }
 
@@ -38,7 +40,8 @@ public class OrderViews {
             return income!=null&&"paid".equals(income.status);
         });
         Profile receiver=estimateFor(o,actor)?catalog.profile(actor.playerId()):null;
-        return render(o,actor,team,orders.events(o.id),fullyPaid,false,receiver);
+        var cert=receiver==null?null:catalog.certificate(receiver.id,o.clubId,o.serviceType,o.gameId);
+        return render(o,actor,team,orders.events(o.id),fullyPaid,false,cert==null?null:cert.commissionBps);
     }
 
     public Map<String,Object> view(Order o){
@@ -46,7 +49,7 @@ public class OrderViews {
     }
 
     private Map<String,Object> render(Order o,Actor actor,List<Member> team,List<Event> timeline,boolean fullyPaid,
-                                      boolean offerOnly,Profile receiver){
+                                      boolean offerOnly,Integer rate){
         Map<String,Object> result=json.convertValue(o,new TypeReference<LinkedHashMap<String,Object>>(){});
         result.values().removeIf(Objects::isNull);
         result.remove("contactPhoneEnc");result.remove("contactWechatEnc");result.remove("gameAccountEnc");
@@ -54,9 +57,9 @@ public class OrderViews {
         if("confirming".equals(o.status))timeline.stream().filter(e->OrderMapper.COMPLETION_SUBMITTED_EVENT.equals(e.label))
             .mapToLong(e->e.at).max().ifPresent(submitted->result.put("autoConfirmAt",submitted+OrderService.AUTO_CONFIRM_DELAY_MS));
         if(o.settlementId!=null)result.put("settlementStatus",fullyPaid?"paid":"credited");
-        if(receiver!=null&&estimateFor(o,actor)&&(o.preferredPlayerId==null||o.preferredPlayerId.equals(receiver.id))){
-            result.put("estimatedCommissionBps",receiver.commissionBps);
-            result.put("earnings",CommissionAmounts.net(CommissionAmounts.revenue(o),receiver.commissionBps));
+        if(rate!=null&&estimateFor(o,actor)&&(o.preferredPlayerId==null||o.preferredPlayerId.equals(actor.playerId()))){
+            result.put("estimatedCommissionBps",rate);
+            result.put("earnings",CommissionAmounts.net(CommissionAmounts.revenue(o),rate));
         }
         if(!offerOnly&&actor!=null&&(actor.staff()||o.bossId.equals(actor.id())||team.stream().anyMatch(m->m.playerId.equals(actor.playerId())))){
             if(o.gameAccountEnc!=null)result.put("gameAccount",crypto.decrypt(o.gameAccountEnc));

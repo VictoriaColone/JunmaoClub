@@ -22,6 +22,495 @@
     }
   ],
   "paths": {
+    "/v1/auth/staff/club-applications": {
+      "post": {
+        "summary": "俱乐部管理后台未登录时提交入驻申请",
+        "description": "仅供后台登录页使用。浏览器须携带受信任的 Origin。",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Session-Audience",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "staff"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Client-Type",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "h5"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClubApplicationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "提交成功，账号审核通过后可用，不签发登录会话",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "receipt"
+                          ],
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "const": "pending"
+                            },
+                            "receipt": {
+                              "type": "string",
+                              "minLength": 43,
+                              "maxLength": 43,
+                              "pattern": "^[a-zA-Z0-9_-]{43}$",
+                              "description": "用于查询单笔申请进度的随机回执，客户端仅保存在当前标签页。"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效"
+          },
+          "403": {
+            "description": "需要可信的后台登录页及未登录状态"
+          },
+          "429": {
+            "description": "请求频率超限"
+          },
+          "409": {
+            "description": "俱乐部名称或账号已被占用"
+          }
+        }
+      }
+    },
+    "/v1/auth/staff/club-applications/status": {
+      "post": {
+        "summary": "凭申请回执查询本人入驻进度",
+        "description": "仅供后台登录页使用。浏览器须携带受信任的 Origin。",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Session-Audience",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "staff"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Client-Type",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "h5"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "receipt"
+                ],
+                "properties": {
+                  "receipt": {
+                    "type": "string",
+                    "minLength": 43,
+                    "maxLength": 43,
+                    "pattern": "^[a-zA-Z0-9_-]{43}$",
+                    "description": "用于查询单笔申请进度的随机回执，客户端仅保存在当前标签页。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "只返回审核状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "status"
+                          ],
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "active",
+                                "paused",
+                                "rejected",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效"
+          },
+          "403": {
+            "description": "需要可信的后台登录页及未登录状态"
+          },
+          "429": {
+            "description": "请求频率超限"
+          },
+          "404": {
+            "description": "未找到对应申请"
+          }
+        }
+      }
+    },
+    "/v1/admin/clubs": {
+      "get": {
+        "summary": "官方管理员查询俱乐部和入驻申请",
+        "security": [
+          {
+            "StaffCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/OperatingClub"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前账号没有权限"
+          },
+          "409": {
+            "description": "身份、名称或状态冲突"
+          }
+        }
+      }
+    },
+    "/v1/admin/clubs/reports/{section}": {
+      "get": {
+        "summary": "平台查询打手、订单或收益列表",
+        "description": "仅限官方管理员。打手列表按店铺与成员去重，打手列表只接受 all 来源。 每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围。",
+        "security": [
+          {
+            "StaffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Session-Audience",
+            "schema": {
+              "const": "staff"
+            },
+            "required": true,
+            "in": "header"
+          },
+          {
+            "name": "section",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "players",
+                "orders",
+                "revenue"
+              ]
+            },
+            "required": true,
+            "in": "path"
+          },
+          {
+            "name": "clubId",
+            "schema": {
+              "type": "string",
+              "description": "俱乐部内部 ID，省略时查询全部"
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "q",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "source",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "h5",
+                "mini"
+              ],
+              "default": "all"
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "data"
+                      ],
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ClubReportPage"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "筛选项或页码不正确"
+          },
+          "401": {
+            "description": "请先登录"
+          },
+          "403": {
+            "description": "权限不足"
+          }
+        }
+      }
+    },
+    "/v1/admin/wallet/revenue": {
+      "get": {
+        "summary": "查询本店收益明细",
+        "description": "本店管理员、财务和只读员工按登录身份查看本俱乐部收益明细。第三方俱乐部不返回平台收益或平台抽佣比例。每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围。",
+        "security": [
+          {
+            "StaffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Session-Audience",
+            "schema": {
+              "const": "staff"
+            },
+            "required": true,
+            "in": "header"
+          },
+          {
+            "name": "q",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "source",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "h5",
+                "mini"
+              ],
+              "default": "all"
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "data"
+                      ],
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ClubReportPage"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "筛选项或页码不正确"
+          },
+          "401": {
+            "description": "请先登录"
+          },
+          "403": {
+            "description": "权限不足"
+          }
+        }
+      }
+    },
+    "/v1/admin/clubs/{id}": {
+      "patch": {
+        "summary": "官方管理员审核、调整平台抽佣、暂停营业、恢复营业或清退第三方俱乐部",
+        "security": [
+          {
+            "StaffCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewClub"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前账号没有权限"
+          },
+          "409": {
+            "description": "身份、名称或状态冲突"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 48,
+              "description": "俱乐部内部关联键，官方为 official。展示使用六位字符串 clubNo。"
+            }
+          }
+        ],
+        "description": "不能操作官方俱乐部。已入驻且营业或暂停的俱乐部可单独提交 platformBps 和 expectedPlatformBps 调整抽佣，原比例已变更返回 409。待审核可通过或拒绝，已暂停可恢复，未结束的订单与售后阻止清退。清退撤销后台会话且不可恢复。"
+      }
+    },
     "/v1/auth/phone/channels": {
       "get": {
         "summary": "查询手机号登录方式",
@@ -1061,7 +1550,7 @@
     },
     "/v1/auth/staff/login": {
       "post": {
-        "summary": "密码校验后返回 TOTP 挑战",
+        "summary": "员工登录，返回归属 clubId、六位 clubNo、clubName、clubStatus 与官方标识 official",
         "responses": {
           "200": {
             "description": "成功",
@@ -1554,7 +2043,7 @@
         "summary": "成员档案",
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "后台只返回本俱乐部打手，用户的 memberships 列出各俱乐部单独生效的接单资格。成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -1642,7 +2131,7 @@
     },
     "/v1/products": {
       "get": {
-        "summary": "查询平台在售商品",
+        "summary": "查询营业中俱乐部的在售商品",
         "responses": {
           "200": {
             "description": "成功",
@@ -1748,7 +2237,7 @@
         "summary": "资格申请记录",
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "后台仅可查看本俱乐部的申请。成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -1962,6 +2451,8 @@
                     "minLength": 1,
                     "maxLength": 48
                   },
+                  "clubId": { "$ref": "#/components/schemas/ClubNumber", "description": "打手选择的俱乐部公开编号，取自 clubs[].clubNo，保留前导零。" },
+                  "clubName": { "type": "string", "minLength": 2, "maxLength": 40, "description": "须与所选编号的营业中俱乐部名称一致。" },
                   "memberNickname": {
                     "type": "string",
                     "minLength": 1,
@@ -1975,6 +2466,8 @@
                   }
                 },
                 "required": [
+                  "clubId",
+                  "clubName",
                   "serviceType",
                   "gameIds"
                 ]
@@ -1982,7 +2475,7 @@
             }
           }
         },
-        "description": "首次提交时校验入驻昵称和入驻手机号。昵称重复返回 409 入驻昵称已被占用。后续申请不重复传入已有资料。不接受 qrCode。通过考核后可在我的钱包单独维护收款码。"
+        "description": "只向明确选择的一家俱乐部提交，不自动向官方申请。首次提交时校验入驻昵称和入驻手机号。昵称重复返回 409 入驻昵称已被占用。后续申请不重复传入已有资料。不接受 qrCode。通过考核后可在我的钱包单独维护收款码。"
       }
     },
     "/v1/player/wallet": {
@@ -2191,7 +2684,7 @@
         "summary": "按归属查询订单",
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "员工按账号归属限制订单范围。大厅按打手所属俱乐部、游戏及类型筛选。成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -2463,7 +2956,7 @@
                   },
                   "task": {
                     "type": "string",
-                    "description": "兼容旧客户端；商品任务以服务端快照为准，买家不能替换。"
+                    "deprecated": true, "description": "仅兼容旧请求，不写入新订单。"
                   },
                   "taskPrice": {
                     "type": "integer",
@@ -2496,7 +2989,7 @@
                   },
                   "playerId": {
                     "type": "string",
-                    "description": "可选的指定护航者 ID。须同时携带官方 productId，指定人必须具备对应游戏及服务资格、当前可接单且不是下单人。"
+                    "description": "可选的指定护航者 ID。须同时携带 productId，指定人必须在商品所属俱乐部具备对应游戏及服务资格、当前可接单且不是下单人。"
                   },
                   "gameAccount": {
                     "type": "string",
@@ -2519,7 +3012,7 @@
             }
           }
         },
-        "description": "公开或指定招募按平台在售商品快照定价。电话、游戏ID 和微信号加密保存，仅对下单人、已接单的服务团队和有权限的后台人员展示，大厅不返回。"
+        "description": "订单的 clubId 和 clubName 从商品所属俱乐部快照生成。只能指定同一俱乐部内对应游戏与类型已获准接单的打手。电话、游戏ID 和微信号加密保存，仅对下单人、已接单的服务团队和有权限的后台人员展示，大厅不返回。"
       }
     },
     "/v1/orders/{id}": {
@@ -3357,7 +3850,7 @@
     "/v1/orders/{id}/finish": {
       "post": {
         "summary": "提交完成",
-        "description": "服务开始后可提交完成。组队提交空对象，护航提交 taskCompleted=true。提交后进入待确认，用户确认或满 1 小时后自动结单，售后处理中暂停。",
+        "description": "服务开始后可提交完成。组队和护航均可提交空对象。提交后进入待确认，用户确认或满 1 小时后自动结单，售后处理中暂停。",
         "responses": {
           "200": {
             "description": "成功",
@@ -3476,7 +3969,7 @@
                   },
                   "taskCompleted": {
                     "type": "boolean",
-                    "description": "任务护航必填并为 true"
+                    "deprecated": true, "description": "仅兼容旧请求，不参与履约判定"
                   }
                 }
               }
@@ -5123,7 +5616,7 @@
     },
     "/v1/admin/users": {
       "get": {
-        "summary": "注册用户目录",
+        "summary": "官方后台注册用户目录",
         "responses": {
           "200": {
             "description": "成功",
@@ -5220,6 +5713,7 @@
     "/v1/admin/dashboard": {
       "get": {
         "summary": "工作概览",
+        "description": "pendingApplications 是本店待审核或待考核的打手申请数。pendingClubs 仅向官方管理员返回待审核的俱乐部入驻数，其他员工返回 0。",
         "responses": {
           "200": {
             "description": "成功",
@@ -9261,7 +9755,7 @@
     },
     "/v1/admin/wallet/overview": {
       "get": {
-        "summary": "管理员和财务查看平台与打手收益",
+        "summary": "官方管理员、财务和只读员工查看自营平台收益及打手收益来源",
         "description": "只读。平台收益按已完成订单的真实收款扣除已退款金额及成员报酬计算。打手收益状态覆盖余额、提现中及已提现。金额单位为分。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
@@ -10015,6 +10509,15 @@
               "type": "string",
               "maxLength": 100
             }
+          },
+          {
+            "name": "clubId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 48,
+              "description": "俱乐部内部关联键，官方为 official。展示使用六位字符串 clubNo。"
+            }
           }
         ]
       }
@@ -10106,7 +10609,7 @@
     },
     "/v1/admin/products": {
       "get": {
-        "summary": "管理员查询平台商品及上下架状态",
+        "summary": "管理员查询本俱乐部商品及上下架状态",
         "responses": {
           "200": {
             "description": "成功",
@@ -10164,7 +10667,7 @@
         ]
       },
       "post": {
-        "summary": "管理员新增平台商品",
+        "summary": "管理员新增本俱乐部商品",
         "description": "新增商品默认下架，可通过商品编辑接口上架。提交相同请求号和内容时返回同一商品。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
@@ -10191,7 +10694,7 @@
         "summary": "管理员编辑平台商品或上下架",
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "只能更新本俱乐部的商品，不能修改归属。成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -10578,6 +11081,181 @@
       }
     },
     "schemas": {
+      "ClubNumber": {
+        "type": "string",
+        "pattern": "^[0-9]{6}$",
+        "description": "公开的六位俱乐部 ID。君茂电竞为 000001。自动分配跳过六位相同数字。"
+      },
+      "ClubOption": {
+        "type": "object",
+        "properties": {
+          "clubNo": { "$ref": "#/components/schemas/ClubNumber" },
+          "id": {
+            "type": "string",
+            "maxLength": 48,
+            "description": "俱乐部内部关联键，官方为 official。展示使用六位字符串 clubNo。"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clubNo",
+          "id",
+          "name"
+        ]
+      },
+      "ClubMembership": {
+        "type": "object",
+        "properties": {
+          "clubId": {
+            "type": "string",
+            "maxLength": 48,
+            "description": "俱乐部内部关联键，官方为 official。展示使用六位字符串 clubNo。"
+          },
+          "clubName": {
+            "type": "string"
+          },
+          "serviceType": {
+            "type": "string",
+            "enum": [
+              "hourly",
+              "escort"
+            ]
+          },
+          "gameId": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OperatingClub": {
+        "type": "object",
+        "properties": {
+          "clubNo": { "$ref": "#/components/schemas/ClubNumber" },
+          "id": {
+            "type": "string",
+            "maxLength": 48,
+            "description": "俱乐部内部关联键，官方为 official。展示使用六位字符串 clubNo。"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "paused",
+              "rejected",
+              "removed"
+            ]
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "merchantId": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "playerCount": {
+            "type": "integer"
+          },
+          "productCount": {
+            "type": "integer"
+          },
+          "platformBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "约定的平台抽佣比例，单位为基点。首次通过或单独调整时填写。调整不改变既有订单，不启用收款。"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "ClubApplicationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "ownerName",
+          "username",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "校验规范化后的名称唯一性，待审核名称同样占用。驳回后可重用。",
+            "minLength": 2,
+            "maxLength": 40
+          },
+          "ownerName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 60
+          },
+          "username": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{3,64}$"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true,
+            "minLength": 8,
+            "maxLength": 72,
+            "description": "包含字母和数字，最多 72 字节。仅用于新主理人登录。"
+          },
+          "merchantId": {
+            "type": "string",
+            "pattern": "^([0-9]{6,20})?$",
+            "description": "微信支付商户号，仅登记。禁止提交证书和密钥。"
+          }
+        }
+      },
+      "ReviewClub": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          { "required": ["status"], "not": { "required": ["expectedPlatformBps"] } },
+          { "required": ["platformBps", "expectedPlatformBps"], "not": { "required": ["status"] } }
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "rejected",
+              "removed"
+            ]
+          },
+          "expectedPlatformBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "单独调整时必填，打开编辑框时读取的原比例，单位为基点。"
+          },
+          "platformBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "约定的平台抽佣比例，单位为基点。首次通过或单独调整时填写。调整不改变既有订单，不启用收款。"
+          }
+        }
+      },
       "Envelope": {
         "type": "object",
         "properties": {
@@ -10593,25 +11271,318 @@
           }
         }
       },
+      "ClubReportPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ClubReportPlayer"
+                },
+                {
+                  "$ref": "#/components/schemas/ClubReportOrder"
+                },
+                {
+                  "$ref": "#/components/schemas/ClubReportRevenue"
+                }
+              ]
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          },
+          "pageSize": {
+            "const": 20
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totals": {
+            "type": "object",
+            "required": [
+              "amount",
+              "orderNet",
+              "memberCost",
+              "clubProfit",
+              "totalCount",
+              "unpricedCount"
+            ],
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "format": "int64",
+                "description": "匹配订单原金额合计，未扣除退款"
+              },
+              "orderNet": {
+                "description": "扣除已确认退款后的订单净额合计",
+                "type": "integer",
+                "format": "int64"
+              },
+              "memberCost": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "platformProfit": {
+                "description": "仅官方账号返回",
+                "type": "integer",
+                "format": "int64"
+              },
+              "clubProfit": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "totalCount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "unpricedCount": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "ClubReportPlayer": {
+        "type": "object",
+        "required": [
+          "clubId",
+          "clubNo",
+          "clubName",
+          "playerId",
+          "name",
+          "joinedAt",
+          "hourly",
+          "escort",
+          "available"
+        ],
+        "properties": {
+          "clubId": {
+            "type": "string"
+          },
+          "clubNo": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          },
+          "clubName": {
+            "type": "string"
+          },
+          "playerId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "joinedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hourly": {
+            "type": "boolean"
+          },
+          "escort": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ClubReportOrder": {
+        "type": "object",
+        "required": [
+          "clubId",
+          "clubNo",
+          "clubName",
+          "orderId",
+          "source",
+          "amount",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "clubId": {
+            "type": "string"
+          },
+          "clubNo": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          },
+          "clubName": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "productTitle": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "h5",
+              "mini",
+              "unknown"
+            ],
+            "description": "按实际付款渠道分类，未付款或无法匹配时为 unknown"
+          },
+          "gameName": {
+            "type": "string"
+          },
+          "serviceType": {
+            "type": "string"
+          },
+          "playerName": {
+            "type": "string"
+          },
+          "bossName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "refundStatus": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paidAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ClubReportRevenue": {
+        "type": "object",
+        "required": [
+          "clubId",
+          "clubNo",
+          "clubName",
+          "orderId",
+          "source",
+          "amount",
+          "orderNet",
+          "memberCost",
+          "finishedAt"
+        ],
+        "properties": {
+          "clubId": {
+            "type": "string"
+          },
+          "clubNo": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          },
+          "clubName": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "productTitle": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "h5",
+              "mini",
+              "unknown"
+            ],
+            "description": "按实际付款渠道分类，未付款或无法匹配时为 unknown"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "退款前的订单原金额"
+          },
+          "orderNet": {
+            "description": "扣除已确认退款后的订单净额",
+            "type": "integer",
+            "format": "int64"
+          },
+          "memberCost": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "platformProfit": {
+            "description": "仅官方账号且分成可计算时返回",
+            "type": "integer",
+            "format": "int64"
+          },
+          "clubProfit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "platformBps": {
+            "description": "仅官方账号可见的下单时平台抽佣比例，单位为基点",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "finishedAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PaymentOrigin": {
+        "type": "string",
+        "enum": [
+          "h5",
+          "mini",
+          "unknown"
+        ],
+        "description": "按实际付款渠道分类，未付款或无法匹配时为 unknown"
+      },
       "WalletFinanceOverview": {
         "type": "object",
         "required": ["platform", "members"],
         "properties": {
           "platform": {
-            "type": "object", "required": ["orderNet", "memberCost", "profit"],
+            "type": "object", "required": ["amount", "orderNet", "memberCost", "profit"],
             "properties": {
+              "amount": { "type": "integer", "format": "int64", "minimum": 0, "description": "订单原金额合计" },
               "orderNet": { "type": "integer", "format": "int64", "minimum": 0 },
               "memberCost": { "type": "integer", "format": "int64", "minimum": 0 },
-              "profit": { "type": "integer", "format": "int64" }
+              "profit": { "type": "integer", "format": "int64" },
+              "sources": { "type": "array", "items": { "type": "object", "properties": {
+                "source": { "$ref": "#/components/schemas/PaymentOrigin" },
+                "amount": { "type": "integer", "format": "int64", "description": "该渠道订单原金额合计" },
+                "orderNet": { "type": "integer", "format": "int64" },
+                "memberCost": { "type": "integer", "format": "int64" }
+              } } }
             }
           },
           "members": { "allOf": [
             { "$ref": "#/components/schemas/WalletFinanceStates" },
             { "type": "object", "required": ["items", "totalCount", "page", "pageSize"], "properties": {
+              "sources": { "type": "array", "items": { "allOf": [
+                { "$ref": "#/components/schemas/WalletFinanceStates" },
+                { "type": "object", "properties": { "source": { "$ref": "#/components/schemas/PaymentOrigin" } } }
+              ] } },
               "items": { "type": "array", "items": { "allOf": [
                 { "$ref": "#/components/schemas/WalletFinanceStates" },
                 { "type": "object", "required": ["playerId", "name"], "properties": {
-                  "playerId": { "type": "string" }, "name": { "type": "string" }
+                  "playerId": { "type": "string" }, "name": { "type": "string" },
+                  "hasH5": { "type": "boolean" }, "hasMini": { "type": "boolean" }, "hasUnknown": { "type": "boolean" }
                 } }
               ] } },
               "totalCount": { "type": "integer", "format": "int64", "minimum": 0 },
@@ -10943,6 +11914,12 @@
       "EscortProfile": {
         "type": "object",
         "properties": {
+          "memberships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClubMembership"
+            }
+          },
           "id": {
             "type": "string"
           },
@@ -11025,6 +12002,16 @@
       "AdminProduct": {
         "type": "object",
         "properties": {
+          "clubNo": { "$ref": "#/components/schemas/ClubNumber" },
+          "clubId": {
+            "type": "string",
+            "maxLength": 48,
+            "description": "俱乐部内部关联键，官方为 official。展示使用六位字符串 clubNo。"
+          },
+          "checkoutEnabled": {
+            "type": "boolean",
+            "description": "独立收款接入前只有官方商品可以发起支付。"
+          },
           "id": {
             "type": "string"
           },
@@ -11065,11 +12052,6 @@
             "maximum": 100000,
             "description": "商品单价，单位为分。"
           },
-          "task": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "护航商品必填；组队商品须为空。"
-          },
           "active": {
             "type": "boolean"
           },
@@ -11088,12 +12070,8 @@
           "title": { "type": "string", "minLength": 1, "maxLength": 40 },
           "description": { "type": "string", "maxLength": 200 },
           "price": { "type": "integer", "minimum": 100, "maximum": 100000, "multipleOf": 100, "description": "整数分，新商品使用整元单价" },
-          "task": { "type": "string", "maxLength": 200, "description": "护航商品必填。组队商品留空" },
           "requestId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,80}$", "description": "一次保存操作的重试标识" }
-        },
-        "if": { "properties": { "serviceType": { "const": "escort" } }, "required": ["serviceType"] },
-        "then": { "required": ["task"], "properties": { "task": { "minLength": 1 } } },
-        "else": { "properties": { "task": { "maxLength": 0 } } }
+        }
       },
       "AdminProductUpdate": {
         "type": "object",
@@ -11113,11 +12091,6 @@
             "maximum": 100000,
             "description": "商品单价，单位为分。"
           },
-          "task": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "护航商品必填；组队商品须为空。"
-          },
           "active": {
             "type": "boolean"
           }
@@ -11128,6 +12101,12 @@
       "MemberEnrollment": {
         "type": "object",
         "properties": {
+          "clubs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClubOption"
+            }
+          },
           "userId": {
             "type": "string",
             "minLength": 1,

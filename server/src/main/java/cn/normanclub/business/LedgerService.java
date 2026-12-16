@@ -22,14 +22,15 @@ public class LedgerService {
             if(i==null){i=new Income();i.id=Crypto.id("INC_");i.orderId=o.id;i.playerId=m.playerId;i.playerName=m.name;i.amount=CommissionAmounts.share(o,members,n);i.status=i.amount==0?"paid":"credited";i.createdAt=clock.millis();if(i.amount==0)i.paidAt=clock.millis();db.insertIncome(i);newlyCredited.add(m);audit.record("系统","自动记账",o.id,m.name+" · 净报酬 "+i.amount+(i.amount==0?" 分；无需转账":" 分；收入进入钱包结算流程"));}
             orders.linkIncome(o.id,m.playerId,i.id);if(o.settlementId==null)o.settlementId=i.id;
         }
-        wallets.credit(o,newlyCredited);
+        // The existing wallet and payout accounts belong solely to the official club.
+        if(Actor.OFFICIAL.equals(o.clubId))wallets.credit(o,newlyCredited);
     }
     public Map<String,Object> wallet(Actor actor){
         actor.user();
         String playerId=actor.playerId();
         if(playerId==null)return map("total",0L,"pending",0L,"settled",0L,"available",0L,"orders",List.of(),"settlements",List.of());
         List<Income> incomes=db.memberIncomes(playerId);
-        List<Order> list=orders.list(false,false,actor.id(),playerId,null,null,"completed",null,null).stream().filter(o->orders.members(o.id).stream().anyMatch(m->m.playerId.equals(playerId))).toList();
+        List<Order> list=orders.list(null,false,false,actor.id(),playerId,null,null,"completed",null,null).stream().filter(o->orders.members(o.id).stream().anyMatch(m->m.playerId.equals(playerId))).toList();
         WalletTotals totals=db.totals(playerId);long total=totals.total,paid=totals.paid;
         return map("total",total,"pending",total-paid,"settled",paid,"available",0L,"orders",list.stream().map(views::view).toList(),"settlements",incomes.stream().map(LedgerService::memberIncome).toList());
     }

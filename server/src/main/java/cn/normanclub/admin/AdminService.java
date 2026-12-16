@@ -25,7 +25,7 @@ public class AdminService {
     private final Crypto crypto;private final WechatLoginService wechat;private final WalletMapper wallets;
     private final AccountProfileMapper profiles;
     public AdminService(AdminMapper db,AuthMapper auth,OrderMapper orders,CatalogMapper catalog,LedgerMapper ledger,OrderViews views,AuditService audit,Clock clock,SecurityMapper security,AbuseService abuse,TaskMapper tasks,Crypto crypto,WechatLoginService wechat,WalletMapper wallets,AccountProfileMapper profiles){this.profiles=profiles;this.db=db;this.auth=auth;this.orders=orders;this.catalog=catalog;this.ledger=ledger;this.views=views;this.audit=audit;this.clock=clock;this.security=security;this.abuse=abuse;this.tasks=tasks;this.crypto=crypto;this.wechat=wechat;this.wallets=wallets;}
-    public List<AdminMapper.UserView> users(Actor a){a.roles("admin","finance","customer_service","viewer");return db.users();}
+    public List<AdminMapper.UserView> users(Actor a){a.requireOfficial();a.roles("admin","finance","customer_service","viewer");return db.users();}
     public record BankDetails(String bankName,String lastFour,String verification){}
     public record UserDetails(String id,String phone,BankDetails bank,boolean wechatBound,String wechatNickname,String contactWechat,
         boolean isPlayer,String wechatPayeeQr,Long wechatPayeeQrUpdatedAt,String memberNickname,String memberPhone,String userAvatar,String memberAvatar,Integer voiceDurationMs,String voiceUrl){}
@@ -35,7 +35,7 @@ public class AdminService {
     }
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public UserDetails userDetails(Actor operator,String id){
-        operator.roles("admin");
+        operator.requireOfficial();operator.roles("admin");
         var user=auth.lockUser(Inputs.identifier(id));
         require(user!=null&&user.closedAt==null,404,"用户不存在");
         var phone=auth.phoneByUser(id);var bank=db.bankDetail(id);var contact=wechat.miniBindingStatus(id);
@@ -60,7 +60,7 @@ public class AdminService {
     }
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public PayeeQrStatus saveWechatPayeeQr(Actor operator,String id,Map<String,Object> body){
-        operator.roles("admin");
+        operator.requireOfficial();operator.roles("admin");
         Inputs in=new Inputs(body,"qrCode");
         String raw=in.text("qrCode",0,PayeeQrImage.MAX_TEXT);
         byte[] encoded=PayeeQrImage.decode(raw);
@@ -80,23 +80,24 @@ public class AdminService {
         audit.record(operator.name(),"配置打手微信收款码",profile.id,"成员详情更新微信收款二维码");
         return new PayeeQrStatus(PayeeQrImage.view(encoded),now);
     }
-    @Transactional public void disableUser(Actor a,String id,boolean disabled){a.roles("admin");require(db.disable(Inputs.identifier(id),disabled)==1,404,"用户不存在");auth.revoke(id,"user");audit.record(a.name(),disabled?"停用用户":"启用用户",id,"用户会话已撤销");}
-    public List<Map<String,Object>> settlements(Actor a){a.roles("admin","finance");return ledger.incomes(null).stream().map(OrderViews::income).toList();}
-    public List<Audit> audit(Actor a){a.roles("admin");return List.of();}
+    @Transactional public void disableUser(Actor a,String id,boolean disabled){a.requireOfficial();a.roles("admin");require(db.disable(Inputs.identifier(id),disabled)==1,404,"用户不存在");auth.revoke(id,"user");audit.record(a.name(),disabled?"停用用户":"启用用户",id,"用户会话已撤销");}
+    public List<Map<String,Object>> settlements(Actor a){a.requireOfficial();a.roles("admin","finance");return ledger.incomes(null).stream().map(OrderViews::income).toList();}
+    public List<Audit> audit(Actor a){a.requireOfficial();a.roles("admin");return List.of();}
     private LocalDate date(long value){return Instant.ofEpochMilli(value).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();}
     private int net(Order o){return o.paidAt==null?0:o.amount-(o.refundStatus.equals("refunded")&&o.refundAmount!=null?o.refundAmount:0);}
     public Map<String,Object> dashboard(Actor a){
-        a.roles("admin","finance","customer_service","viewer");List<Profile> members=catalog.profiles().stream().filter(p->p.approved).toList();LocalDate today=date(clock.millis());
-        long start=today.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DashboardTotals totals=orders.dashboardTotals(start,start+86_400_000);
+        a.roles("admin","finance","customer_service","viewer");
+        var members=catalog.allQualifications(a.clubId(),false).stream().collect(java.util.stream.Collectors.toMap(q->q.playerId,q->q,(x,y)->x)).values();LocalDate today=date(clock.millis());
+        long start=today.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DashboardTotals totals=orders.dashboardTotals(a.clubId(),start,start+86_400_000);
         List<Map<String,Object>> trend=new ArrayList<>();
-        for(int i=6;i>=0;i--){LocalDate d=today.minusDays(i);long from=d.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DayTotals day=orders.dayTotals(from,from+86_400_000);trend.add(map("label",d.toString().substring(5).replace('-','/'),"revenue",day.revenue,"orders",day.orders));}
-        List<Map<String,Object>> distribution=CatalogService.GAMES.stream().map(g->map("name",g.get("name"),"color",g.get("color"),"orders",orders.paidGameCount((String)g.get("id")))).toList();
-        WalletTotals amounts=ledger.totals(null);
-        return map("todayRevenue",totals.todayRevenue,"todayOrders",totals.todayOrders,"liveOrders",totals.liveOrders,"refundPending",totals.refundPending,"pendingApplications",catalog.pendingApplicationCount(),"pendingWithdrawals",wallets.pendingWithdrawalCount(),"onlinePlayers",members.stream().filter(p->p.available).count(),"totalPlayers",members.size(),"availablePlayers",members.stream().filter(p->p.available).count(),"unassigned",totals.unassigned,"pendingPayout",ledger.realPending(),"revenueTrend",trend,"gameDistribution",distribution,"recentOrders",orders.recent().stream().map(views::view).toList(),"activity",List.of());
+        for(int i=6;i>=0;i--){LocalDate d=today.minusDays(i);long from=d.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DayTotals day=orders.dayTotals(a.clubId(),from,from+86_400_000);trend.add(map("label",d.toString().substring(5).replace('-','/'),"revenue",day.revenue,"orders",day.orders));}
+        List<Map<String,Object>> distribution=CatalogService.GAMES.stream().map(g->map("name",g.get("name"),"color",g.get("color"),"orders",orders.paidGameCount(a.clubId(),(String)g.get("id")))).toList();
+
+        return map("todayRevenue",totals.todayRevenue,"todayOrders",totals.todayOrders,"liveOrders",totals.liveOrders,"refundPending",totals.refundPending,"pendingApplications",catalog.pendingApplicationCount(a.clubId()),"pendingClubs",a.official()&&a.role().equals("admin")?db.pendingClubCount():0,"pendingWithdrawals",a.official()?wallets.pendingWithdrawalCount():0,"onlinePlayers",members.stream().filter(p->p.available).count(),"totalPlayers",members.size(),"availablePlayers",members.stream().filter(p->p.available).count(),"unassigned",totals.unassigned,"pendingPayout",a.official()?ledger.realPending():0,"revenueTrend",trend,"gameDistribution",distribution,"recentOrders",orders.recent(a.clubId()).stream().map(views::view).toList(),"activity",List.of());
     }
 
-    public List<SecurityMapper.Ban> bans(Actor a){a.roles("admin");return security.bans();}
-    @Transactional public void ban(Actor a,Map<String,Object> body,String currentIp){a.roles("admin");Inputs in=new Inputs(body,"ip","reason","minutes");String ip=AbuseService.literal(in.text("ip",2,45));require(!ip.equals(currentIp),400,"不能封禁当前管理连接的 IP");String reason=in.text("reason",2,200);abuse.ban(ip,reason,clock.millis()+in.integer("minutes",1,10080)*60_000L,a.name());audit.record(a.name(),"封禁 IP",ip,reason);}
-    @Transactional public void unban(Actor a,String ip){a.roles("admin");String value=AbuseService.literal(ip);security.revoke(value);audit.record(a.name(),"解除 IP 封禁",value,"管理员手动解除");}
-    public List<Task> problems(Actor a){a.roles("admin");return tasks.problems();}
+    public List<SecurityMapper.Ban> bans(Actor a){a.requireOfficial();a.roles("admin");return security.bans();}
+    @Transactional public void ban(Actor a,Map<String,Object> body,String currentIp){a.requireOfficial();a.roles("admin");Inputs in=new Inputs(body,"ip","reason","minutes");String ip=AbuseService.literal(in.text("ip",2,45));require(!ip.equals(currentIp),400,"不能封禁当前管理连接的 IP");String reason=in.text("reason",2,200);abuse.ban(ip,reason,clock.millis()+in.integer("minutes",1,10080)*60_000L,a.name());audit.record(a.name(),"封禁 IP",ip,reason);}
+    @Transactional public void unban(Actor a,String ip){a.requireOfficial();a.roles("admin");String value=AbuseService.literal(ip);security.revoke(value);audit.record(a.name(),"解除 IP 封禁",value,"管理员手动解除");}
+    public List<Task> problems(Actor a){a.requireOfficial();a.roles("admin");return tasks.problems();}
 }

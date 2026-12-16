@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import cn.normanclub.common.ApiResponse;
 import cn.normanclub.common.ClubBrand;
 import cn.normanclub.config.ClubConfig;
+import cn.normanclub.config.H5Site;
 import cn.normanclub.security.Actor;
 import static cn.normanclub.business.Rows.map;
 import static cn.normanclub.common.ApiException.require;
@@ -21,14 +22,16 @@ public class ClubController {
     public ClubController(MemberEnrollmentService enrollment,CatalogService catalog,OrderService orders,LedgerService ledger,ClubConfig config){this.enrollment=enrollment;this.catalog=catalog;this.orders=orders;this.ledger=ledger;this.config=config;}
     @GetMapping("/club") ApiResponse<?> club(HttpServletRequest r){
         Map<String,Object> payload=map("name",ClubBrand.NAME,"commissionBps",2000,"unpaidTimeoutMinutes",10,"announcement","一起出发。下单前请确认游戏区服、任务目标或服务时长。");
-        if(!config.icpBeian.isEmpty())payload.put("icpBeian",config.icpBeian);
+        String filing = H5Site.current(r).filing();
+        if (filing.isEmpty()) filing = config.icpBeian;
+        if (!filing.isEmpty()) payload.put("icpBeian", filing);
         return ApiResponse.ok(payload,r);
     }
     @GetMapping("/catalog/games") ApiResponse<?> games(HttpServletRequest r){return ApiResponse.ok(CatalogService.GAMES,r);}
     @GetMapping("/catalog/escorts") ApiResponse<?> escorts(@AuthenticationPrincipal Actor a,
             @RequestParam(required=false) String gameId,@RequestParam(required=false) String serviceType,
-            @RequestParam(required=false) String query,HttpServletRequest r){
-        return ApiResponse.ok(catalog.escorts(a,gameId,serviceType,query),r);
+            @RequestParam(required=false) String query,@RequestParam(required=false) String clubId,HttpServletRequest r){
+        return ApiResponse.ok(catalog.escorts(a,gameId,serviceType,query,clubId),r);
     }
     @GetMapping("/catalog/escorts/{id}") ApiResponse<?> escort(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){
         return ApiResponse.ok(catalog.escort(a,id),r);

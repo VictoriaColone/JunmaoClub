@@ -32,3 +32,5 @@
 .notification-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:6px;background:var(--club-surface);font-size:12px;color:var(--club-text)}
 @media (hover:hover){.notification-item:hover{background:var(--club-green-bg);color:var(--club-primary)}}
 .quick-action-count-row{display:flex;align-items:center;gap:6px;margin-top:4px}
+
+.club-identifier{user-select:all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

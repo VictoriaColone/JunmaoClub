@@ -24,28 +24,30 @@ public interface OrderMapper {
     List<Order> publicPoolByIds(@Param("ids") List<String> ids);
     @Select("SELECT * FROM club_order WHERE id=#{id}") Order order(String id);
     @Select("SELECT * FROM club_order WHERE id=#{id} FOR UPDATE") Order lock(String id);
-    @Insert("INSERT INTO club_order(id,product_id,product_title,boss_id,boss_name,game_id,game_name,region,service_type,task,preferred_player_id,preferred_player_name,unit_price,quantity,copies,amount,commission_bps,member_commission,earnings,status,refund_status,note,contact_phone_enc,contact_wechat_enc,game_account_enc,created_at,expires_at) VALUES(#{id},#{productId},#{productTitle},#{bossId},#{bossName},#{gameId},#{gameName},#{region},#{serviceType},#{task},#{preferredPlayerId},#{preferredPlayerName},#{unitPrice},#{quantity},#{copies},#{amount},#{commissionBps},#{memberCommission},#{earnings},#{status},#{refundStatus},#{note},#{contactPhoneEnc},#{contactWechatEnc},#{gameAccountEnc},#{createdAt},#{expiresAt})") void insert(Order o);
+    @Insert("INSERT INTO club_order(club_name,club_id,platform_bps,id,product_id,product_title,boss_id,boss_name,game_id,game_name,region,service_type,task,preferred_player_id,preferred_player_name,unit_price,quantity,copies,amount,commission_bps,member_commission,earnings,status,refund_status,note,contact_phone_enc,contact_wechat_enc,game_account_enc,created_at,expires_at) VALUES(#{clubName},#{clubId},#{platformBps},#{id},#{productId},#{productTitle},#{bossId},#{bossName},#{gameId},#{gameName},#{region},#{serviceType},#{task},#{preferredPlayerId},#{preferredPlayerName},#{unitPrice},#{quantity},#{copies},#{amount},#{commissionBps},#{memberCommission},#{earnings},#{status},#{refundStatus},#{note},#{contactPhoneEnc},#{contactWechatEnc},#{gameAccountEnc},#{createdAt},#{expiresAt})") void insert(Order o);
     @Update("UPDATE club_order SET player_id=#{playerId},player_name=#{playerName},preferred_player_id=#{preferredPlayerId},preferred_player_name=#{preferredPlayerName},status=#{status},refund_status=#{refundStatus},refund_id=#{refundId},refund_reason=#{refundReason},refund_amount=#{refundAmount},refund_review_note=#{refundReviewNote},earnings=#{earnings},paid_at=#{paidAt},started_at=#{startedAt},finished_at=#{finishedAt},payment_id=#{paymentId},settlement_id=#{settlementId},task_completed=#{taskCompleted},version=version+1 WHERE id=#{id} AND version=#{version}") int update(Order o);
     @Select("""
-      <script>SELECT o.* FROM club_order o WHERE 1=1
+      <script>SELECT o.* FROM club_order o WHERE 1=1 <if test="staff">AND o.club_id=#{clubId}</if>
       <choose><when test='hall'>AND o.status='waiting' AND o.paid_at IS NOT NULL AND o.preferred_player_id IS NULL AND o.refund_status NOT IN ('pending','processing') AND o.boss_id!=#{userId}</when>
-      <otherwise><if test='!staff'>AND (o.boss_id=#{userId} OR EXISTS(SELECT 1 FROM order_member m WHERE m.order_id=o.id AND m.player_id=#{playerId}) OR (o.status='waiting' AND o.preferred_player_id=#{playerId}))</if></otherwise></choose>
+      <otherwise><if test='!staff'>AND (o.boss_id=#{userId} OR EXISTS(SELECT 1 FROM order_member m WHERE m.order_id=o.id AND m.player_id=#{playerId}) OR (o.status='waiting' AND o.preferred_player_id=#{playerId} AND EXISTS (
+          SELECT 1 FROM service_qualification q WHERE q.player_id=#{playerId} AND q.club_id=o.club_id
+          AND q.service_type=o.service_type AND q.game_id=o.game_id)))</if></otherwise></choose>
       <if test='type!=null'>AND o.service_type=#{type}</if><if test='game!=null'>AND o.game_id=#{game}</if>
       <if test='status!=null'>AND o.status=#{status}</if><if test='refund!=null'>AND o.refund_status=#{refund}</if>
       <if test='query!=null'>AND (o.id LIKE #{query} ESCAPE '!' OR o.boss_name LIKE #{query} ESCAPE '!' OR o.player_name LIKE #{query} ESCAPE '!' OR o.game_name LIKE #{query} ESCAPE '!')</if>
       ORDER BY o.created_at DESC LIMIT 500</script>
-      """) List<Order> list(boolean staff,boolean hall,String userId,String playerId,String type,String game,String status,String refund,String query);
+      """) List<Order> list(String clubId,boolean staff,boolean hall,String userId,String playerId,String type,String game,String status,String refund,String query);
     @Select("SELECT * FROM club_order ORDER BY created_at DESC LIMIT 10000") List<Order> reporting();
-    @Select("SELECT * FROM club_order ORDER BY created_at DESC LIMIT 6") List<Order> recent();
-    @Select("SELECT COUNT(*) FROM club_order WHERE game_id=#{game} AND paid_at IS NOT NULL") long paidGameCount(String game);
-    @Select("SELECT COALESCE(SUM(CASE WHEN paid_at IS NOT NULL THEN amount-CASE WHEN refund_status='refunded' THEN COALESCE(refund_amount,0) ELSE 0 END ELSE 0 END),0) AS revenue,COUNT(*) AS orders FROM club_order WHERE created_at>=#{start} AND created_at<#{end}") DayTotals dayTotals(long start,long end);
+    @Select("SELECT * FROM club_order WHERE club_id=#{clubId} ORDER BY created_at DESC LIMIT 6") List<Order> recent(String clubId);
+    @Select("SELECT COUNT(*) FROM club_order WHERE club_id=#{clubId} AND game_id=#{game} AND paid_at IS NOT NULL") long paidGameCount(String clubId,String game);
+    @Select("SELECT COALESCE(SUM(CASE WHEN paid_at IS NOT NULL THEN amount-CASE WHEN refund_status='refunded' THEN COALESCE(refund_amount,0) ELSE 0 END ELSE 0 END),0) AS revenue,COUNT(*) AS orders FROM club_order WHERE club_id=#{clubId} AND created_at>=#{start} AND created_at<#{end}") DayTotals dayTotals(String clubId,long start,long end);
     @Select("""
         SELECT COALESCE(SUM(CASE WHEN paid_at>=#{start} AND paid_at<#{end} THEN amount-CASE WHEN refund_status='refunded' THEN COALESCE(refund_amount,0) ELSE 0 END ELSE 0 END),0) AS today_revenue,
         COALESCE(SUM(CASE WHEN created_at>=#{start} AND created_at<#{end} THEN 1 ELSE 0 END),0) AS today_orders,
         COALESCE(SUM(CASE WHEN status IN ('accepted','serving','confirming') THEN 1 ELSE 0 END),0) AS live_orders,
         COALESCE(SUM(CASE WHEN refund_status='pending' THEN 1 ELSE 0 END),0) AS refund_pending,
-        COALESCE(SUM(CASE WHEN status='waiting' AND refund_status NOT IN ('pending','processing') THEN 1 ELSE 0 END),0) AS unassigned FROM club_order
-        """) DashboardTotals dashboardTotals(long start,long end);
+        COALESCE(SUM(CASE WHEN status='waiting' AND refund_status NOT IN ('pending','processing') THEN 1 ELSE 0 END),0) AS unassigned FROM club_order WHERE club_id=#{clubId}
+        """) DashboardTotals dashboardTotals(String clubId,long start,long end);
     @Select("SELECT * FROM club_order WHERE status='unpaid' AND expires_at<=#{now} ORDER BY expires_at LIMIT 100") List<Order> expired(long now);
     @Select("SELECT MAX(at) FROM order_event WHERE order_id=#{id} AND label='" + COMPLETION_SUBMITTED_EVENT + "'")
     Long completionSubmittedAt(String id);
@@ -73,6 +75,8 @@ public interface OrderMapper {
     @Update("UPDATE order_member SET settlement_id=#{income} WHERE order_id=#{order} AND player_id=#{player}") void linkIncome(String order,String player,String income);
     @Insert("INSERT INTO busy_slot(player_id,order_id) VALUES(#{player},#{order})") void occupy(String player,String order);
     @Select("SELECT MIN(order_id) FROM busy_slot WHERE player_id=#{id}") String busy(String id);
+    @Select("SELECT DISTINCT b.player_id FROM busy_slot b JOIN club_order o ON o.id=b.order_id WHERE o.club_id=#{clubId}")
+    List<String> busyInClub(String clubId);
     @Select("SELECT DISTINCT player_id FROM busy_slot") List<String> busyPlayers();
     @Delete("DELETE FROM busy_slot WHERE order_id=#{order} AND player_id=#{player}") void releaseMember(String order,String player);
     @Delete("DELETE FROM busy_slot WHERE order_id=#{id}") void release(String id);

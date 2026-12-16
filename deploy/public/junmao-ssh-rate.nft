@@ -1,0 +1,11 @@
+# Only new SSH handshakes. Replacing this table never flushes cloud or container rules.
+add table inet junmao_ssh
+delete table inet junmao_ssh
+table inet junmao_ssh {
+    chain input {
+        type filter hook input priority -5; policy accept;
+        iifname "lo" return
+        ct state new tcp dport 22 tcp flags & (syn | ack) == syn meter ssh4 size 16384 { ip saddr timeout 5m limit rate over 12/minute burst 12 packets } counter drop
+        ct state new tcp dport 22 tcp flags & (syn | ack) == syn meter ssh6 size 16384 { ip6 saddr timeout 5m limit rate over 12/minute burst 12 packets } counter drop
+    }
+}

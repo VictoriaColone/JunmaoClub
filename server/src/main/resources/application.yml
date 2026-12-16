@@ -112,6 +112,19 @@ club:
   sms-outbox: ${SMS_OUTBOX:.local/sms-outbox.jsonl}
   sms-daily-limit: ${SMS_DAILY_LIMIT:200}
   icp-beian: ${CLUB_ICP_BEIAN:}
+  h5-sites:
+    com:
+      icp-beian: ${H5_COM_ICP_BEIAN:}
+      phone-scene: ${H5_COM_PHONE_SCENE:}
+      wechat: ${H5_COM_WECHAT:false}
+      jsapi: ${H5_COM_JSAPI:false}
+      native-pay: ${H5_COM_NATIVE_PAY:false}
+    cn:
+      icp-beian: ${H5_CN_ICP_BEIAN:}
+      phone-scene: ${H5_CN_PHONE_SCENE:}
+      wechat: ${H5_CN_WECHAT:false}
+      jsapi: ${H5_CN_JSAPI:false}
+      native-pay: ${H5_CN_NATIVE_PAY:false}
   jobs-enabled: ${JOBS_ENABLED:true}
 logging:
   level:

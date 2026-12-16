@@ -1,5 +1,7 @@
 package cn.normanclub.payment;
 
+import cn.normanclub.config.H5Site;
+
 import java.net.HttpCookie;
 import java.net.URI;
 import java.nio.file.Files;
@@ -105,7 +107,7 @@ class WechatAuthorizationTest {
 
     @Test void ineligibleBuyerCannotStartPaymentAuthorizationForAnExistingOrder() {
         doThrow(new ApiException(403,"未达到下单年龄")).when(identities).requireOrdering(actor);
-        assertEquals(403,assertThrows(ApiException.class,()->authorization.start(actor,Map.of("orderId","order_1"))).status);
+        assertEquals(403,assertThrows(ApiException.class,()->authorization.start(actor,Map.of("orderId","order_1"),H5Site.DEFAULT)).status);
         verifyNoInteractions(payments);
     }
 
@@ -120,7 +122,7 @@ class WechatAuthorizationTest {
         doReturn("wechat_fixture_openid").when(authorization).exchange("wx-code");
         when(crypto.encrypt("wechat_fixture_openid")).thenReturn("encrypted");
 
-        var result=controller.callback(null,flow.state,"wx-code",flow.cookie);
+        var result=controller.callback(null,flow.state,"wx-code",flow.cookie,new MockHttpServletRequest());
         assertEquals(303,result.getStatusCode().value());
         assertEquals("https://payments.example/mobile/#/pages/account/wechat-pay?orderId=order_1",
             result.getHeaders().getFirst(HttpHeaders.LOCATION));
@@ -128,10 +130,27 @@ class WechatAuthorizationTest {
         verify(payments).bind(actor.id(),"wx1234567890123456","encrypted",clock.millis());
     }
 
+    @Test void secondaryPaymentStateAndReturnAreBoundToOneOrigin() {
+        String origin = "https://www.junmaoclub.cn";
+        H5Site site = new H5Site(origin,"fixture","",true,true,false);
+        var flow = authorization.start(actor, Map.of("orderId","order_1"), site);
+        var query = URI.create((String)flow.data().get("url")).getQuery();
+        assertTrue(query.contains("redirect_uri=" + origin + "/api/v1/payments/wechat/oauth/callback&"));
+        String token = query.split("&state=")[1];
+        var capture=ArgumentCaptor.forClass(WechatIdentityMapper.State.class);
+        verify(payments).state(capture.capture());
+        var state = capture.getValue();
+        when(payments.get(state.stateHash)).thenReturn(state);
+        assertThrows(ApiException.class, () -> authorization.complete(null, token, null, flow.browserToken(), H5Site.DEFAULT));
+        assertEquals(origin + "/mobile/#/pages/account/wechat-pay?orderId=order_1&wechatPayAuth=expired",
+            authorization.complete(null, token, null, flow.browserToken(), site));
+        verify(authorization,never()).exchange(anyString());
+    }
+
     @Test void absentOrMismatchedBrowserProofCannotExchangeCode() {
         var flow=start();
-        assertEquals(403,assertThrows(ApiException.class,()->authorization.complete(null,flow.state,"wx-code",null)).status);
-        assertEquals(403,assertThrows(ApiException.class,()->authorization.complete(null,flow.state,"wx-code",Crypto.token())).status);
+        assertEquals(403,assertThrows(ApiException.class,()->authorization.complete(null,flow.state,"wx-code",null,H5Site.DEFAULT)).status);
+        assertEquals(403,assertThrows(ApiException.class,()->authorization.complete(null,flow.state,"wx-code",Crypto.token(),H5Site.DEFAULT)).status);
         verify(authorization,never()).exchange(anyString());
         verify(payments,never()).consume(anyString(),anyLong());
     }
@@ -139,10 +158,10 @@ class WechatAuthorizationTest {
     @Test void rejectsRevokedSessionAndCannotReuseState() {
         var flow=start();
         when(payments.get(flow.saved.stateHash)).thenReturn(flow.saved);
-        assertTrue(authorization.complete(null,flow.state,"wx-code",flow.cookie).endsWith("wechatPayAuth=expired"));
+        assertTrue(authorization.complete(null,flow.state,"wx-code",flow.cookie,H5Site.DEFAULT).endsWith("wechatPayAuth=expired"));
         when(users.session(actor.tokenHash())).thenReturn(session());
         flow.saved.consumed=true;
-        assertTrue(authorization.complete(null,flow.state,"wx-code",flow.cookie).endsWith("wechatPayAuth=expired"));
+        assertTrue(authorization.complete(null,flow.state,"wx-code",flow.cookie,H5Site.DEFAULT).endsWith("wechatPayAuth=expired"));
         verify(authorization,never()).exchange(anyString());
         verify(payments,never()).consume(anyString(),anyLong());
     }
@@ -155,7 +174,7 @@ class WechatAuthorizationTest {
         when(users.lockUser(actor.id())).thenReturn(new AuthMapper.User());
         doReturn("wechat_fixture_openid").when(authorization).exchange("wx-code");
 
-        assertTrue(authorization.complete(null,flow.state,"wx-code",flow.cookie).endsWith("wechatPayAuth=expired"));
+        assertTrue(authorization.complete(null,flow.state,"wx-code",flow.cookie,H5Site.DEFAULT).endsWith("wechatPayAuth=expired"));
         verify(payments,never()).bind(anyString(),anyString(),anyString(),anyLong());
     }
 
@@ -165,7 +184,7 @@ class WechatAuthorizationTest {
         when(payments.consume(flow.saved.stateHash,clock.millis())).thenReturn(1);
         when(users.session(actor.tokenHash())).thenReturn(session());
 
-        var result=controller.callback(null,flow.state,null,flow.cookie);
+        var result=controller.callback(null,flow.state,null,flow.cookie,new MockHttpServletRequest());
         assertEquals(303,result.getStatusCode().value());
         assertEquals("https://payments.example/mobile/#/pages/account/wechat-pay?orderId=order_1&wechatPayAuth=failed",
             result.getHeaders().getFirst(HttpHeaders.LOCATION));

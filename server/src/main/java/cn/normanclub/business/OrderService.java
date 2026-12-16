@@ -19,7 +19,7 @@ public class OrderService {
     private final LedgerMapper payments;private final LedgerService ledger;private final AuditService audit;private final OrderViews views;private final Clock clock;private final TaskService tasks;
     private final cn.normanclub.wallet.WalletService wallets;private final UserIdentityService identities;
     public OrderService(OrderMapper db,CatalogMapper catalog,CatalogService services,AuthMapper users,LedgerMapper payments,LedgerService ledger,AuditService audit,OrderViews views,Clock clock,TaskService tasks,PublicOrderPool pool,Crypto crypto,UserIdentityService identities,cn.normanclub.wallet.WalletService wallets){this.wallets=wallets;this.identities=identities;this.crypto=crypto;this.pool=pool;this.db=db;this.catalog=catalog;this.services=services;this.users=users;this.payments=payments;this.ledger=ledger;this.audit=audit;this.views=views;this.clock=clock;this.tasks=tasks;}
-    public void mayRead(Order o,Actor a){require(a.staff()||o.bossId.equals(a.id())||db.members(o.id).stream().anyMatch(m->m.playerId.equals(a.playerId()))||("waiting".equals(o.status)&&Objects.equals(o.preferredPlayerId,a.playerId())&&a.playerId()!=null),403,"无权查看该订单");}
+    public void mayRead(Order o,Actor a){if(a.staff())a.requireClub(o.clubId);require(a.staff()||o.bossId.equals(a.id())||db.members(o.id).stream().anyMatch(m->m.playerId.equals(a.playerId()))||("waiting".equals(o.status)&&Objects.equals(o.preferredPlayerId,a.playerId())&&a.playerId()!=null&&catalog.certificate(a.playerId(),o.clubId,o.serviceType,o.gameId)!=null),403,"无权查看该订单");}
     public Map<String,Object> get(Actor a,String id){Order o=db.order(Inputs.identifier(id));require(o!=null,404,"订单不存在");mayRead(o,a);return views.view(o,a);}
     public List<Map<String,Object>> list(Actor a,Map<String,String> filter){
         require(Set.of("scope","status","serviceType","gameId","query","refund").containsAll(filter.keySet()),400,"筛选条件不受支持");
@@ -33,10 +33,10 @@ public class OrderService {
         if(memberHall)require(!qualifications.isEmpty(),403,"尚未取得接单资格");
         String query=filter.get("query")==null?null:Inputs.like(filter.get("query"));
         Profile receiver=memberHall?catalog.profile(a.playerId()):null;
-        Set<String> permissions=receiver!=null&&receiver.approved?qualifications.stream().map(q->q.serviceType+":"+q.gameId).collect(java.util.stream.Collectors.toSet()):Set.of();
-        List<Order> source=hall?pool.orders():db.list(a.staff(),false,a.id(),a.playerId(),type,game,status,refund,query);
+        Set<String> permissions=receiver!=null&&receiver.approved?qualifications.stream().map(q->q.clubId+":"+q.serviceType+":"+q.gameId).collect(java.util.stream.Collectors.toSet()):Set.of();
+        List<Order> source=hall?pool.orders():db.list(a.clubId(),a.staff(),false,a.id(),a.playerId(),type,game,status,refund,query);
         String term=filter.getOrDefault("query","").trim().toLowerCase(Locale.ROOT);
-        List<Order> selected=source.stream().filter(o->!hall||((a.staff()||(!o.bossId.equals(a.id())&&permissions.contains(o.serviceType+":"+o.gameId)))
+        List<Order> selected=source.stream().filter(o->!hall||((a.staff()&&a.clubId().equals(o.clubId)||(!a.staff()&&!o.bossId.equals(a.id())&&permissions.contains(o.clubId+":"+o.serviceType+":"+o.gameId)))
             &&(type==null||type.equals(o.serviceType))&&(game==null||game.equals(o.gameId))&&(status==null||status.equals(o.status))&&(refund==null||refund.equals(o.refundStatus))
             &&(term.isEmpty()||(o.id+" "+o.bossName+" "+o.playerName+" "+o.gameName).toLowerCase(Locale.ROOT).contains(term))))
             .sorted(Comparator.comparingLong((Order o)->o.createdAt).reversed()).limit(500).toList();
@@ -51,13 +51,15 @@ public class OrderService {
         String type=in.has("serviceType")?CatalogService.type(in.text("serviceType",1,12)):"hourly",gameId=in.text("gameId",1,24),region=in.text("region",1,40),productId=in.optional("productId",48);
         require(!in.has("playerId")||!productId.isEmpty(),400,"指定护航者需要选择平台商品");
         Map<String,Object> game=CatalogService.game(gameId);require(((List<?>)game.get("regions")).contains(region),400,"请选择有效游戏区服");int quantity=in.integer("quantity",1,8),copies=in.has("copies")?in.integer("copies",1,99):1;
-        if(in.has("task"))in.text("task",1,200);
+
+        if(in.has("task"))in.text("task",1,200); // Legacy clients can send only bounded text.
         // Legacy public-order requests also resolve an official catalog item; client price is never used.
         if(productId.isEmpty())productId="club-"+type+"-"+gameId;
         Product product=catalog.lockProduct(Inputs.identifier(productId));require(product!=null&&product.active,409,"商品已下架或不存在");
+        var club=services.activeClub(product.clubId);
         require(product.gameId.equals(gameId)&&product.serviceType.equals(type),400,"商品游戏或服务类型不一致");
         boolean escort=type.equals("escort");
-        if(escort)require(quantity==1,400,"每份护航按一次约定任务计价");else require(copies==1,400,"组队订单只需选择服务时长，不支持购买份数");
+        if(escort)require(quantity==1,400,"护航按份计价");else require(copies==1,400,"组队订单只需选择服务时长，不支持购买份数");
         String phone=in.optional("contactPhone",24),wechat=in.optional("contactWechat",64);
         if(!in.has("contactWechat")){
             var owner=users.user(a.id());
@@ -65,20 +67,23 @@ public class OrderService {
         }
         String digits=phone.replaceAll("[^0-9]","");
         require(phone.matches("\\+?[0-9][0-9 -]{5,23}")&&digits.length()>=7&&digits.length()<=15,400,"请填写有效联系电话（手机或座机）");
-        Order o=new Order();o.id=Crypto.id("NC_");o.productId=product.id;o.productTitle=ClubBrand.catalogTitle(product.title);o.bossId=a.id();o.bossName=a.name();o.gameId=gameId;o.gameName=(String)game.get("name");o.region=region;o.serviceType=type;o.task=escort?product.task:"";o.unitPrice=product.price;o.quantity=quantity;o.copies=copies;o.amount=Math.multiplyExact(Math.multiplyExact(o.unitPrice,quantity),copies);o.commissionBps=2000;o.memberCommission=true;o.earnings=CommissionAmounts.net(o.amount,o.commissionBps);o.status="unpaid";o.refundStatus="none";o.note=in.optional("note",200);o.contactPhoneEnc=crypto.encrypt(phone);o.contactWechatEnc=wechat.isEmpty()?null:crypto.encrypt(wechat);o.createdAt=clock.millis();o.expiresAt=o.createdAt+600_000;
+        Order o=new Order();o.id=Crypto.id("NC_");o.clubId=club.id;o.clubName=club.name;o.productId=product.id;o.productTitle=Actor.OFFICIAL.equals(club.id)?ClubBrand.catalogTitle(product.title):product.title;o.bossId=a.id();o.bossName=a.name();o.gameId=gameId;o.gameName=(String)game.get("name");o.region=region;o.serviceType=type;o.task="";o.unitPrice=product.price;o.quantity=quantity;o.copies=copies;o.amount=Math.multiplyExact(Math.multiplyExact(o.unitPrice,quantity),copies);o.commissionBps=2000;o.memberCommission=true;o.earnings=CommissionAmounts.net(o.amount,o.commissionBps);o.status="unpaid";o.refundStatus="none";o.note=in.optional("note",200);o.contactPhoneEnc=crypto.encrypt(phone);o.contactWechatEnc=wechat.isEmpty()?null:crypto.encrypt(wechat);o.createdAt=clock.millis();o.expiresAt=o.createdAt+600_000;
         String account=in.optional("gameAccount",80);
         require(account.codePoints().noneMatch(Character::isISOControl),400,"游戏ID不能包含控制字符");
         o.gameAccountEnc=account.isEmpty()?null:crypto.encrypt(account);
         if(in.has("playerId")){
-            Profile invitee=services.lockInvitee(in.text("playerId",1,48),a.id(),type,gameId);
+            Profile invitee=services.lockInvitee(in.text("playerId",1,48),a.id(),type,gameId,o.clubId);
             o.preferredPlayerId=invitee.id;o.preferredPlayerName=invitee.name;
         }
+        // activeClub locks partner terms for this checkout. Retries return the original order.
+        o.platformBps=club.platformBps;
         db.insert(o);
         Request record=new Request();record.ownerId=a.id();record.requestKey=requestKey;record.requestHash=hash;record.orderId=o.id;record.createdAt=clock.millis();db.requestInsert(record);
         tasks.enqueue("CLOSE_ORDER",o.id,o.expiresAt);event(o,a.name(),"订单已创建",null);audit.record(a.name(),"创建订单",o.id,o.gameName+" · "+o.amount+" 分");return views.view(o,a);
     }
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED) public Map<String,Object> act(Actor a,String id,String action,Map<String,Object> body){
         Order o=db.lock(Inputs.identifier(id));require(o!=null,404,"订单不存在");
+        if(a.staff())a.requireClub(o.clubId);
         switch(action){
             case "pay" -> throw new ApiException(503,"支付渠道尚未接入，请通过支付尝试接口查询渠道状态");
             case "release" -> {
@@ -110,10 +115,6 @@ public class OrderService {
                 Inputs in = new Inputs(body,"note","taskCompleted");
                 lead(o,a);
                 require(o.status.equals("serving")&&!frozen(o),409,"当前无法提交完成");
-                if(o.serviceType.equals("escort")){
-                    require(in.bool("taskCompleted"),400,"请确认任务已经达成");
-                    o.taskCompleted = true;
-                }
                 String legacyNote = in.optional("note",200);
                 o.status = "confirming";
                 long submittedAt=event(o,o.playerName,OrderMapper.COMPLETION_SUBMITTED_EVENT,legacyNote.isEmpty()?null:legacyNote);
@@ -201,15 +202,20 @@ public class OrderService {
     private void owner(Order o,Actor a){a.user();require(o.bossId.equals(a.id()),403,"只能操作自己下单的订单");}
     private void lead(Order o,Actor a){a.user();require(Objects.equals(o.playerId,a.playerId())&&a.playerId()!=null,403,"仅接单负责人可以操作");}
     private void validMember(Order o,Profile p){
-        require(p!=null&&p.available,403,"该成员当前未获平台允许接单");
-        require(catalog.activeAccount(p.userId)>0&&!p.userId.equals(o.bossId)&&services.qualified(p,o.serviceType,o.gameId),403,"当前账号不可用、资格不匹配或为下单用户本人");
+        var cert=p==null?null:catalog.certificate(p.id,o.clubId,o.serviceType,o.gameId);
+        require(cert!=null&&cert.available,403,"该成员未获得本俱乐部的接单资格或已被禁止接单");
+        p.commissionBps=cert.commissionBps;
+        require(catalog.activeAccount(p.userId)>0&&!p.userId.equals(o.bossId)&&p.approved,403,"当前账号不可用、资格不匹配或为下单用户本人");
     }
     private void add(Order o,Profile p,int position){Member m=new Member();m.orderId=o.id;m.playerId=p.id;m.name=p.name;m.position=position;m.commissionBps=o.memberCommission?p.commissionBps:null;db.addMember(m);}
     public long event(Order o,String actor,String label,String note){Event e=new Event();e.id=Crypto.id("ev_");e.orderId=o.id;e.at=clock.millis();e.actor=actor;e.label=label;e.note=note;db.event(e);return e.at;}
     @Transactional public Map<String,Object> grab(Actor a,Map<String,Object> body){
         a.user();Inputs in=new Inputs(body,"serviceType","gameId");String type=CatalogService.type(in.text("serviceType",1,12)),game=in.optional("gameId",24);if(!game.isEmpty())CatalogService.game(game);
-        Profile p=catalog.profile(a.playerId());require(p!=null&&p.available&&p.approved,409,"请确认已入驻且平台已允许接单");
-        for(Order candidate:pool.orders())if(!candidate.bossId.equals(a.id())&&type.equals(candidate.serviceType)&&(game.isEmpty()||game.equals(candidate.gameId))&&services.qualified(p,type,candidate.gameId)){
+        Profile p=catalog.profile(a.playerId());
+        var allowed=catalog.qualifications(a.playerId()).stream().filter(q->q.available&&type.equals(q.serviceType))
+            .map(q->q.clubId+":"+q.gameId).collect(java.util.stream.Collectors.toSet());
+        require(p!=null&&!allowed.isEmpty()&&p.approved,409,"请确认已入驻且平台已允许接单");
+        for(Order candidate:pool.orders())if(!candidate.bossId.equals(a.id())&&type.equals(candidate.serviceType)&&(game.isEmpty()||game.equals(candidate.gameId))&&allowed.contains(candidate.clubId+":"+candidate.gameId)){
             Order current=db.lock(candidate.id);
             if(current==null||!current.status.equals("waiting")||current.paidAt==null||current.preferredPlayerId!=null||current.playerId!=null||frozen(current))continue;
             return act(a,current.id,"accept",Map.of());

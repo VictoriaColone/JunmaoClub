@@ -152,11 +152,15 @@ public class AuthService {
         AuthMapper.Staff staff=db.staffByUsername(normalized);
         String verifiedHash=staff==null?dummyHash:staff.passwordHash;
         boolean correct=passwords.matches(password,verifiedHash);
-        if(!correct||staff==null||staff.disabled){abuse.loginFailed(ip);throw new cn.normanclub.common.ApiException(401,"账号或密码不正确");}
-        staff=db.lockStaff(staff.id);require(staff!=null&&!staff.disabled&&Crypto.equal(verifiedHash,staff.passwordHash),401,"账号或密码不正确");
+        if(correct && staff!=null && "pending".equals(staff.clubStatus))
+            throw new cn.normanclub.common.ApiException(403,"俱乐部入驻申请正在审核，通过后即可登录");
+        if(!correct||!enabled(staff)){abuse.loginFailed(ip);throw new cn.normanclub.common.ApiException(401,"账号或密码不正确");}
+        staff=db.lockStaff(staff.id);require(enabled(staff)&&Crypto.equal(verifiedHash,staff.passwordHash),401,"账号或密码不正确");
         db.clearChallenges(staff.id);
         audit.record(staff.name,"管理员登录",staff.id,"账号密码验证成功");
-        return issue(staff.id,staff.name,staff.role,null,false);
+        Login login=issue(staff.id,staff.name,staff.role,null,false);
+        login.session().putAll(clubInfo(staff));
+        return login;
     }
     Login issue(String id,String name,String role,String playerId,boolean bearer) {
         boolean staff=!role.equals("user");String audience=staff?"staff":"user",token=Crypto.token(),csrf=Crypto.token();long seconds=staff?28_800:604_800;
@@ -169,8 +173,8 @@ public class AuthService {
         if(s.expiresAt<=clock.millis()||(audience.equals("staff")&&clock.millis()-s.lastSeenAt>1_800_000)){db.logout(s.tokenHash);return null;}
         Actor actor;
         if(audience.equals("staff")){
-            AuthMapper.Staff staff=db.staff(s.accountId);if(staff==null||staff.disabled||bearer)return null;
-            actor=new Actor(staff.id,staff.name,staff.role,null,s.tokenHash,audience,false);
+            AuthMapper.Staff staff=db.staff(s.accountId);if(!enabled(staff)||bearer)return null;
+            actor=new Actor(staff.id,staff.name,staff.role,null,s.tokenHash,audience,false,staff.clubId);
         }else{
             AuthMapper.User user=db.user(s.accountId);if(user==null||user.disabled)return null;Rows.Profile p=catalog.byUser(user.id);
             actor=new Actor(user.id,user.name,"user",p==null?null:p.id,s.tokenHash,audience,bearer);
@@ -180,7 +184,13 @@ public class AuthService {
     public void csrf(Actor actor,String csrf) {
         AuthMapper.Session s=db.session(actor.tokenHash());require(s!=null&&csrf!=null&&Crypto.equal(s.csrfHash,Crypto.sha256(csrf)),403,"请求校验已失效，请刷新页面后重试");
     }
-    public Map<String,Object> current(Actor actor) {return map("token","","userId",actor.id(),"name",actor.name(),"role",actor.role(),"playerId",actor.playerId());}
+    private boolean enabled(AuthMapper.Staff staff) {
+        return staff!=null&&!staff.disabled&&("active".equals(staff.clubStatus)||"paused".equals(staff.clubStatus));
+    }
+    private Map<String,Object> clubInfo(AuthMapper.Staff staff) {
+        return map("clubId",staff.clubId,"clubNo",staff.clubNo,"clubName",staff.clubName,"official",Actor.OFFICIAL.equals(staff.clubId),"clubStatus",staff.clubStatus);
+    }
+    public Map<String,Object> current(Actor actor) {var session=map("token","","userId",actor.id(),"name",actor.name(),"role",actor.role(),"playerId",actor.playerId()); if(actor.staff())session.putAll(clubInfo(db.staff(actor.id())));return session;}
     public Map<String,Object> registrationContact(Actor actor) {
         actor.user();AuthMapper.Identity identity=db.phoneByUser(actor.id());
         return map("userId",actor.id(),"phone",identity==null?"":crypto.decrypt(identity.subjectCipher));

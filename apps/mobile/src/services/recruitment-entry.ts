@@ -2,6 +2,7 @@ import { ref } from 'vue';
 import { accountServiceAvailable, api, useIdentity } from '../store';
 import { recruitmentUrl } from './club-flow';
 import { recruitmentEligibility } from './recruitment-eligibility';
+import { orderNeedsSupport, showOrderSupport } from './order-platform';
 
 export function useRecruitmentEntry() {
   const identity=useIdentity();
@@ -11,6 +12,7 @@ export function useRecruitmentEntry() {
     if(checking.value)return;
     checking.value=true;
     try {
+      if(orderNeedsSupport()){await showOrderSupport();return;}
       if(!accountServiceAvailable)throw new Error('请在已连接服务的用户端发起招募。');
       if(!identity.session)await identity.restore();
       const owner=identity.session?.userId;

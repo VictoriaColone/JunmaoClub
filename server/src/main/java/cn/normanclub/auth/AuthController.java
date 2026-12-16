@@ -1,5 +1,6 @@
 package cn.normanclub.auth;
 
+import cn.normanclub.config.H5Site;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Locale;
@@ -47,7 +48,7 @@ public class AuthController {
     @GetMapping("/contact") ApiResponse<?> contact(@AuthenticationPrincipal Actor actor,HttpServletRequest r){return ApiResponse.ok(auth.registrationContact(actor),r);}
     @GetMapping("/phone/channels") ApiResponse<?> phoneChannels(HttpServletRequest r){
         H5PhoneLoginAvailability h5=h5Phone.getIfAvailable();
-        return ApiResponse.ok(Map.of("wechatMini",miniPhone.enabled(),"h5",h5!=null&&h5.enabled(),"sms",auth.phoneLoginSmsEnabled()),r);
+        return ApiResponse.ok(Map.of("wechatMini",miniPhone.enabled(),"h5",h5!=null&&h5.enabled()&&H5Site.current(r).phoneEnabled(),"sms",auth.phoneLoginSmsEnabled()),r);
     }
     @PostMapping("/phone/wechat-mini") ApiResponse<?> phoneWechatMini(@RequestBody Map<String,Object> body,HttpServletRequest r){
         require("mini-program".equals(r.getHeader("X-Client-Type")),400,"请在微信小程序中登录");
@@ -66,7 +67,7 @@ public class AuthController {
         var login=auth.verifiedPhoneLogin(phone,"mini-program".equals(client));cookies(login,response);
         return ApiResponse.ok(login.session(),r);
     }
-    @GetMapping("/wechat/channels") ApiResponse<?> wechatChannels(HttpServletRequest r){return ApiResponse.ok(wechat.channels(),r);}
+    @GetMapping("/wechat/channels") ApiResponse<?> wechatChannels(HttpServletRequest r){return ApiResponse.ok(wechat.channels(H5Site.current(r)),r);}
     @GetMapping("/wechat/customer-service") ApiResponse<?> wechatCustomerService(HttpServletRequest r){
         return ApiResponse.ok(customerService.info(abuse.ip(r)),r);
     }
@@ -104,14 +105,14 @@ public class AuthController {
     }
     @GetMapping("/wechat/h5/callback") ResponseEntity<Void> wechatH5Callback(@RequestParam(required=false)String state,@RequestParam(required=false)String code,
             @CookieValue(name=WechatLoginService.BROWSER_COOKIE,required=false)String browser,HttpServletRequest r,HttpServletResponse response){
-        var result=wechat.h5Callback(state,browser,code,abuse.ip(r));
+        var result=wechat.h5Callback(state,browser,code,abuse.ip(r),H5Site.current(r));
         if(result.consumed())wechatFlowCookie("",0,response);
         if(result.login()!=null)cookies(result.login(),response);
         return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION,result.location()).header("Referrer-Policy","no-referrer").build();
     }
 
     private ApiResponse<?> beginWechatH5(Actor actor,String smsCode,HttpServletRequest r,HttpServletResponse response){
-        var authorization=wechat.h5Authorize(actor,smsCode,abuse.ip(r),r.getHeader(HttpHeaders.ORIGIN));
+        var authorization=wechat.h5Authorize(actor,smsCode,abuse.ip(r),r.getHeader(HttpHeaders.ORIGIN),H5Site.current(r));
         wechatFlowCookie(authorization.browserToken(),WechatLoginService.STATE_SECONDS,response);
         return ApiResponse.ok(Map.of("url",authorization.url()),r);
     }

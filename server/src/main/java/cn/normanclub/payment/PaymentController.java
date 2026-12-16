@@ -1,5 +1,6 @@
 package cn.normanclub.payment;
 
+import cn.normanclub.config.H5Site;
 import java.util.Map;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -19,7 +20,7 @@ public class PaymentController {
     private final PaymentService payments;private final WechatAuthorization wechat;public PaymentController(PaymentService payments,WechatAuthorization wechat){this.payments=payments;this.wechat=wechat;}
     @PostMapping("/payments/wechat/authorize") ApiResponse<?> authorize(@AuthenticationPrincipal Actor actor,
             @RequestBody Map<String,Object> body,HttpServletRequest request,HttpServletResponse response){
-        var start=wechat.start(actor,body);
+        var start=wechat.start(actor,body,H5Site.current(request));
         if(start.browserToken()!=null){
             response.addHeader(HttpHeaders.SET_COOKIE,paymentFlowCookie(start.browserToken(),WechatAuthorization.STATE_SECONDS));
         }
@@ -27,8 +28,8 @@ public class PaymentController {
     }
     @GetMapping("/payments/wechat/oauth/callback") ResponseEntity<?> callback(@AuthenticationPrincipal Actor actor,
             @RequestParam(required=false) String state,@RequestParam(required=false) String code,
-            @CookieValue(value=WechatAuthorization.BROWSER_COOKIE,required=false) String browserToken){
-        String location=wechat.complete(actor,state,code,browserToken);
+            @CookieValue(value=WechatAuthorization.BROWSER_COOKIE,required=false) String browserToken, HttpServletRequest request){
+        String location=wechat.complete(actor,state,code,browserToken,H5Site.current(request));
         return ResponseEntity.status(303).header(HttpHeaders.LOCATION,location).header("Referrer-Policy","no-referrer")
             .header(HttpHeaders.SET_COOKIE,paymentFlowCookie("",0)).build();
     }
@@ -36,10 +37,15 @@ public class PaymentController {
         return ResponseCookie.from(WechatAuthorization.BROWSER_COOKIE,value).httpOnly(true).secure(true).sameSite("Lax")
             .path("/api/v1/payments/wechat/oauth/callback").maxAge(seconds).build().toString();
     }
-    @GetMapping("/payments/channels") ApiResponse<?> channels(HttpServletRequest r){return ApiResponse.ok(payments.channels(),r);}
+    @GetMapping("/payments/channels") ApiResponse<?> channels(HttpServletRequest r){
+        H5Site site = H5Site.current(r);
+        return ApiResponse.ok(payments.channels().stream()
+            .filter(row -> site.allowsPayment((String) row.get("channel"))).toList(), r);
+    }
     @GetMapping("/orders/{id}/payment-attempts") ApiResponse<?> attempts(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){return ApiResponse.ok(payments.attempts(a,id),r);}
     @PostMapping("/orders/{id}/payment-attempts") ApiResponse<?> create(@AuthenticationPrincipal Actor a,@PathVariable String id,@RequestBody Map<String,Object> body,@RequestHeader(value="Idempotency-Key",required=false)String key,HttpServletRequest r){
         String channel = new Inputs(body,"channel","code").text("channel",1,24);
+        require(H5Site.current(r).allowsPayment(channel),403,"该站点尚未开放此支付方式");
         require(!WechatVirtualPaymentGateway.CHANNEL.equals(channel) || "mini-program".equals(r.getHeader("X-Client-Type")),
             400, "请在微信小程序内付款");
         return ApiResponse.ok(payments.create(a,id,body,key,(String)r.getAttribute("verifiedClientIp")),r);

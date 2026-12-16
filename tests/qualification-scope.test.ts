@@ -6,7 +6,7 @@ function fixture(){
  const login=(role:string,accountId?:string)=>server.dispatch('POST','/v1/auth/mock-login',{role,accountId}).data as Session;
  const user=login('user','u-boss'),buyer=login('user','u-p7'),admin=login('admin');
  const call=<T>(session:Session,method:string,path:string,body?:unknown)=>server.dispatch(method,path,method==='POST'&&path==='/v1/orders'?{contactPhone:'13800000000',...(body as object)}:body,session.token).data as T;
- const apply=(type:ServiceType,game:string)=>call<Application>(user,'POST','/v1/applications',{memberNickname:'专属入驻名',memberPhone:'13800000000',serviceType:type,gameIds:[game],introduction:'申请该游戏该服务的独立资格，参加专项考核。'});
+ const apply=(type:ServiceType,game:string)=>call<Application>(user,'POST','/v1/applications',{clubId:'000001',clubName:'君茂电竞',memberNickname:'专属入驻名',memberPhone:'13800000000',serviceType:type,gameIds:[game],introduction:'申请该游戏该服务的独立资格，参加专项考核。'});
  const approve=(a:Application)=>{call(admin,'POST',`/v1/admin/applications/${a.id}/review`,{status:'assessment',note:'资料审核通过，安排独立考核'});call(admin,'POST',`/v1/admin/applications/${a.id}/review`,{status:'approved',score:90,note:'该游戏该服务专项考核通过'});};
  return {storage,server,user,buyer,admin,call,apply,approve,profile:()=>server.read().players.find(p=>p.id==='p0')!};
 }
@@ -30,7 +30,7 @@ for(const game of ['delta','valorant','lol'])for(const type of ['hourly','escort
 });
 
 test('每项申请只能提交一个游戏，未提供明确游戏授权的客户端档案不推导接单资格',()=>{
- const f=fixture();assert.throws(()=>f.call(f.user,'POST','/v1/applications',{memberNickname:'专属入驻名',memberPhone:'13800000000',serviceType:'hourly',gameIds:['delta','lol'],introduction:'多游戏必须拆成独立申请才能分别考核。'}),/一个.*游戏/);
+ const f=fixture();assert.throws(()=>f.call(f.user,'POST','/v1/applications',{clubId:'000001',clubName:'君茂电竞',memberNickname:'专属入驻名',memberPhone:'13800000000',serviceType:'hourly',gameIds:['delta','lol'],introduction:'多游戏必须拆成独立申请才能分别考核。'}),/一个.*游戏/);
  const p={...f.profile(),approved:true,qualifications:['hourly'] as ServiceType[],gameIds:['delta'],qualificationGames:undefined};assert.deepEqual(qualifiedGames(p,'hourly'),[]);assert.equal(canServe(p,'hourly','delta'),false);
 });
 

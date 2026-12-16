@@ -5,7 +5,7 @@ import { qualifiedGames, type EscortProfile, type Game, type ServiceType } from 
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import EscortAvatar from './EscortAvatar.vue';
 import { api, useIdentity } from '../store';
-import { escortStatus } from '../services/escort-catalog';
+import { escortStatus, memberClubs } from '../services/escort-catalog';
 import { useButtonKeys } from '../services/button-keys';
 import { copyGesture } from '../services/display';
 
@@ -26,6 +26,9 @@ let keyboardRoot:HTMLElement|undefined;
 const visible = computed(() => members.value.filter(member => member.id !== identity.session?.playerId
   && props.games.some(game => (props.gameId === 'all' || game.id === props.gameId)
     && qualifiedGames(member,props.serviceType).includes(game.id))));
+function clubNames(member:EscortProfile){
+  return memberClubs(member,props.gameId,props.serviceType).join('、');
+}
 function gameNames(member:EscortProfile) {
   const ids=qualifiedGames(member,props.serviceType);
   return props.games.filter(game=>ids.includes(game.id)).map(game=>game.name).join(' · ');
@@ -141,7 +144,7 @@ function detail(member:EscortProfile) {
       <view class="directory-track" :class="{single:visible.length===1}">
         <view v-for="member in visible" :id="anchor(member.id)" :key="member.id" class="directory-member"
           role="button" tabindex="0" hover-class="club-card-pressed" :hover-stay-time="70"
-          :aria-label="'查看'+member.name+'的成员详情，'+escortStatus(member)+'，'+gameNames(member)"
+          :aria-label="'查看'+member.name+'的成员详情，'+escortStatus(member)+'，'+clubNames(member)+'，'+gameNames(member)"
           @touchstart="copying.begin()" @tap="!copying.consume()&&detail(member)">
           <view class="member-top">
             <EscortAvatar :profile="member"/>
@@ -152,6 +155,10 @@ function detail(member:EscortProfile) {
             <VoicePlayer compact v-if="member.voiceUrl" :url="member.voiceUrl" :duration="member.voiceDurationMs"/>
           </view>
           <view class="member-info">
+            <view v-if="clubNames(member)" class="member-clubs">
+              <text class="clubs-label">俱乐部</text>
+              <text class="clubs-list" @longpress.stop="copying.hold(clubNames(member))">{{clubNames(member)}}</text>
+            </view>
             <text class="directory-bio">{{member.bio||'暂未填写个人简介'}}</text>
           </view>
         </view>
@@ -193,6 +200,9 @@ function detail(member:EscortProfile) {
 }
 .directory-status.available { color:var(--club-primary); }
 .member-info { flex:1; width:100%; }
+.member-clubs { display:flex;align-items:baseline;gap:7px;font-size:12px;line-height:1.6; }
+.clubs-label { flex:none;color:var(--club-secondary); }
+.clubs-list { min-width:0;color:var(--club-purple);overflow-wrap:anywhere; }
 .directory-bio { display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; margin-top:4px; overflow-wrap:anywhere; line-height:1.45; }
 .directory-state { padding:17px 14px; border:1px solid var(--club-border); border-radius:var(--club-radius); line-height:1.55; background:var(--club-surface); }
 .directory-retry { display:block; min-height:44px; padding:0 10px; color:var(--club-primary); }

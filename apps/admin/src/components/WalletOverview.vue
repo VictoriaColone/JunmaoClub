@@ -5,26 +5,42 @@ import { ApiError, money, type AdminWalletOverview } from '@stellar/core';
 import { api, useStaff } from '../store';
 import VirtualSettlementDesk from './VirtualSettlementDesk.vue';
 import WithdrawalDesk from './WithdrawalDesk.vue';
+import ClubReports from './ClubReports.vue';
 
-const props = defineProps<{ pendingWithdrawals?: number; readonly?: boolean }>();
+const props = defineProps<{ pendingWithdrawals?: number; readonly?: boolean; showPlatformProfit?: boolean }>();
 const emit = defineEmits<{ expired: []; pendingCount: [count: number] }>();
 const staff = useStaff();
-const sections = [
-  { id: 'platform', label: '平台收益' },
+const sections = computed(() => [
+  { id: 'platform', label: props.showPlatformProfit ? '平台收益' : '订单汇总' },
   { id: 'members', label: '打手收益' },
-] as const;
+] as const);
 const statuses = [
   { key: 'balance', label: '余额' },
   { key: 'withdrawing', label: '提现中' },
   { key: 'withdrawn', label: '已提现' },
 ] as const;
-const active = ref<(typeof sections)[number]['id']>('platform');
+const active = ref<(typeof sections.value)[number]['id']>('platform');
 const overview = ref<AdminWalletOverview | null>(null);
 const loading = ref(false);
 const loadError = ref('');
 const settlementOpen = ref(false);
+const revenueOpen = ref(false);
+const sources=computed(()=>{
+  const summary=overview.value;
+  const labels={h5:'H5',mini:'小程序',unknown:'未识别'};
+  return (['h5','mini','unknown'] as const).flatMap(source=>{
+    const profit=summary?.platform.sources?.find(row=>row.source===source);
+    const funds=summary?.members.sources?.find(row=>row.source===source);
+    if(source==='unknown'&&!funds)return [];
+    const orderNet=profit?.orderNet??0,memberCost=profit?.memberCost??0;
+    return [{source,label:labels[source],amount:profit?.amount??0,orderNet,memberCost,profit:orderNet-memberCost,
+      balance:funds?.balance??0,withdrawing:funds?.withdrawing??0,withdrawn:funds?.withdrawn??0}];
+  });
+});
 const withdrawalsOpen = ref(false);
-const sectionLabel = computed(() => active.value === 'platform' ? '平台收益' : '打手收益');
+const sectionLabel = computed(() => sections.value.find(s=>s.id===active.value)?.label);
+const showNet = computed(() => props.showPlatformProfit ||
+  (overview.value?.platform.amount==null && !!overview.value?.platform.orderNet));
 const deskPendingCount = ref<number | null>(null);
 const pendingCount = computed(() => deskPendingCount.value ?? props.pendingWithdrawals ?? 0);
 function onPendingCount(count: number) {
@@ -65,6 +81,7 @@ watch(() => staff.session, () => {
   loadError.value = '';
   loading.value = false;
   settlementOpen.value = false;
+  revenueOpen.value = false;
   withdrawalsOpen.value = false;
   void load(1);
 });
@@ -103,13 +120,38 @@ onUnmounted(() => {
       <template v-if="active==='platform'">
         <div v-if="overview" class="panel wallet-platform">
           <dl class="wallet-metrics">
-            <div class="wallet-primary"><dt>平台收益</dt><dd>{{amount(overview.platform.profit)}}</dd></div>
-            <div><dt>订单净额</dt><dd>{{amount(overview.platform.orderNet)}}</dd></div>
+            <div v-if="props.showPlatformProfit" class="wallet-primary"><dt>平台收益</dt><dd>{{amount(overview.platform.profit)}}</dd></div>
+            <div :class="{'wallet-primary':!props.showPlatformProfit}">
+              <dt>{{showNet?'订单净额':'订单金额'}}</dt>
+              <dd>{{amount(showNet?overview.platform.orderNet:overview.platform.amount??0)}}</dd>
+            </div>
             <div><dt>打手报酬</dt><dd>{{amount(overview.platform.memberCost)}}</dd></div>
           </dl>
-          <p class="wallet-note">按已完成订单的实付金额扣除已确认退款和打手报酬计算，展示扣除支付手续费前的收益。</p>
+          <table v-if="overview.platform.sources" class="source-table" :aria-label="props.showPlatformProfit?'平台收益来源':'订单来源'">
+            <thead><tr>
+              <th scope="col">收益来源</th>
+              <th v-if="props.showPlatformProfit" scope="col">平台收益</th>
+              <th scope="col">{{showNet?'订单净额':'订单金额'}}</th>
+              <th scope="col">打手报酬</th>
+            </tr></thead>
+            <tbody><tr v-for="row in sources.filter(item=>item.source!=='unknown')" :key="row.source">
+              <th scope="row">{{row.label}}</th>
+              <td v-if="props.showPlatformProfit">{{amount(row.profit)}}</td>
+              <td>{{amount(showNet?row.orderNet:row.amount)}}</td>
+              <td>{{amount(row.memberCost)}}</td>
+            </tr></tbody>
+          </table>
+          <p v-if="props.showPlatformProfit" class="wallet-note">自营订单按实付金额扣除已确认退款和打手报酬，收益未扣支付手续费。</p>
         </div>
 
+        <div class="panel wallet-disclosure">
+          <button type="button" :aria-expanded="revenueOpen" aria-controls="wallet-revenue-details" @click="revenueOpen=!revenueOpen">
+            订单收益明细 <el-icon><component :is="revenueOpen?ArrowUp:ArrowDown"/></el-icon>
+          </button>
+          <div v-show="revenueOpen" id="wallet-revenue-details" class="wallet-disclosure-body">
+            <ClubReports v-if="revenueOpen" section="revenue" own :show-platform-profit="props.showPlatformProfit" @expired="emit('expired')"/>
+          </div>
+        </div>
         <div class="panel wallet-disclosure">
           <button type="button" :aria-expanded="settlementOpen" aria-controls="wallet-channel-progress"
             @click="settlementOpen=!settlementOpen">
@@ -129,16 +171,23 @@ onUnmounted(() => {
                 <dt>{{label}}</dt><dd>{{amount(overview.members[key])}}</dd>
               </div>
             </dl>
+            <table v-if="overview.members.sources" class="source-table" aria-label="打手收益来源">
+              <thead><tr><th scope="col">收益来源</th><th v-for="{key,label} in statuses" :key="key" scope="col">{{label}}</th></tr></thead>
+              <tbody><tr v-for="row in sources" :key="row.source">
+                <th scope="row">{{row.label}}</th><td v-for="{key} in statuses" :key="key">{{amount(row[key])}}</td>
+              </tr></tbody>
+            </table>
             <p class="wallet-note">余额包含待解冻报酬。提交后的提现金额计入提现中，确认付款后计入已提现。</p>
           </div>
 
           <section class="panel wallet-member-table" aria-labelledby="wallet-member-heading">
             <div class="panel-heading"><h2 id="wallet-member-heading">打手资金明细</h2></div>
             <table v-if="overview.members.items.length">
-              <thead><tr><th scope="col">打手</th><th v-for="{key,label} in statuses" :key="key" scope="col">{{label}}</th></tr></thead>
+              <thead><tr><th scope="col">打手</th><th scope="col">收益来源</th><th v-for="{key,label} in statuses" :key="key" scope="col">{{label}}</th></tr></thead>
               <tbody>
                 <tr v-for="member in overview.members.items" :key="member.playerId">
                   <th scope="row">{{member.name}}</th>
+                  <td>{{[member.hasH5&&'H5',member.hasMini&&'小程序',member.hasUnknown&&'未识别'].filter(Boolean).join('、')||'—'}}</td>
                   <td v-for="{key} in statuses" :key="key">{{amount(member[key])}}</td>
                 </tr>
               </tbody>
@@ -175,12 +224,17 @@ onUnmounted(() => {
 .wallet-sections>button{margin:0}
 .wallet-loading,.wallet-empty{margin:0;padding:20px;color:var(--el-text-color-regular)}
 .wallet-platform{padding:20px}
-.wallet-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+.wallet-metrics{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;margin:0}
 .wallet-metrics>div{display:grid;align-content:center;gap:7px;padding:14px;border:1px solid var(--el-border-color-lighter);border-radius:10px}
 .wallet-metrics dt{color:var(--el-text-color-regular);font-size:13px;line-height:1.5}
 .wallet-metrics dd{margin:0;color:var(--el-text-color-primary);font-size:clamp(17px,2vw,26px);font-variant-numeric:tabular-nums;font-weight:700;overflow-wrap:anywhere}
 .wallet-metrics>.wallet-primary{background:var(--el-color-primary-light-9);border-color:var(--el-color-primary-light-7)}
 .wallet-note{margin:12px 0 0;color:var(--el-text-color-regular);font-size:13px;line-height:1.6}
+.source-table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:14px;font-variant-numeric:tabular-nums;font-size:13px}
+.source-table th,.source-table td{text-align:right;padding:12px 14px;border-bottom:1px solid var(--club-border);overflow-wrap:anywhere}
+.source-table thead th{font-weight:500;color:var(--club-secondary);background:var(--club-raised)}
+.source-table th:first-child{text-align:left}
+@media(max-width:560px){.source-table th,.source-table td{padding:10px 4px;font-size:12px}.wallet-member-table{overflow-x:auto}.wallet-member-table table{min-width:460px}}
 .wallet-member-table table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px}
 .wallet-member-table th,.wallet-member-table td{padding:12px 16px;border-top:1px solid var(--el-border-color-lighter);line-height:1.5;text-align:right;overflow-wrap:anywhere}
 .wallet-member-table th:first-child{width:28%;text-align:left}

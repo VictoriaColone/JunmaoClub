@@ -1,6 +1,7 @@
 package cn.normanclub.wallet;
 
 import java.util.List;
+import cn.normanclub.business.RevenueSql;
 import org.apache.ibatis.annotations.*;
 
 @Mapper
@@ -13,9 +14,10 @@ public interface WalletMapper {
     class Withdrawal {public String id,userId,playerId,playerName,requestKey,channel,status,holderCipher,numberCipher,bankName,lastFour,reviewNote,paymentReference,paymentNote;public long amount,createdAt,updatedAt;public Long paidAt;}
     class Allocation {public String incomeId;public long amount;}
     class Entry {public String id,playerId,fundMode,kind,referenceId;public long amount,createdAt;}
-    class PlatformFunds {public long orderNet,memberCost;}
+    class PlatformFunds {public String source; public long amount,orderNet,memberCost;}
     class MemberFundTotals {public long balance,withdrawing,withdrawn,totalCount;}
-    class MemberFunds {public String playerId,name;public long balance,withdrawing,withdrawn;}
+    class SourceFunds {public String source;public long balance,withdrawing,withdrawn;}
+    class MemberFunds {public boolean hasH5,hasMini,hasUnknown;public String playerId,name;public long balance,withdrawing,withdrawn;}
     class SettlementReceipt {
         public String id,reference,sourceId,appId,offerId,payerScope,recordedBy;
         public long amount,allocated,paidAt,settledAt,recordedAt;
@@ -93,21 +95,10 @@ public interface WalletMapper {
     @Select("SELECT * FROM wallet_entry WHERE player_id=#{id} ORDER BY created_at DESC,id DESC LIMIT 100") List<Entry> entries(String id);
     @Update("UPDATE income_entry SET amount=#{amount},status=#{status},paid_at=#{paidAt} WHERE id=#{id}") void syncIncome(String id,int amount,String status,Long paidAt);
 
-    @Select("""
-        <script>
-        SELECT COALESCE(SUM(GREATEST(p.amount-CASE WHEN o.refund_status='refunded'
-                 THEN COALESCE(o.refund_amount,0) ELSE 0 END,0)),0) order_net,
-               COALESCE(SUM(o.earnings),0) member_cost
-        FROM club_order o
-        JOIN payment_attempt p ON p.id=o.payment_id AND p.order_id=o.id
-          AND p.user_id=o.boss_id AND p.amount=o.amount
-        WHERE o.status='completed' AND o.paid_at IS NOT NULL AND o.finished_at IS NOT NULL
-          AND p.status='paid' AND p.currency='CNY' AND p.transaction_id IS NOT NULL AND p.merchant_id IS NOT NULL
-          AND (p.channel=#{virtualChannel} OR p.channel IN
-            <foreach collection="cashChannels" item="channel" open="(" separator="," close=")">#{channel}</foreach>)
-        </script>
-        """) PlatformFunds platformFunds(@Param("cashChannels") List<String> cashChannels,
-            @Param("virtualChannel") String virtualChannel);
+    @Select("SELECT " + RevenueSql.SOURCE + " AS source, SUM(o.amount) amount, SUM(" + RevenueSql.NET + ") order_net,"
+        + " SUM(o.earnings) member_cost FROM club_order o " + RevenueSql.PAYMENT
+        + " WHERE o.club_id='official' AND " + RevenueSql.COMPLETED + " GROUP BY " + RevenueSql.SOURCE)
+    List<PlatformFunds> platformSources();
 
     String MEMBER_FUND_AMOUNTS = """
         COALESCE(SUM(CASE WHEN w.fund_mode='virtual_pending' THEN w.amount
@@ -121,10 +112,19 @@ public interface WalletMapper {
         + MEMBER_FUND_FILTER)
     MemberFundTotals memberFundTotals();
 
-    @Select("SELECT w.player_id,COALESCE(NULLIF(p.name,''),w.player_id) name," + MEMBER_FUND_AMOUNTS + """
-        FROM wallet_income w LEFT JOIN service_profile p ON p.id=w.player_id
-        """ + MEMBER_FUND_FILTER + """
-         GROUP BY w.player_id,p.name ORDER BY balance DESC,w.player_id LIMIT #{limit} OFFSET #{offset}
+    String MEMBER_ORIGIN = " FROM wallet_income w LEFT JOIN club_order o ON o.id=w.order_id " + RevenueSql.PAYMENT;
+
+    @Select("SELECT " + RevenueSql.SOURCE + " AS source," + MEMBER_FUND_AMOUNTS + MEMBER_ORIGIN
+        + MEMBER_FUND_FILTER + " GROUP BY " + RevenueSql.SOURCE)
+    List<SourceFunds> memberSources();
+
+    @Select("SELECT w.player_id,COALESCE(NULLIF(s.name,''),w.player_id) name,"
+        + " MAX(CASE WHEN " + RevenueSql.SOURCE + "='h5' THEN 1 ELSE 0 END) has_h5,"
+        + " MAX(CASE WHEN " + RevenueSql.SOURCE + "='mini' THEN 1 ELSE 0 END) has_mini,"
+        + " MAX(CASE WHEN " + RevenueSql.SOURCE + "='unknown' THEN 1 ELSE 0 END) has_unknown,"
+        + MEMBER_FUND_AMOUNTS + MEMBER_ORIGIN + " LEFT JOIN service_profile s ON s.id=w.player_id "
+        + MEMBER_FUND_FILTER + """
+         GROUP BY w.player_id,s.name ORDER BY balance DESC,w.player_id LIMIT #{limit} OFFSET #{offset}
         """)
     List<MemberFunds> memberFunds(@Param("limit") int limit,@Param("offset") long offset);
 

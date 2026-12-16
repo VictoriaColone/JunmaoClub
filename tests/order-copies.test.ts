@@ -17,15 +17,15 @@ for(const type of ['hourly','escort'] as ServiceType[])for(const privateOrder of
   const order=await f.buyer.createOrder({contactPhone:'13800000000',productId:product.id,serviceType:type,gameId:'valorant',region:'国服 · 华东',quantity,copies});
   assert.equal(f.server.read().orders.length,1);assert.equal(order.copies,copies);assert.equal(order.quantity,quantity);
   assert.equal(order.amount,product.price*quantity*copies);assert.equal(order.earnings,Math.floor(order.amount*.8));
-  assert.equal(orderUnits(order),type==='hourly'?'6小时':`${product.task} ×3`);
+  assert.equal(orderUnits(order),type==='hourly'?'6小时':`${product.title} ×3`);
   await f.buyer.act(order.id,'pay');
   if(privateOrder)retainLegacyInvitation(f.storage,order.id,f.member.session!.playerId!);
   const listed=await f.member.orders(privateOrder?{}:{scope:'hall'});assert.equal(listed.filter(o=>o.id===order.id).length,1);assert.equal(listed.find(o=>o.id===order.id)!.earnings,order.earnings);
   await f.member.act(order.id,'accept');await f.member.act(order.id,'start');
   if(type==='hourly'){
     assert.equal(totalOrderHours(order),6);
-  }else await assert.rejects(f.member.act(order.id,'finish',{note:'尚未全部完成',taskCompleted:false}),/指定任务/);
-  await f.member.act(order.id,'finish',{note:'已完成全部三份服务',taskCompleted:true});const completed=await f.buyer.act(order.id,'confirm');
+  }
+  await f.member.act(order.id,'finish',{});const completed=await f.buyer.act(order.id,'confirm');
   const team=completed.team;assert.equal(team.reduce((sum,m)=>sum+participantEarnings(completed,m.playerId),0),order.earnings);
   assert.equal((await f.member.wallet()).settlements.find(s=>s.orderIds.includes(order.id))?.amount,order.earnings);
 });

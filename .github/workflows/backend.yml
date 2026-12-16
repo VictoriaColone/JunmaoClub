@@ -2,7 +2,7 @@ name: Backend and HTTP frontend
 on:
   push:
     branches: [main]
-    paths: ['server/**', 'apps/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/backend.yml']
+    paths: ['server/**', 'apps/**', 'packages/**', 'scripts/**', 'deploy/public/**', 'tests/**', 'package*.json', '.github/workflows/backend.yml']
   pull_request:
 permissions:
   contents: read
@@ -23,6 +23,8 @@ jobs:
           --health-interval=10s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v6
+      - name: Check gateway isolation, WAF defaults and certificate handling
+        run: python3 -m unittest discover -s deploy/public -p 'test_*.py'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

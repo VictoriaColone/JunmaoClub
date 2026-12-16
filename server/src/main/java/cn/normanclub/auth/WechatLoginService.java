@@ -1,5 +1,6 @@
 package cn.normanclub.auth;
 
+import cn.normanclub.config.H5Site;
 import cn.normanclub.business.AuditService;
 import cn.normanclub.business.CatalogMapper;
 import cn.normanclub.business.PresenceUpdates;
@@ -75,8 +76,8 @@ public class WechatLoginService {
         tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
-    Map<String, Object> channels() {
-        return map("miniProgram", config.mini.enabled(), "h5", config.h5.enabled());
+    Map<String, Object> channels(H5Site site) {
+        return map("miniProgram", config.mini.enabled(), "h5", config.h5.enabled() && site.wechat());
     }
 
     boolean enabled() {
@@ -228,9 +229,9 @@ public class WechatLoginService {
         return binding!=null&&Crypto.equal(binding.subjectHash,subject(MINI_PROVIDER,miniAppId(),openId));
     }
 
-    Authorization h5Authorize(Actor bindingActor, String smsCode, String ip, String origin) {
-        require(config.h5.enabled(), 503, "微信网页登录尚未开放");
-        require(config.h5Origin.equals(origin), 403, "请在用户平台发起微信授权");
+    Authorization h5Authorize(Actor bindingActor, String smsCode, String ip, String origin, H5Site site) {
+        require(config.h5.enabled() && site.wechat(), 503, "微信网页登录尚未开放");
+        require(site.originOr(config.h5Origin).equals(origin), 403, "请在用户平台发起微信授权");
         abuse.limit("wechat-h5-ip", ip, 20, 60_000);
         if (bindingActor != null) {
             bindingActor.user();
@@ -241,13 +242,13 @@ public class WechatLoginService {
         String stateToken = Crypto.token();
         String browserToken = Crypto.token();
         var state = new WechatLoginStateMapper.State();
-        state.stateHash = Crypto.sha256(stateToken);
+        state.stateHash = Crypto.sha256(site.stateKey(stateToken));
         state.browserHash = Crypto.sha256(browserToken);
         state.accountId = bindingActor == null ? null : bindingActor.id();
         state.sessionHash = bindingActor == null ? null : bindingActor.tokenHash();
         state.expiresAt = clock.millis() + STATE_SECONDS * 1000;
         states.insert(state);
-        String callback = config.h5Origin + WechatLoginConfig.PUBLIC_CALLBACK_PATH;
+        String callback = site.originOr(config.h5Origin) + WechatLoginConfig.PUBLIC_CALLBACK_PATH;
         String scope = bindingActor != null ? "snsapi_userinfo" : "snsapi_base";
         String url = "https://open.weixin.qq.com/connect/oauth2/authorize?appid=" + config.h5.id()
             + "&redirect_uri=" + URLEncoder.encode(callback, StandardCharsets.UTF_8)
@@ -255,15 +256,15 @@ public class WechatLoginService {
         return new Authorization(url, browserToken);
     }
 
-    Callback h5Callback(String stateToken, String browserToken, String code, String ip) {
-        require(config.h5.enabled(), 503, "微信网页登录尚未开放");
+    Callback h5Callback(String stateToken, String browserToken, String code, String ip, H5Site site) {
+        require(config.h5.enabled() && site.wechat(), 503, "微信网页登录尚未开放");
         abuse.limit("wechat-h5-callback-ip", ip, 30, 60_000);
-        if (!token(stateToken) || !token(browserToken)) return callback(false, "error", null, false);
-        String stateHash = Crypto.sha256(stateToken);
+        if (!token(stateToken) || !token(browserToken)) return callback(site, false, "error", null, false);
+        String stateHash = Crypto.sha256(site.stateKey(stateToken));
         String browserHash = Crypto.sha256(browserToken);
         long now = clock.millis();
         var state = states.active(stateHash, browserHash, now);
-        if (state == null || states.consume(stateHash, browserHash, clock.millis()) != 1) return callback(false, "error", null, false);
+        if (state == null || states.consume(stateHash, browserHash, clock.millis()) != 1) return callback(site, false, "error", null, false);
         boolean binding = state.accountId != null;
         try {
             if (binding) {
@@ -271,13 +272,13 @@ public class WechatLoginService {
                 MiniProfile profile = bound.nickname() != null || bound.avatar() != null
                     ? new MiniProfile(bound.nickname(), bound.avatar()) : null;
                 bind(H5_PROVIDER, config.h5.id(), bound.openId(), state.accountId, state.sessionHash, false, profile, null);
-                return callback(true, "success", null, true);
+                return callback(site, true, "success", null, true);
             }
             String openId = provider.h5(code);
-            return callback(false, "success", login(H5_PROVIDER, config.h5.id(), openId, false), true);
+            return callback(site, false, "success", login(H5_PROVIDER, config.h5.id(), openId, false), true);
         } catch (ApiException e) {
             String result = e.status == 409 ? (binding ? "conflict" : "unbound") : "error";
-            return callback(binding, result, null, true);
+            return callback(site, binding, result, null, true);
         }
     }
 
@@ -290,8 +291,8 @@ public class WechatLoginService {
         return value != null && value.matches("[A-Za-z0-9_-]{43}");
     }
 
-    private Callback callback(boolean binding, String result, AuthService.Login login, boolean consumed) {
-        return new Callback(config.h5Origin + "/mobile/?" + (binding ? "wechatBind" : "wechatLogin") + "=" + result + "#/", login, consumed);
+    private Callback callback(H5Site site, boolean binding, String result, AuthService.Login login, boolean consumed) {
+        return new Callback(site.originOr(config.h5Origin) + "/mobile/?" + (binding ? "wechatBind" : "wechatLogin") + "=" + result + "#/", login, consumed);
     }
 
     private String subject(String channel, String appId, String openId) {

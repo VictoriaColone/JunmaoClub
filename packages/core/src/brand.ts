@@ -17,7 +17,8 @@ export function currentWelcomeSubtitle(subtitle: string) {
 
 export function currentClubProduct(product: Product): Product {
   if (product.sellerType !== 'club') return product;
-  const sellerName = currentClubName(product.sellerName);
+  if(product.clubId && product.clubId!=='official')return product;
+  const sellerName = '君茂电竞';
   const previousName = previousNames.find(name => product.title.startsWith(name + ' · '));
   const title = previousName
     ? CLUB_NAME + product.title.slice(previousName.length)

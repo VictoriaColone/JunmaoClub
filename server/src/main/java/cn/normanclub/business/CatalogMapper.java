@@ -6,6 +6,23 @@ import cn.normanclub.business.Rows.*;
 
 @Mapper
 public interface CatalogMapper {
+    class ClubOption {
+        public String id, clubNo, name;
+        @com.fasterxml.jackson.annotation.JsonIgnore public Integer platformBps;
+    }
+    @Select("SELECT id,club_no,name FROM operating_club WHERE status='active' ORDER BY CASE WHEN id='official' THEN 0 ELSE 1 END, name")
+    List<ClubOption> activeClubs();
+    @Select("SELECT id,club_no,name FROM operating_club WHERE id='official' AND status='active'")
+    ClubOption officialClub();
+    @Select("SELECT id,club_no,name,platform_bps FROM operating_club WHERE id=#{id} AND status='active' FOR UPDATE")
+    ClubOption lockActiveClub(String id);
+    @Select("SELECT id FROM operating_club WHERE club_no=#{number} AND status='active'") String activeClubId(String number);
+    @Insert("INSERT INTO club_member_setting(club_id,player_id) VALUES(#{club},#{id}) ON DUPLICATE KEY UPDATE club_id=#{club}")
+    void initSetting(String club,String id);
+    @Update("UPDATE club_member_setting SET available=#{available},commission_bps=#{bps} WHERE club_id=#{club} AND player_id=#{id}")
+    void updateSetting(String club,String id,boolean available,int bps);
+    @Delete("DELETE FROM service_qualification WHERE player_id=#{id} AND club_id=#{club}")
+    void revokeClub(String club,String id);
     class EscortSummary extends Profile { public boolean hasAvatar; public Integer voiceDurationMs; }
     class Enrollment { public String phoneCipher, nicknameKey; }
 
@@ -25,7 +42,7 @@ public interface CatalogMapper {
         SELECT v.clip FROM member_voice v JOIN service_profile p ON p.id=v.player_id
         JOIN club_user u ON u.id=p.user_id
         WHERE p.id=#{id} AND p.approved=TRUE AND u.disabled=FALSE
-          AND EXISTS (SELECT 1 FROM service_qualification q WHERE q.player_id=p.id)
+          AND EXISTS (SELECT 1 FROM service_qualification q JOIN operating_club c ON c.id=q.club_id AND c.status='active' WHERE q.player_id=p.id)
         """)
     Voice voice(String id);
     class Voice { public byte[] clip; }
@@ -51,19 +68,20 @@ public interface CatalogMapper {
         <if test="viewerId != null">AND p.user_id != #{viewerId}</if>
         <if test="id != null">AND p.id=#{id}</if>
         <if test="search != null">AND LOWER(p.name) LIKE #{search} ESCAPE '!'</if>
-        AND EXISTS (SELECT 1 FROM service_qualification q WHERE q.player_id=p.id
+        AND EXISTS (SELECT 1 FROM service_qualification q JOIN operating_club c ON c.id=q.club_id AND c.status='active' WHERE q.player_id=p.id
+            <if test="club != null">AND q.club_id=#{club}</if>
             <if test="game != null">AND q.game_id=#{game}</if>
             <if test="type != null">AND q.service_type=#{type}</if>)
         ORDER BY p.available DESC,p.created_at DESC,p.id LIMIT 200
         </script>
         """)
-    List<EscortSummary> escorts(String viewerId, String id, String game, String type, String search);
+    List<EscortSummary> escorts(String viewerId, String id, String game, String type, String search, String club);
 
     @Select("""
         SELECT a.escort_jpeg FROM account_avatar a
         JOIN service_profile p ON p.user_id=a.user_id JOIN club_user u ON u.id=p.user_id
         WHERE p.id=#{id} AND p.approved=TRUE AND u.disabled=FALSE AND a.escort_jpeg IS NOT NULL
-          AND EXISTS (SELECT 1 FROM service_qualification q WHERE q.player_id=p.id)
+          AND EXISTS (SELECT 1 FROM service_qualification q JOIN operating_club c ON c.id=q.club_id AND c.status='active' WHERE q.player_id=p.id)
         """)
     EscortAvatar escortAvatar(String id);
     @Select("SELECT * FROM service_profile WHERE user_id=#{userId}") Profile byUser(String userId);
@@ -71,25 +89,39 @@ public interface CatalogMapper {
     @Select("SELECT * FROM service_profile WHERE id=#{id} FOR UPDATE") Profile lockProfile(String id);
     @Select("SELECT COUNT(*) FROM club_user WHERE id=#{id} AND disabled=FALSE") int activeAccount(String id);
     @Select("SELECT COUNT(*) FROM club_user WHERE id=#{id} AND closed_at IS NULL") int openAccount(String id);
-    @Select("SELECT p.* FROM service_profile p JOIN club_user u ON u.id=p.user_id WHERE u.closed_at IS NULL ORDER BY p.created_at DESC,p.id LIMIT 1000") List<Profile> profiles();
+    @Select("SELECT p.* FROM service_profile p JOIN club_user u ON u.id=p.user_id WHERE u.closed_at IS NULL AND (#{clubId} IS NULL OR EXISTS(SELECT 1 FROM service_qualification q WHERE q.club_id=#{clubId} AND q.player_id=p.id)) ORDER BY p.created_at DESC,p.id LIMIT 1000") List<Profile> profiles(String clubId);
     @Insert("INSERT INTO service_profile(id,user_id,name,subtitle,game_ids,tags,rating,completed,price,commission_bps,color,avatar,available,approved,bio,created_at) VALUES(#{id},#{userId},#{name},#{subtitle},#{gameIds},#{tags},#{rating},#{completed},#{price},#{commissionBps},#{color},#{avatar},#{available},#{approved},#{bio},#{createdAt})") void insertProfile(Profile p);
     @Update("UPDATE service_profile SET name=#{name},game_ids=#{gameIds},price=#{price},commission_bps=#{commissionBps},available=#{available},approved=#{approved} WHERE id=#{id}") void updateProfile(Profile p);
-    @Select("SELECT * FROM service_qualification WHERE player_id=#{id}") List<Qualification> qualifications(String id);
-    @Select("SELECT * FROM service_qualification") List<Qualification> allQualifications();
-    @Select("SELECT MIN(p.price) FROM service_profile p JOIN service_qualification q ON q.player_id=p.id WHERE p.approved=TRUE AND q.service_type=#{type} AND q.game_id=#{game}") Integer minimumPrice(String type,String game);
-    @Select("SELECT COUNT(*) FROM service_qualification WHERE player_id=#{id} AND service_type=#{type} AND game_id=#{game}") int qualified(String id,String type,String game);
-    @Insert("INSERT INTO service_qualification(player_id,service_type,game_id,granted_at) VALUES(#{playerId},#{serviceType},#{gameId},#{grantedAt})") void grant(Qualification q);
+    String CERTS="""
+        SELECT q.*, c.name club_name,
+          CASE WHEN q.club_id='official' THEN p.available ELSE COALESCE(s.available,FALSE) END AS available,
+          CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,2000) END AS commission_bps
+        FROM service_qualification q JOIN service_profile p ON p.id=q.player_id
+        JOIN operating_club c ON c.id=q.club_id AND c.status IN ('active','paused')
+        LEFT JOIN club_member_setting s ON s.club_id=q.club_id AND s.player_id=q.player_id
+        """;
+    @Select(CERTS+" WHERE q.player_id=#{id}") List<Qualification> qualifications(String id);
+    @Select(CERTS+" WHERE (#{club} IS NULL OR q.club_id=#{club}) AND (#{publicOnly}=FALSE OR c.status='active')")
+    List<Qualification> allQualifications(String club, boolean publicOnly);
+    @Select(CERTS+" WHERE q.player_id=#{id} AND q.club_id=#{club} AND q.service_type=#{type} AND q.game_id=#{game}")
+    Qualification certificate(String id,String club,String type,String game);
+    @Insert("INSERT INTO service_qualification(club_id,player_id,service_type,game_id,granted_at) VALUES(#{clubId},#{playerId},#{serviceType},#{gameId},#{grantedAt})") void grant(Qualification q);
     @Delete("DELETE FROM service_qualification WHERE player_id=#{id}") void revoke(String id);
     @Select("SELECT * FROM product WHERE id=#{id} AND seller_type='club'") Product product(String id);
     @Select("SELECT * FROM product WHERE id=#{id} AND seller_type='club' FOR UPDATE") Product lockProduct(String id);
-    @Select("SELECT * FROM product WHERE seller_type='club' AND active=TRUE ORDER BY created_at DESC,id LIMIT 500") List<Product> publicProducts();
-    @Select("SELECT * FROM product WHERE seller_type='club' ORDER BY created_at DESC,id") List<Product> adminProducts();
-    @Update("UPDATE product SET title=#{title},description=#{description},task=#{task},price=#{price},active=#{active} WHERE id=#{id} AND seller_type='club'") void updateProduct(Product product);
-    @Insert("INSERT INTO product(id,seller_type,seller_name,game_id,service_type,title,description,price,task,active,created_at) VALUES(#{id},'club',#{sellerName},#{gameId},#{serviceType},#{title},#{description},#{price},#{task},#{active},#{createdAt})") void insertProduct(Product p);
-    @Select("<script>SELECT * FROM qualification_application <if test='!staff'>WHERE user_id=#{userId}</if> ORDER BY created_at DESC LIMIT 500</script>") List<Application> applications(boolean staff,String userId);
-    @Select("SELECT COUNT(*) FROM qualification_application WHERE status IN ('pending','assessment')") int pendingApplicationCount();
+    @Select("SELECT p.*,c.club_no FROM product p JOIN operating_club c ON c.id=p.club_id WHERE p.seller_type='club' AND p.active=TRUE AND c.status='active' ORDER BY p.created_at DESC,p.id LIMIT 500") List<Product> publicProducts();
+    @Select("SELECT * FROM product WHERE seller_type='club' AND club_id=#{clubId} ORDER BY created_at DESC,id") List<Product> adminProducts(String clubId);
+    @Update("UPDATE product SET title=#{title},description=#{description},price=#{price},active=#{active} WHERE id=#{id} AND seller_type='club'") void updateProduct(Product product);
+    @Insert("INSERT INTO product(club_id,id,seller_type,seller_name,game_id,service_type,title,description,price,task,active,created_at) VALUES(#{clubId},#{id},'club',#{sellerName},#{gameId},#{serviceType},#{title},#{description},#{price},#{task},#{active},#{createdAt})") void insertProduct(Product p);
+    @Select("<script>SELECT a.*,c.name AS club_name FROM qualification_application a JOIN operating_club c ON c.id=a.club_id <if test='!staff'>WHERE a.user_id=#{userId}</if><if test='staff'>WHERE a.club_id=#{clubId}</if> ORDER BY a.created_at DESC LIMIT 500</script>") List<Application> applications(boolean staff,String userId,String clubId);
+    @Select("SELECT COUNT(*) FROM qualification_application WHERE club_id=#{clubId} AND status IN ('pending','assessment')") int pendingApplicationCount(String clubId);
+    @Select("""
+        SELECT * FROM qualification_application WHERE player_id=#{playerId} AND club_id=#{clubId}
+        AND service_type=#{type} AND status IN ('pending','assessment')
+        """)
+    List<Application> pendingForPlayer(String playerId,String clubId,String type);
     @Select("SELECT * FROM qualification_application WHERE id=#{id}") Application application(String id);
     @Select("SELECT * FROM qualification_application WHERE id=#{id} FOR UPDATE") Application lockApplication(String id);
-    @Insert("INSERT INTO qualification_application(id,user_id,player_id,name,service_type,game_ids,introduction,status,active_key,created_at) VALUES(#{id},#{userId},#{playerId},#{name},#{serviceType},#{gameIds},#{introduction},#{status},#{activeKey},#{createdAt})") void insertApplication(Application a);
+    @Insert("INSERT INTO qualification_application(club_id,id,user_id,player_id,name,service_type,game_ids,introduction,status,active_key,created_at) VALUES(#{clubId},#{id},#{userId},#{playerId},#{name},#{serviceType},#{gameIds},#{introduction},#{status},#{activeKey},#{createdAt})") void insertApplication(Application a);
     @Update("UPDATE qualification_application SET status=#{status},active_key=#{activeKey},score=#{score},review_note=#{reviewNote},reviewed_at=#{reviewedAt} WHERE id=#{id}") void updateApplication(Application a);
 }

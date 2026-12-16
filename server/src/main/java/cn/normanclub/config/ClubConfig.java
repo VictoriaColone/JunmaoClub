@@ -14,6 +14,7 @@ public class ClubConfig {
     public final String smsProvider, smsSign, smsTemplate, smsOutbox, icpBeian;
     public final int smsDailyLimit;
     private final Pattern miniReferer;
+    private final Map<String, H5Site> h5Sites;
     public ClubConfig(Environment env) {
         development = env.getProperty("club.development", Boolean.class, false);
         cookieSecure = env.getProperty("club.cookie-secure", Boolean.class, true);
@@ -21,6 +22,12 @@ public class ClubConfig {
         encryptionKey = key(env.getProperty("club.encryption-key", ""));
         hashKey = key(env.getProperty("club.hash-key", ""));
         allowedOrigins = csv(env.getProperty("club.allowed-origins", ""));
+        h5Sites = H5Site.load(env, allowedOrigins, cookieSecure);
+        String notificationOrigin = env.getProperty("club.wechat.notify-origin", "");
+        if (h5Sites.values().stream().anyMatch(site -> site.jsapi() || site.nativePay())
+                && (notificationOrigin.isBlank() || allowedOrigins.contains(notificationOrigin))) {
+            throw new IllegalStateException("独立站收款需要单独配置微信支付通知域名");
+        }
         trustedProxies = csv(env.getProperty("club.trusted-proxies", ""));
         smsProvider = env.getProperty("club.sms-provider", "disabled");
         smsSign = env.getProperty("club.sms-sign", ""); smsTemplate = env.getProperty("club.sms-template", "");
@@ -39,6 +46,10 @@ public class ClubConfig {
         if (allowedOrigins.isEmpty() || allowedOrigins.stream().anyMatch(s -> !origin(s))) throw new IllegalStateException("ALLOWED_ORIGINS 必须为完整且明确的来源，不得含路径、通配符或用户信息；正式环境仅限 HTTPS");
         if (!development && Arrays.equals(encryptionKey,hashKey)) throw new IllegalStateException("加密与哈希必须使用不同的随机密钥");
     }
+    public void selectH5Site(jakarta.servlet.http.HttpServletRequest request) {
+        H5Site.select(request, h5Sites);
+    }
+
     public boolean smsEnabled() {
         return switch (smsProvider) {
             case "aliyun-pnvs" -> !smsSign.isBlank();

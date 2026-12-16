@@ -2,7 +2,6 @@ import { CLUB_NAME, CLUB_WELCOME_SUBTITLE } from './brand';
 import {createClubProducts} from './club-products';
 import type { Database, Game, Order, OrderStatus, Player } from './types';
 export const STORAGE_KEY = 'stellar-club:database:v1';
-export const DEFAULT_ESCORT_TASK = '100w纯带出';
 export const CATALOG_REVISION = 1;
 export const DEFAULT_COMMISSION_BPS = 2000;
 export const UNPAID_TIMEOUT_MINUTES = 10;
@@ -29,7 +28,7 @@ export function createSeed(now = Date.now()): Database {
     const hasPlayer=!['waiting','unpaid','cancelled'].includes(status);
     const bossId=index%3===0&&index!==0&&index!==6?'u-boss':'u-boss-2';
     const paid=!['unpaid','cancelled'].includes(status);
-    const order: Order={serviceType:isEscort?'escort':'hourly',task:isEscort?DEFAULT_ESCORT_TASK:'',team:hasPlayer?[{playerId:player.id,name:player.name}]:[],startedAt:['serving','confirming','completed'].includes(status)?createdAt+5*60000:undefined,id:`XY${new Date(now).toISOString().slice(2,10).replace(/-/g,'')}${String(1028-index).padStart(4,'0')}`,bossId,bossName:bossId==='u-boss'?'林序':'周予',gameId:game.id,gameName:game.name,region:game.regions[0],playerId:hasPlayer?player.id:undefined,playerName:hasPlayer?player.name:undefined,unitPrice:isEscort?amount:player.price,quantity:1,amount,commissionBps:DEFAULT_COMMISSION_BPS,earnings:Math.floor(amount*.8),status,refundStatus:index===7?'pending':'none',refundReason:index===7?'实际服务时长不足，希望退还未服务部分。':undefined,refundAmount:index===7?Math.round(amount/2):undefined,note:['想找个好沟通的队友，轻松玩两局。','晚上有时间，一起快乐开黑。','新手友好，麻烦多带一下。'][index%3],createdAt,paidAt:paid?createdAt+60000:undefined,finishedAt:status==='completed'?createdAt+3600000:undefined,paymentId:paid?`WXMOCK${index+1000}`:undefined,timeline:[{at:createdAt,label:'订单已创建',actor:bossId==='u-boss'?'林序':'周予'}]};
+    const order: Order={serviceType:isEscort?'escort':'hourly',clubId:'official',clubName:'君茂电竞',task:'',team:hasPlayer?[{playerId:player.id,name:player.name}]:[],startedAt:['serving','confirming','completed'].includes(status)?createdAt+5*60000:undefined,id:`XY${new Date(now).toISOString().slice(2,10).replace(/-/g,'')}${String(1028-index).padStart(4,'0')}`,bossId,bossName:bossId==='u-boss'?'林序':'周予',gameId:game.id,gameName:game.name,region:game.regions[0],playerId:hasPlayer?player.id:undefined,playerName:hasPlayer?player.name:undefined,unitPrice:isEscort?amount:player.price,quantity:1,amount,commissionBps:DEFAULT_COMMISSION_BPS,earnings:Math.floor(amount*.8),status,refundStatus:index===7?'pending':'none',refundReason:index===7?'实际服务时长不足，希望退还未服务部分。':undefined,refundAmount:index===7?Math.round(amount/2):undefined,note:['想找个好沟通的队友，轻松玩两局。','晚上有时间，一起快乐开黑。','新手友好，麻烦多带一下。'][index%3],createdAt,paidAt:paid?createdAt+60000:undefined,finishedAt:status==='completed'?createdAt+3600000:undefined,paymentId:paid?`WXMOCK${index+1000}`:undefined,timeline:[{at:createdAt,label:'订单已创建',actor:bossId==='u-boss'?'林序':'周予'}]};
     if(paid)order.timeline.push({at:createdAt+60000,label:'模拟支付成功',actor:'模拟微信支付'});
     if(hasPlayer)order.timeline.push({at:createdAt+3*60000,label:'队友已接单',actor:player.name});
     if(['serving','confirming','completed'].includes(status))order.timeline.push({at:createdAt+5*60000,label:'服务已开始',actor:player.name});

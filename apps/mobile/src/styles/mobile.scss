@@ -83,22 +83,6 @@ button{margin:0;font:inherit;line-height:1.4;border:0;border-radius:0;padding:0;
 .provider-progress{margin-left:auto;color:var(--club-secondary);font-size:10px;text-align:right;max-width:45%}
 .checkout-service{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--club-secondary)}
 
-.qualification-explainer{font-size:12px;line-height:1.8;color:var(--club-secondary);margin:-4px 0 16px}
-.qualification-game{padding:16px;border:1px solid var(--club-border);border-radius:16px;background:var(--club-surface);margin-bottom:12px}
-.qualification-game-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin-bottom:14px}
-.qualification-game-title>text:last-child{margin-left:auto;font-size:10px;font-weight:400;color:var(--club-muted)}
-.qualification-directions{display:flex;gap:10px;align-items:stretch}
-.qualification-cell{flex:1;min-width:0;border:1px solid var(--club-border);border-radius:12px;padding:12px;background:#ffffff03;display:flex;flex-direction:column;align-items:flex-start}
-.qualification-cell.certified{border-color:#d9fd883d;background:#d9fd8807}
-.qualification-cell-heading{font-size:13px;font-weight:600;line-height:1.7}
-.qualification-state{font-size:11px;color:var(--club-secondary);line-height:1.8;margin:4px 0 10px}
-.certified .qualification-state,.qualification-access{color:var(--club-primary)}
-.qualification-access{font-size:10px;line-height:1.8;margin-top:auto}
-.qualification-cell>.secondary{width:100%;margin-top:auto;font-size:12px;padding:7px 4px;line-height:1.5;min-height:44px}
-.qualification-cell>.secondary[disabled]{color:var(--club-secondary);background:var(--club-surface);border-color:var(--club-border);opacity:1}
-.qualification-feedback{font-size:10px;color:var(--club-secondary);line-height:1.7;margin-bottom:12px;overflow-wrap:anywhere}
-.apply-scope{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid var(--club-border);border-radius:12px;background:var(--club-surface);margin:20px 0}
-.apply-scope>view{font-size:15px;font-weight:600}.apply-scope text{display:block;color:var(--club-secondary);font-size:11px;line-height:1.7;font-weight:400;margin-top:4px}
 
 /* Receiving members manage their orders and products in the personal page. */
 .profile-subtabs{display:flex;gap:6px;padding:5px;margin-top:22px;border:1px solid var(--club-border);border-radius:13px;background:var(--club-surface)}
@@ -111,7 +95,6 @@ button{margin:0;font:inherit;line-height:1.4;border:0;border-radius:0;padding:0;
 
 .hall-game-info{margin-top:6px;font-size:11px;color:var(--club-secondary)}
 
-.onboarding-sheet .qualification-explainer{margin:10px 0 18px}
 
 /* Platform catalog cards lead with the club identity. */
 .product-card .product-seller{gap:10px;margin:0 0 12px;color:var(--club-text)}
@@ -185,8 +168,6 @@ button{margin:0;font:inherit;line-height:1.4;border:0;border-radius:0;padding:0;
 .checkout-label{font-size:12px;color:var(--club-secondary);white-space:nowrap}
 .checkout-label>.required-mark{color:var(--club-primary)}
 .checkout-unit-price{display:block;margin-top:5px;font-size:10px;color:var(--club-muted)}
-.checkout-task{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:9px 0;font-size:12px;line-height:1.7}
-.checkout-task>text:last-child{max-width:70%;text-align:right;overflow-wrap:anywhere}
 .checkout-fields{padding-top:5px}
 .checkout-field-row{display:flex;align-items:center;gap:8px;min-height:51px;border-bottom:1px solid #ffffff08}
 .checkout-field-row>.checkout-label,.checkout-note-row>.checkout-label{width:82px;flex-shrink:0}

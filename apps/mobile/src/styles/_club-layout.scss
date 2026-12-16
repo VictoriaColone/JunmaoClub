@@ -118,6 +118,27 @@
   gap: 10px;
 }
 
+.checkout-club {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid var(--club-border);
+  font-size: 13px;
+  color: var(--club-secondary);
+}
+.checkout-club-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  color: var(--club-text);
+}
+.checkout-club-number {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .flow-service-row {
   justify-content: flex-start;
   padding-top: 6px;

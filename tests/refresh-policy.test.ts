@@ -9,6 +9,12 @@ test('100 home visitors generate at most ten polling requests per second on aver
   for (const key of ['wallet', 'applications', 'hall'] satisfies MobileResource[]) assert.ok(!requests.includes(key));
 });
 
+test('checkout refreshes the published product without fetching unrelated member lists and orders', () => {
+  for (const full of [false, true]) {
+    assert.deepEqual(mobileRefreshResources('checkout', full ? null : 'checkout', true, full), ['products']);
+  }
+});
+
 test('public hall is never polled without receiving qualifications', () => {
   for (const full of [false, true]) assert.ok(!mobileRefreshResources('hall', null, false, full).includes('hall'));
   assert.ok(mobileRefreshResources('hall', null, true).includes('hall'));

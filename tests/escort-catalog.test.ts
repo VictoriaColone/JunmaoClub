@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { EscortProfile, Product } from '../packages/core/src/types';
-import { canRecruitMember, escortProducts, escortStatus } from '../apps/mobile/src/services/escort-catalog';
+import { canRecruitMember, escortProducts, escortStatus, memberClubs } from '../apps/mobile/src/services/escort-catalog';
 import { readClubFlow, recruitmentUrl } from '../apps/mobile/src/services/club-flow';
 import { rememberWechatCheckout, takeWechatCheckout } from '../apps/mobile/src/services/wechat-login';
 
@@ -65,4 +65,35 @@ test('网页微信登录回跳仅一次恢复原商品和成员，未绑定状�
   assert.equal(takeWechatCheckout(storage,'success',1200),null);
   rememberWechatCheckout(storage,{...flow,playerId:'../bad-id'},1000);
   assert.equal(takeWechatCheckout(storage,'success',1200),null);
+});
+
+test('同一游戏按俱乐部审核资格，可在一家接单、在另一家暂停',()=>{
+  const profile:EscortProfile={...member,memberships:[
+    {clubId:'a',clubName:'甲',gameId:'delta',serviceType:'escort',available:false},
+    {clubId:'b',clubName:'乙',gameId:'delta',serviceType:'escort',available:true},
+    {clubId:'c',clubName:'丙',gameId:'delta',serviceType:'hourly',available:true}
+  ]};
+  const items=['a','b','c','d'].map(clubId=>({...product,id:clubId,clubId}));
+  assert.deepEqual(escortProducts(profile,items,'delta','escort').map(p=>p.id),['a','b']);
+  assert.deepEqual(items.map(item=>canRecruitMember(profile,item)),[false,true,false,false]);
+  assert.equal(canRecruitMember(member,items[1]),false);
+});
+
+test('用户端不再解析俱乐部申请旧链接，打手入驻入口保留',()=>{
+  assert.equal(readClubFlow({kind:'club'}),null);
+  assert.deepEqual(readClubFlow({kind:'onboarding'}),{kind:'onboarding'});
+});
+
+test('横滑卡按游戏和类型展示俱乐部，跨店资格互不通用',()=>{
+  const profile:EscortProfile={...member,memberships:[
+    {clubId:'a',clubName:'甲',gameId:'delta',serviceType:'hourly',available:true},
+    {clubId:'a',clubName:'甲',gameId:'lol',serviceType:'hourly',available:true},
+    {clubId:'b',clubName:'乙',gameId:'lol',serviceType:'hourly',available:true},
+    {clubId:'c',clubName:'丙',gameId:'delta',serviceType:'escort',available:true},
+  ]};
+  assert.deepEqual(memberClubs(profile,'all','hourly'),['甲','乙']);
+  assert.deepEqual(memberClubs(profile,'delta','hourly'),['甲']);
+  assert.deepEqual(memberClubs(profile,'delta','escort'),['丙']);
+  assert.equal(canRecruitMember(profile,{...product,clubId:'a'}),false);
+  assert.equal(canRecruitMember(profile,{...product,clubId:'c'}),true);
 });

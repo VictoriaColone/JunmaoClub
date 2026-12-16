@@ -5,11 +5,15 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.1**，前后端均未正式发布 |
-| 结构版本 | 本地与公网均为 **Flyway V29** |
-| 核对日期 / 初始源码基线 | 2026-12-14，Asia/Shanghai / `33695dc` |
+| 结构版本 | 本地 **Flyway V32**，上次公网记录为 V29 |
+| 核对日期 / 初始源码基线 | 2026-12-16，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
+
+## 独立 H5 站点授权状态（本地 1.0.1）
+
+新站的 `wechat_login_state.state_hash` 和 `wechat_oauth_state.state_hash` 在计算摘要前加入该站固定 HTTPS 来源。原站算法不变，原有未过期的授权可继续完成。字段、过期规则和消费条件不变。新域名备案号及渠道开关来自部署配置，不新增业务表。
 
 ## 证件按账号独立填报
 
@@ -64,7 +68,7 @@ V8 为 `club_user` 增加 7 个可空字段，为 `sms_code` 增加 `purpose`。
 | 名词 | 含义 | 本项目例子 |
 |---|---|---|
 | 主键 PK | 唯一标识一行，不重复、不为NULL；每张表一组主键 | `club_order.id` 标识一笔订单 |
-| 联合主键 | 多个字段组合后才唯一，单独一个字段可以重复 | `service_qualification(player_id,service_type,game_id)` 允许同成员有六种独立授权 |
+| 联合主键 | 多个字段组合后才唯一，单独一个字段可以重复 | `service_qualification(club_id,player_id,service_type,game_id)` 允许同一打手在多家俱乐部分别获得资格 |
 | 唯一约束 UK | 防止一项业务重复，不一定是主键；MySQL可空唯一字段允许多个NULL | `income_entry(order_id,player_id)` 防止同单同人重复记账 |
 | 外键 FK | 数据库强制被关联的父行存在 | `order_member.order_id → club_order.id` |
 | 逻辑关联 | 代码按ID连接，但数据库没有建立FK，不能把它误写成外键 | `club_order.product_id → product.id` |
@@ -124,7 +128,9 @@ SQL迁移位于 [resources/db/migration](../../server/src/main/resources/db/migr
 | 安全 | [`security_bucket`](#security-bucket) | 安全限流窗口 | `bucket_key` |
 | 安全 | [`ip_ban`](#ip-ban) | IP 封禁 | `ip` |
 | 服务/入驻 | [`service_profile`](#service-profile) | 用户服务档案 | `id` |
-| 服务/入驻 | [`service_qualification`](#service-qualification) | 按游戏与服务类型的入驻授权 | `player_id, service_type, game_id` |
+| 服务/入驻 | [`service_qualification`](#service-qualification) | 按俱乐部、游戏与服务类型的入驻授权 | `club_id, player_id, service_type, game_id` |
+| 俱乐部 | [`operating_club`](#operating-club) | 申请、签约和营业状态 | `id` |
+| 俱乐部 | [`club_member_setting`](#club-member-setting) | 第三方俱乐部内打手的接单及抽佣设置 | `club_id, player_id` |
 | 服务/入驻 | [`qualification_application`](#qualification-application) | 入驻申请与考核 | `id` |
 | 商品 | [`product`](#product) | 服务商品 | `id` |
 | 订单 | [`club_order`](#club-order) | 业务订单 | `id` |
@@ -228,6 +234,7 @@ flowchart LR
 
 | 字段 | 类型 | 可空 / 默认 | 键 | 业务意义 |
 |---|---|---|---|---|
+| `club_id` | `VARCHAR(48)` | 非空，默认 official | FK | 所属俱乐部，引用 operating_club.id。 |
 | `id` | `VARCHAR(48)` | 非空；未设默认 | PK | 内部员工 ID；不是数据库账号 ID。 |
 | `username` | `VARCHAR(64)` | 非空；未设默认 | UK | 唯一登录账号名，创建时转为小写。 |
 | `name` | `VARCHAR(60)` | 非空；未设默认 | — | 员工显示名称。 |
@@ -389,16 +396,38 @@ flowchart LR
 - `user_id` 单列唯一约束。
 - 主键已单独列出；外键实现可能隐式建立支撑索引，实际索引名以 `SHOW INDEX` 为准。
 
+<a id="operating-club"></a>
+
+### `operating_club` 俱乐部入驻与经营
+
+| 字段 | 类型与约束 | 用途 |
+|---|---|---|
+| `id`, `name` | VARCHAR(48) 主键，VARCHAR(60) 非空 | 俱乐部标识及名称，内置 official 为君茂电竞 |
+| `club_no` | CHAR(6) 非空唯一 | 六位数字字符串，官方固定 `000001`，普通自动分配排除豹子号 |
+| `reserved_name` | VARCHAR(60) 可空唯一 | NFKC、合并空格及小写规范化后的名称占用，驳回释放 |
+| `receipt_hash` | CHAR(64) 可空唯一 | 匿名申请的随机回执 SHA-256 摘要。仅用于查单笔进度，官方种子行留空 |
+| `owner_id` | VARCHAR(48) 可空唯一 | 关联后台主理人账号，待审时禁用 |
+| `merchant_id`, `platform_bps` | VARCHAR(32) 可空，INT 可空且为 0～10000 | 可选商户号与审核时登记、入驻后可调整的约定平台抽佣比例，不保存支付私钥，不触发资金分配 |
+| `status` | VARCHAR(16) 非空，CHECK | pending 待审、rejected 驳回、active 营业、paused 暂停、removed 清退。官方固定 active |
+| `created_at`, `updated_at` | BIGINT 非空 | 创建、更新时间戳，按审核状态和创建时间排序展示 |
+
+<a id="club-member-setting"></a>
+
+### `club_member_setting` 第三方俱乐部打手设置
+
+`club_id`、`player_id` 为 VARCHAR(48) 联合主键，分别引用 operating_club、service_profile。通过第三方考核时初始化，`available` 为非空布尔值，默认关闭。`commission_bps` 为非空整数，约束 0～10000，默认 2000。君茂电竞保留 service_profile 中原有的接单与抽佣设置。具体游戏及服务权限仍以 service_qualification 为准。
+
 <a id="service-qualification"></a>
 
 ### 10. `service_qualification` — 按游戏与服务类型的入驻授权
 
 真正决定能发布/接取哪个游戏、哪类订单；同一成员可以有多个独立项目。
 
-主键：`(player_id, service_type, game_id)`。
+联合主键为 `(club_id, player_id, service_type, game_id)`。
 
 | 字段 | 类型 | 可空 / 默认 | 键 | 业务意义 |
 |---|---|---|---|---|
+| `club_id` | `VARCHAR(48)` | 非空，默认 official | 联合PK / FK | 所属俱乐部，引用 operating_club.id。 |
 | `player_id` | `VARCHAR(48)` | 非空；未设默认 | 联合PK / FK | 获授权的服务成员。 |
 | `service_type` | `VARCHAR(12)` | 非空；未设默认 | 联合PK | hourly=组队；escort=护航。 |
 | `game_id` | `VARCHAR(24)` | 非空；未设默认 | 联合PK | 该项授权的游戏 ID。 |
@@ -406,7 +435,7 @@ flowchart LR
 
 数据库约束与索引：
 
-- `PRIMARY KEY(player_id,service_type,game_id)`。
+- `PRIMARY KEY(club_id,player_id,service_type,game_id)`。
 - `FOREIGN KEY(player_id) REFERENCES service_profile(id)`。
 - `CONSTRAINT ck_qualification_type CHECK(service_type IN ('hourly','escort'))`。
 - 主键已单独列出；外键实现可能隐式建立支撑索引，实际索引名以 `SHOW INDEX` 为准。
@@ -421,6 +450,7 @@ flowchart LR
 
 | 字段 | 类型 | 可空 / 默认 | 键 | 业务意义 |
 |---|---|---|---|---|
+| `club_id` | `VARCHAR(48)` | 非空，默认 official | FK | 所属俱乐部，引用 operating_club.id。 |
 | `id` | `VARCHAR(48)` | 非空；未设默认 | PK | 申请记录 ID。 |
 | `user_id` | `VARCHAR(48)` | 非空；未设默认 | FK | 申请人的业务用户。 |
 | `player_id` | `VARCHAR(48)` | 非空；未设默认 | FK | 对应服务档案。 |
@@ -453,16 +483,17 @@ flowchart LR
 
 | 字段 | 类型 | 可空 / 默认 | 键 | 业务意义 |
 |---|---|---|---|---|
+| `club_id` | `VARCHAR(48)` | 非空，默认 official | FK | 所属俱乐部，引用 operating_club.id。 |
 | `id` | `VARCHAR(48)` | 非空；未设默认 | PK | 平台商品 ID。预置商品使用 club-类型-游戏格式。 |
 | `user_id` | `VARCHAR(48)` | 可空；未设默认 | FK | 兼容历史结构，平台商品固定为 NULL。 |
 | `player_id` | `VARCHAR(48)` | 可空；未设默认 | FK | 兼容历史结构，平台商品固定为 NULL。 |
-| `seller_name` | `VARCHAR(60)` | 非空；未设默认 | — | 发布者名称快照。V3 写入的官方原始值为「诺曼部落」。官方目录读取时展示当前品牌「君茂竞技」。 |
+| `seller_name` | `VARCHAR(60)` | 非空；未设默认 | — | 发布者名称快照。V3 写入的官方原始值为「诺曼部落」。官方目录读取时展示所属俱乐部「君茂电竞」。 |
 | `game_id` | `VARCHAR(24)` | 非空；未设默认 | — | 商品游戏。 |
 | `service_type` | `VARCHAR(12)` | 非空；未设默认 | — | hourly组队 / escort护航。 |
 | `title` | `VARCHAR(40)` | 非空；未设默认 | — | 商品业务标题，2～40字；当前卡片主标题显示发布者，不等于不保存此字段。 |
 | `description` | `VARCHAR(200)` | 非空；未设默认 | — | 服务说明，接口5～200字。 |
 | `price` | `INT` | 非空；未设默认 | — | 商品单价，100～100000分；组队每小时/护航每份，买家不能改价。 |
-| `task` | `VARCHAR(200)` | 非空；未设默认 | — | 护航任务，1～200字；组队固定空字符串。 |
+| `task` | `VARCHAR(200)` | 非空；未设默认 | — | 旧任务兼容字段，新建写空字符串，编辑不再改写旧值。 |
 | `active` | `BOOLEAN` | 非空；未设默认 | — | 是否在售；下架禁止新下单和未支付商品订单付款。 |
 | `created_at` | `BIGINT` | 非空；未设默认 | — | 发布时间；V3预置官方商品为0。 |
 | `seller_type` | `VARCHAR(12)` | 非空；默认`'club'` | — | V10 起仅支持平台商品类型 `club`。 |
@@ -488,6 +519,9 @@ flowchart LR
 
 | 字段 | 类型 | 可空 / 默认 | 键 | 业务意义 |
 |---|---|---|---|---|
+| `club_id` | `VARCHAR(48)` | 非空，默认 official | FK | 所属俱乐部，引用 operating_club.id。 |
+| `club_name` | `VARCHAR(60)` | 非空，默认君茂电竞 | — | 下单时按商品所属俱乐部写入名称快照。 |
+| `platform_bps` | `INT` | 可空 | CHECK 0～10000 | V32 第三方下单时的约定平台抽佣基点。自营和未采集该值的旧订单为空 |
 | `id` | `VARCHAR(48)` | 非空；未设默认 | PK | 订单号，主键，通常NC_前缀。 |
 | `product_id` | `VARCHAR(48)` | 可空；未设默认 | — | 来源商品 ID，逻辑关联，无数据库外键；兼容早期订单可空。 |
 | `product_title` | `VARCHAR(40)` | 可空；未设默认 | — | 下单时的商品标题快照，可空。 |
@@ -497,8 +531,8 @@ flowchart LR
 | `game_name` | `VARCHAR(40)` | 非空；未设默认 | — | 游戏名称快照。 |
 | `region` | `VARCHAR(40)` | 非空；未设默认 | — | 游戏区服快照。 |
 | `service_type` | `VARCHAR(12)` | 非空；未设默认 | — | hourly组队 / escort护航，服务端检查。 |
-| `task` | `VARCHAR(200)` | 非空；未设默认 | — | 每份护航任务快照；组队空字符串。 |
-| `task_completed` | `BOOLEAN` | 非空；默认`FALSE` | — | 是否确认全部份数的护航任务完成，默认false。 |
+| `task` | `VARCHAR(200)` | 非空；未设默认 | — | 旧任务快照保留，新订单写空字符串。 |
+| `task_completed` | `BOOLEAN` | 非空；默认`FALSE` | — | 旧任务确认记录，不再作为结单条件。 |
 | `preferred_player_id` | `VARCHAR(48)` | 可空；未设默认 | — | 下单指定的目标成员，逻辑关联service_profile；官方公共单为NULL。 |
 | `preferred_player_name` | `VARCHAR(60)` | 可空；未设默认 | — | 指定成员名称快照。 |
 | `player_id` | `VARCHAR(48)` | 可空；未设默认 | — | 实际接单负责人；等待接单时为NULL，不等同指定目标。 |
@@ -853,7 +887,7 @@ V29 起使用联合主键 `(player_id, order_id)`。一位成员可以同时参�
 整单预计收入   = floor((amount − 已确认退款额) × (10000 − commission_bps) / 10000)
 ```
 
-新组队示例：每小时6800分、选3小时，quantity=3、copies=1，amount=20400分、earnings=16320分。历史quantity=1、copies=3的同价订单保持原数据，总履约仍为3小时。护航quantity固定1，copies表示约定任务的购买份数，完成验收需覆盖全部份数。
+新组队示例：每小时6800分、选3小时，quantity=3、copies=1，amount=20400分、earnings=16320分。历史quantity=1、copies=3的同价订单保持原数据，总履约仍为3小时。护航 quantity 固定为 1，copies 表示商品购买份数。
 
 多人协作的earnings先按人数整除，再按position顺序给尾差补1分；`income_entry.amount`才是每个人的实际记账份额。订单上的settlement_id不是另一个“结算批次表”；目前没有名叫settlement的业务表。
 
@@ -914,6 +948,34 @@ DMS结构信息里`COLUMN_KEY=MUL`可能是普通索引或组合键的一部分�
 一般不要直接改订单的status、paid_at、earnings或删除busy_slot来模拟业务操作，这会绕过权限、资金状态、任务、时间线和缓存失效。结构调整不等于业务状态调整。当前没有面向用户/后台的订单永久删除API；需要清理指定数据时应逐项核对关联记录并使用事务。
 
 ## 1.0.1 开发记录（未正式发布）
+
+### 2026-12-16 收益报表增加订单原金额
+
+- 使用已有 `club_order.amount` 查询已完成并匹配有效付款的订单原金额，按相同条件汇总。确认退款仍仅扣减净额。历史数据直接读取，无需回填，无新增迁移，基线仍为 V32。
+- 发布时先更新服务端再更新管理后台。H2 集成测试验证原金额、部分退款净额与平台分成各自独立，原有历史订单和分成快照不变。
+
+### 2026-12-16 V32 订单约定比例及渠道统计
+
+- [V32 迁移](../../server/src/main/resources/db/migration/V32__order_platform_commission.sql) 在 `club_order` 新增可空 `platform_bps` 和范围约束。第三方下单事务在锁定营业中的俱乐部时复制 `operating_club.platform_bps`。后续调佣与幂等重试均保留快照。自营及旧单无需回填。缺失比例的第三方旧单不使用今天的比例重算。
+- 报表按 `club_order.payment_id` 匹配 `payment_attempt` 并核对订单、买家、金额和付款状态。H5 对应 `wechat`、`wechat_h5`、`wechat_native`，小程序对应 `wechat_virtual`。打手收益通过 `wallet_income.order_id` 找原订单，未识别的资金保留在总额中并单列。每笔订单净额只扣已确认退款，平台收益按下单时比例计算到分，尾差归俱乐部。自营净收益全计平台。报表不写入支付、分账或提现表。
+- 上线前备份并在 MySQL 副本验证，停止旧服务写入。从 V29 依次迁移 V30、V31 和 V32。核对旧订单行数、金额与空快照，启动服务端，再更新两套后台和客户端。已用 H2 验证旧单保留、越界约束、调整比例不追溯及渠道统计，未在生产执行。
+
+### 2026-12-16 V31 六位俱乐部编号与名称占用
+
+- [V31 迁移](../../server/src/main/java/db/migration/V31__Public_club_numbers.java) 给 `operating_club` 增加 `club_no`。官方固定为 `000001`。其他存量记录按创建时间、内部主键排序，依次分配六位编号。普通号跳过六个数字全部相同的编号，驳回和清退保留编号。订单、商品、账号与打手资格仍通过旧主键关联。
+- 迁移先检查名称规范化冲突。已驳回且释放名称的记录继续保留空占位。若检查失败，先核查重复名称和历史数据。新约定抽佣写入原 `platform_bps`，历史订单和成员设置不回写。
+- 发布前先备份并在副本演练，停止旧应用写入，按 V30、V31 顺序迁移，核对官方编号、唯一性、历史订单和资格数量，再启用服务端，更新两套后台、H5 和小程序。旧客户端缺少六位编号和名称的打手申请需要更新。H2 已验证 V29 → V30 → V31、非法编号、同项跨店资格及历史订单归属。未在生产 MySQL 执行。
+
+### 2026-12-16 V30 俱乐部入驻与跨店资格
+
+- [V30 迁移](../../server/src/main/resources/db/migration/V30__operating_clubs.sql) 新增 operating_club 和 club_member_setting。既有员工、商品、订单、考核申请、接单资格均归 official。历史订单补入俱乐部名称，历史订单金额、收益快照和任务原文不重算。新打手申请的在审去重键包含俱乐部、用户、类型和游戏，保留原申请的旧键。
+- 同日调整尚未发布的 V30。俱乐部申请由后台访客发起，去掉与普通用户的关联与每用户申请占位，改为保存回执摘要。预留名称和主理人登录名分别校验唯一。拒绝后释放占用，重新申请生成独立回执，旧回执只显示原申请状态。打手资格申请仍关联打手用户。已运行早期 V30 的本地空白验收库须重建，本次仅重启独立 H2 内存库。遇到有数据的旧 V30 实例需先备份并规划增量迁移，不可覆盖迁移记录。
+- service_qualification 先建 `(player_id,club_id)` 索引支持外键，再扩为含俱乐部的四列主键。员工、商品、订单和申请分别增加以 club_id 开头的组合索引及俱乐部外键。官方和第三方的接单设置独立，跨店共享个人档案。
+- 发布顺序为先备份 V29，在 MySQL 副本检查 DDL 权限、外键、索引和存量行数，暂停旧写入，顺序执行 V30、V31，核对官方回填与账务快照，再启动新服务，更新代理白名单、后台路由、H5 及小程序。出现第三方数据后不能直接切回不区分俱乐部的旧服务。MySQL DDL 可能分步提交，异常时先停止写入并核对实际结构再修复或恢复。
+- 本地 H2 从 V29 迁移到 V30 的历史数据测试通过。尚未在生产 MySQL 执行，也未发布。
+
+
+2026-12-15 本地测试确认同一授权无法跨站消费。保持 V29，旧数据无需迁移或回填。发布时先更新服务端，再启用相应 H5 站点。回滚前关闭对应新站，待在途授权自然过期。
 
 | 日期 | 结构与含义 | 历史数据 / 验证 |
 |---|---|---|

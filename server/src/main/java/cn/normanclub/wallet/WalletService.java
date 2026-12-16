@@ -184,11 +184,11 @@ public class WalletService {
             "maskedHolder",w.holderCipher==null?"":ResidentIdentity.maskedName(crypto.decrypt(w.holderCipher)),
             "reviewNote",w.reviewNote,"paymentReference",w.paymentReference,"paymentNote",w.paymentNote,"createdAt",w.createdAt,"updatedAt",w.updatedAt,"paidAt",w.paidAt);
     }
-    public List<Map<String,Object>> list(Actor a){a.roles("admin","finance","viewer");return db.withdrawals(null).stream().map(this::view).toList();}
+    public List<Map<String,Object>> list(Actor a){a.requireOfficial();a.roles("admin","finance","viewer");return db.withdrawals(null).stream().map(this::view).toList();}
     private WalletMapper.Withdrawal locked(String id){var snapshot=db.withdrawal(Inputs.identifier(id));require(snapshot!=null,404,"提现记录不存在");require(profiles.lockProfile(snapshot.playerId)!=null,409,"成员档案缺失");return db.withdrawal(id);}
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> cancel(Actor a,String id){a.user();throw new ApiException(409,"提现提交后进入待付款，如需退回请联系后台拒绝");}
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> details(Actor a,String id,Map<String,Object> body){
-        a.roles("admin","finance");
+        a.requireOfficial();a.roles("admin","finance");
         if(body!=null&&!body.isEmpty())new Inputs(body,"password");
         var w=locked(id);
         audit.record(a.name(),"查看提现付款账户",w.id,"敏感账户信息仅本次展示，不记入日志");
@@ -203,7 +203,7 @@ public class WalletService {
         return map("channel",CHANNEL_BANK,"holder",crypto.decrypt(w.holderCipher),"bankNumber",crypto.decrypt(w.numberCipher),"bankName",w.bankName,"amount",w.amount);
     }
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> action(Actor a,String id,String action,Map<String,Object> body){
-        a.roles("admin","finance");
+        a.requireOfficial();a.roles("admin","finance");
         Inputs in=new Inputs(body==null?Map.of():body,"note","password","reference","confirm");
         var w=locked(id);
         String note=in.optional("note",500);
@@ -239,20 +239,22 @@ public class WalletService {
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> financeOverview(Actor a,int page){
-        a.roles("admin","finance","viewer");
+        a.requireOfficial();a.roles("admin","finance","viewer");
         require(page>=1,400,"页码须大于等于 1");
-        var platform=db.platformFunds(WechatGateway.CHANNELS,WechatVirtualPaymentGateway.CHANNEL);
+        var sources=db.platformSources();
+        long amount=sources.stream().mapToLong(row->row.amount).sum();
+        long net=sources.stream().mapToLong(row->row.orderNet).sum();
+        long cost=sources.stream().mapToLong(row->row.memberCost).sum();
         var members=db.memberFundTotals();
         long offset=(page-1L)*MEMBER_FUNDS_PAGE_SIZE;
         List<WalletMapper.MemberFunds> items=offset>=members.totalCount?List.of():db.memberFunds(MEMBER_FUNDS_PAGE_SIZE,offset);
-        return map("platform",map("orderNet",platform.orderNet,"memberCost",platform.memberCost,
-                "profit",platform.orderNet-platform.memberCost),
-            "members",map("balance",members.balance,"withdrawing",members.withdrawing,"withdrawn",members.withdrawn,
+        return map("platform",map("amount",amount,"orderNet",net,"memberCost",cost,"profit",net-cost,"sources",sources),
+            "members",map("sources",db.memberSources(),"balance",members.balance,"withdrawing",members.withdrawing,"withdrawn",members.withdrawn,
                 "items",items,"totalCount",members.totalCount,"page",page,"pageSize",MEMBER_FUNDS_PAGE_SIZE));
     }
 
     @Transactional(readOnly=true) public Map<String,Object> virtualSettlement(Actor a){
-        a.roles("admin","finance","viewer");
+        a.requireOfficial();a.roles("admin","finance","viewer");
         return map("holdHours",VIRTUAL_HOLD.toHours(),"virtualHoldDays",VIRTUAL_HOLD_DAYS,
             "receipts",db.virtualReceipts().stream().map(WalletService::settlementReceiptView).toList(),
             "pendingOrders",db.pendingVirtualSettlementOrders());

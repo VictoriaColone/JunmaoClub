@@ -10,7 +10,7 @@ import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import EscortAvatar from '../../components/EscortAvatar.vue';
 import { accountServiceAvailable, api, useIdentity } from '../../store';
 import { accountHeaderStyle, accountPageStyle, getPlatformLayout } from '../../services/platform';
-import { escortProducts, escortStatus } from '../../services/escort-catalog';
+import { canRecruitMember, escortProducts, escortStatus } from '../../services/escort-catalog';
 import { orderAmount } from '../../services/mobile-amounts';
 import { useRecruitmentEntry } from '../../services/recruitment-entry';
 import { useButtonKeys } from '../../services/button-keys';
@@ -24,6 +24,7 @@ const member=ref<EscortProfile|null>(null), products=ref<Product[]>([]), games=r
 const selected=ref(''), loading=ref(true), error=ref(''), navigating=ref(false);
 let revision=0, visible=false;
 const options=computed(()=>member.value ? escortProducts(member.value,products.value,gameId.value,type.value) : []);
+const bookable=computed(()=>member.value&&choice.value&&choice.value.checkoutEnabled!==false&&canRecruitMember(member.value,choice.value,identity.session?.playerId));
 const choice=computed(()=>options.value.length===1 ? options.value[0] : options.value.find(p=>p.id===selected.value));
 const gameName=(id:string)=>games.value.find(game=>game.id===id)?.name || id;
 const qualifiedGameNames=computed(()=>{
@@ -61,7 +62,7 @@ onHide(()=>{stopVoice();hide();});onUnload(hide);
 onResize(()=>{layout.value=getPlatformLayout();});
 function back(){backToParent();}
 async function book() {
-  if(!member.value?.available || !choice.value || navigating.value) return;
+  if(!bookable.value||!member.value || !choice.value || navigating.value) return;
   navigating.value=true;
   try{await recruitment.enter(choice.value.id,member.value.id);}
   catch(cause){uni.showToast({title:cause instanceof Error?cause.message:'暂时无法确认招募资格，请重试',icon:'none'});}
@@ -99,7 +100,7 @@ async function book() {
             <view v-if="options.length" role="group" aria-label="招募服务">
               <button v-for="item in options" :key="item.id" role="button" tabindex="0" hover-class="club-pressed"
                 class="product-row" :aria-pressed="choice?.id===item.id" :class="{chosen:choice?.id===item.id}" @tap="selected=item.id">
-                <view class="product-text"><text class="product-title">{{item.title}}</text><text>{{gameName(item.gameId)}}</text></view>
+                <view class="product-text"><text class="product-title">{{item.title}}</text><text>{{item.sellerName}} · {{gameName(item.gameId)}}</text></view>
                 <text class="product-price">{{orderAmount(item.price)}}<text>/{{type==='hourly'?'小时':'份'}}</text></text>
                 <view v-if="options.length>1" class="radio" :class="{selected:choice?.id===item.id}" aria-hidden="true"/>
               </button>
@@ -111,8 +112,8 @@ async function book() {
     </scroll-view>
     <view v-if="member&&!error&&!loading" class="escort-footer">
       <text v-if="member.available && options.length" class="footer-note">付款后由该成员确认接单</text>
-      <button class="invite" hover-class="club-pressed" role="button" tabindex="0" :disabled="!member.available||!choice||navigating" @tap="book">
-        {{!member.available?'该成员已暂停接单':!options.length?'暂无可招募服务':!choice?'请先选择服务':'发起招募'}}
+      <button class="invite" hover-class="club-pressed" role="button" tabindex="0" :disabled="!bookable||navigating" @tap="book">
+        {{!member.available?'该成员已暂停接单':!options.length?'暂无可招募服务':!choice?'请先选择服务':choice.checkoutEnabled===false?'暂未开放':!bookable?'该成员暂不可选':'发起招募'}}
       </button>
     </view>
   </view>

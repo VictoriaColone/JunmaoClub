@@ -1,5 +1,6 @@
 package cn.normanclub.auth;
 
+import cn.normanclub.config.H5Site;
 import cn.normanclub.common.ApiException;
 import com.aliyun.dypnsapi20170525.Client;
 import com.aliyun.dypnsapi20170525.models.GetAuthTokenRequest;
@@ -20,11 +21,13 @@ class AliyunH5PhoneProvider {
 
     AliyunH5PhoneProvider(AliyunH5PhoneConfig config) { this.config = config; }
 
-    Tokens acquireTokens() {
+    Tokens acquireTokens(H5Site site) {
+        String origin = site.originOr(config.origin);
+        String scene = site.phoneScene().isEmpty() ? config.sceneCode : site.phoneScene();
         GetAuthTokenResponseBody body;
         try {
-            var input = new GetAuthTokenRequest().setOrigin(config.origin).setUrl(config.origin + "/")
-                .setSceneCode(config.sceneCode).setBizType(1);
+            var input = new GetAuthTokenRequest().setOrigin(origin).setUrl(origin + "/")
+                .setSceneCode(scene).setBizType(1);
             body = client().getAuthTokenWithOptions(input, runtime()).getBody();
         } catch (Exception ex) {
             // Provider errors can contain request data; keep only the platform error.

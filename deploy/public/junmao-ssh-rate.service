@@ -1,0 +1,19 @@
+[Unit]
+Description=Limit new SSH connections per source address
+After=nftables.service
+Before=ssh.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/sbin/nft --check --file /etc/junmao/ssh-rate.nft
+ExecStart=/usr/sbin/nft --file /etc/junmao/ssh-rate.nft
+ExecReload=/usr/sbin/nft --file /etc/junmao/ssh-rate.nft
+ExecStop=/usr/sbin/nft delete table inet junmao_ssh
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target

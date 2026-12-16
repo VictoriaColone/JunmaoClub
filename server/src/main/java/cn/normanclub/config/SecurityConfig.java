@@ -36,6 +36,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST,"/v1/auth/phone/wechat-mini","/v1/auth/phone/sms",
                     "/v1/auth/phone/h5/token","/v1/auth/phone/h5/login").permitAll()
                 .requestMatchers(HttpMethod.POST,"/v1/auth/sms/send","/v1/auth/sms/login","/v1/auth/sms/register","/v1/auth/password/login","/v1/auth/password/reset","/v1/auth/staff/login","/v1/payments/notify/wechat","/v1/payments/notify/alipay").permitAll()
+                .requestMatchers(HttpMethod.POST,"/v1/auth/staff/club-applications","/v1/auth/staff/club-applications/status").permitAll()
                 .requestMatchers("/v1/admin/**").hasAnyRole("ADMIN","CUSTOMER_SERVICE","FINANCE","VIEWER")
                 .anyRequest().authenticated())
             .exceptionHandling(e->e.authenticationEntryPoint((r,s,x)->{s.setStatus(401);s.setContentType("application/json;charset=UTF-8");json.writeValue(s.getOutputStream(),new ApiResponse<>(401,"请先登录",null,String.valueOf(r.getAttribute("requestId"))));})

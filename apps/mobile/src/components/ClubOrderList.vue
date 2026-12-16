@@ -80,7 +80,7 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
       <view class="order-card-head">
         <view class="order-card-heading">
           <view class="order-card-title">{{ card.order.productTitle || `${card.order.gameName} · ${serviceLabels[card.order.serviceType]}` }}</view>
-          <view class="order-card-units">{{ orderUnits(card.order) }}<text v-if="!props.worker && card.order.serviceType === 'hourly'"> · {{ orderAmount(card.order.unitPrice) }} / 小时</text></view>
+          <view class="order-card-units">{{card.order.clubName||'君茂电竞'}} · {{ orderUnits(card.order) }}<text v-if="!props.worker && card.order.serviceType === 'hourly'"> · {{ orderAmount(card.order.unitPrice) }} / 小时</text></view>
         </view>
         <text class="order-card-status" :class="card.frozen ? 'is-hold' : `is-${card.order.status}`">
           {{ card.frozen ? '售后处理中' : statusLabels[card.order.status] }}
