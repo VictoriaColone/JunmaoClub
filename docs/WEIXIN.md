@@ -64,7 +64,7 @@ npm run build:mp-weixin:public
 
 2026-12-16 19:02 单独更新了生产支付服务，修复已取消旧订单查无充值记录时影响新订单的问题，支持带 `confirmRechargeId` 回查原充值。小程序开发版、iOS 开关和其他前端未随本次更新，详见[服务端记录](maintenance/BACKEND.md)。
 
-2026-12-16 本地 1.0.1 已增加 iOS 小程序下单开关及原单金币补差。发布顺序见 [V33 说明](maintenance/DATABASE.md)。默认开启。关闭后新订单提示联系客服。开关独立于收银台配置。iOS 补差前需确认已设置小程序简称、开通苹果 IAP，并使用微信 8.0.68 或以上版本，见[腾讯云接入说明](https://github.com/TencentCloudBase/skills/blob/main/skills/cloudbase-wechat-integration/references/virtual-payment.md)。本次仅模拟验证，未核验苹果开通状态或真实支付。
+2026-12-16 19:20 已部署 `a742054`，随后上传 1.0.1 小程序开发版，增加 iOS 小程序下单开关及原单金币补差。发布顺序见 [V33 说明](maintenance/DATABASE.md)。默认开启。关闭后新订单提示联系客服。开关独立于收银台配置。iOS 补差前需确认已设置小程序简称、开通苹果 IAP，并使用微信 8.0.68 或以上版本，见[腾讯云接入说明](https://github.com/TencentCloudBase/skills/blob/main/skills/cloudbase-wechat-integration/references/virtual-payment.md)。已核对公网开关初始值，支付流程仅做模拟验证，未核验苹果开通状态或真实支付。
 
 微信将电竞陪玩列入小程序虚拟支付场景。经营方已确认商户完成签约并开通「1 金币＝1 元」，现网物料的 AppID 已核对。服务端配置现网 OfferID 和 AppKey，启用原小程序 AppID 的微信登录及后台任务。推送地址为 `https://notify.veteranclub.icu/api/v1/payments/wechat-virtual/push`，使用 JSON、安全模式及平台的 Token、EncodingAESKey。凭据通过受保护的文件挂载，配置项见[服务端环境变量示例](../server/.env.example)。[微信虚拟支付运营指南](https://developers.weixin.qq.com/community/minihome/doc/00002cf077cd4810fee42f4b865c01)
 
