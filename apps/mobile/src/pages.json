@@ -90,6 +90,13 @@
     }
     // #ifdef MP-WEIXIN
     ,{
+      "path": "pages/account/coin-payment",
+      "style": {
+        "navigationStyle": "custom",
+        "disableScroll": true,
+        "navigationBarTitleText": "金币支付"
+      }
+    },{
       "path": "pages/account/coin-recharge",
       "style": {
         "navigationStyle": "custom",

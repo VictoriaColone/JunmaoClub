@@ -98,7 +98,7 @@ const wechatNotice=computed(()=>{
 type Sheet='identity-required'|'checkout'|'pay'|'order'|'refund'|'finish'|'help'|'assistants'|'onboarding';
 const sheet=ref<Sheet|null>(null),selectedOrder=ref<Order|null>(null);
 const flowTitles:Record<Sheet,string>={'identity-required':'下单资格',checkout:'确认招募',pay:'订单支付',order:'订单详情',
-  refund:'申请售后',finish:'提交完成',help:'联系客服',assistants:'添加副手',onboarding:'打手入驻'};
+  refund:'申请售后',finish:'提交完成',help:'联系客服',assistants:'添加副手',onboarding:'申请入驻'};
 const pageTitle=computed(()=>recruitFlow?(sheet.value==='checkout'?'确认招募':identity.session?'招募资格':'登录后招募'):
   flow&&flow.kind!=='recruit-entry'?flowTitles[sheet.value??flow.kind]:personalView?
   (workerView.value?'我的接单':'我的订单'):tab.value==='me'?'我的':settings.value?.name||CLUB_NAME);
@@ -452,11 +452,12 @@ async function book(item:Product){
   catch(cause){notify(cause instanceof Error?cause.message:'暂时无法确认招募资格，请重试');}
 }
 async function createOrder(){await run(async()=>{
-  if(orderNeedsSupport()){await showOrderSupport();return;}
   const product=selectedProduct.value;if(!product)return;
   if(product.checkoutEnabled===false){notify('该俱乐部尚未开通收款，暂不可下单');return;}
   const owner=identity.session?.userId,attempt=checkoutAttempt;
   const current=()=>!!owner && owner===identity.session?.userId && attempt===checkoutAttempt && appVisible && sheet.value==='checkout';
+  if(await orderNeedsSupport(()=>api.settings())){if(current())await showOrderSupport();return;}
+  if(!current())return;
   if(!validContactPhone(contactPhone.value)){notify('请填写有效联系电话（手机或座机）');return;}
   const wechatId=contactWechat.value.trim();
   if(!await checkOrdering() || !current())return;
@@ -703,6 +704,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
                 :disabled="busy" @select="selectedEscort=$event"/>
               <view class="flow-card">
                 <view class="flow-card-title">游戏安排</view>
+                <view class="input-help">请使用本人账号参与游戏，严禁代练、代打。</view>
                 <view class="checkout-option-row">
                   <view><text class="checkout-label">{{checkoutType==='hourly'?'服务时长':'购买份数'}}</text>
                     <text class="checkout-unit-price">{{orderAmount(checkoutPrice,true)}} / {{checkoutType==='hourly'?'小时':'份'}}</text>

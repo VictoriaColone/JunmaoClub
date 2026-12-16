@@ -126,7 +126,7 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
       <view class="club-account-menu">
         <button class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('onboarding')">
           <UniIcons type="personadd" :color="iconColor" :size="20"/>
-          <text class="club-account-menu-label">{{canWork?'入驻与接单资格':'打手入驻'}}</text>
+          <text class="club-account-menu-label">{{canWork?'入驻与接单资格':'申请入驻'}}</text>
           <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
         </button>
         <!-- #ifdef MP-WEIXIN -->

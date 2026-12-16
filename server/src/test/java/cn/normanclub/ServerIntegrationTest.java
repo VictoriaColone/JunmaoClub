@@ -1221,6 +1221,24 @@ class ServerIntegrationTest {
         assertEquals("cancelled",orderDb.order(rechargeOnly.id).status);
     }
 
+    @Test void missingCashRechargeGuardChecksCancelledOrderAndNoReceipt(
+            @org.springframework.beans.factory.annotation.Autowired WechatVirtualPaymentMapper mapper) {
+        User buyer=user();
+        Order old=create(buyer,"escort",500);
+        Payment attempt=insertVirtualAttempt(old,"pending");
+        var recharge=new WechatVirtualPaymentMapper.Recharge();
+        recharge.id="C"+unique().substring(1);
+        recharge.paymentId=attempt.id;recharge.amount=500;recharge.targetCoins=5;recharge.createdAt=clock.millis();
+        mapper.insertRecharge(recharge);
+        assertEquals(0,mapper.cancelledUnpaidRecharge(recharge.id));
+        clock.advance(Duration.ofMinutes(11).toMillis());
+        assertTrue(orders.closeExpired(old.id));
+        assertEquals(1,mapper.cancelledUnpaidRecharge(recharge.id));
+        assertEquals("pending",mapper.recharge(recharge.id).status);
+        assertEquals(1,mapper.resolveRecharge(recharge.id,"paid","late-receipt"));
+        assertEquals(0,mapper.cancelledUnpaidRecharge(recharge.id));
+    }
+
     private Payment insertVirtualAttempt(Order order,String status) {
         var payment=new Payment();
         payment.id=unique();payment.channel="wechat_virtual";payment.orderId=order.id;payment.userId=order.bossId;
@@ -1517,6 +1535,68 @@ class ServerIntegrationTest {
         clubs.change(operator,second,map("status","removed"));
     }
 
+    @Test void iosSwitchAppliesOnlyToNewMiniOrdersAndRequiresOfficialAdmin() throws Exception {
+        String path="/v1/admin/switches";
+        var login=request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of());
+        var platform=cookieHeaders(login,true);
+        var finance=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of()),true);
+        var buyer=user();
+        var headers=new HashMap<>(bearer(buyer));
+        headers.put("X-Mini-Platform","ios");
+        headers.put("Idempotency-Key",unique());
+        var existing=create(buyer,"hourly",500);
+        var input=map("productId",existing.productId,"gameId","delta","serviceType","hourly","region","国服","contactPhone",buyer.phone,"quantity",1);
+        var state=data(request("GET",path,null,platform));
+        assertTrue(state.path("miniIosOrderingEnabled").asBoolean());
+        int revision=state.path("revision").asInt();
+        var disable=map("miniIosOrderingEnabled",false,"expectedRevision",revision);
+        assertEquals(401,request("GET",path,null,Map.of()).statusCode());
+        for (var denied:List.of(finance,bearer(buyer))) {
+            assertEquals(403,request("GET",path,null,denied).statusCode());
+            assertEquals(403,request("PATCH",path,disable,denied).statusCode());
+        }
+        assertEquals(403,request("PATCH",path,disable,cookieHeaders(login,false)).statusCode());
+        assertEquals(400,request("PATCH",path,map("miniIosOrderingEnabled","true","expectedRevision",revision),platform).statusCode());
+        assertEquals(400,request("PATCH",path,map("miniIosOrderingEnabled",true,"expectedRevision",revision,"clubId","official"),platform).statusCode());
+        var original=request("POST","/v1/orders",input,headers);
+        assertEquals(200,original.statusCode());
+        try {
+            assertEquals(200,request("PATCH",path,disable,platform).statusCode());
+            assertEquals(409,request("PATCH",path,disable,platform).statusCode());
+            var publicState=data(request("GET","/v1/club",null,Map.of("X-Client-Type","mini-program")));
+            assertFalse(publicState.path("miniIosOrderingEnabled").asBoolean(true));
+            assertFalse(publicState.has("revision"));
+            assertFalse(data(request("GET","/v1/club",null,Map.of())).has("miniIosOrderingEnabled"));
+            assertEquals(data(original).path("id"),data(request("POST","/v1/orders",input,headers)).path("id"));
+            headers.put("Idempotency-Key",unique());
+            assertEquals(403,request("POST","/v1/orders",input,headers).statusCode());
+            headers.remove("X-Mini-Platform");
+            headers.put("User-Agent","Mozilla/5.0 (iPad; CPU OS 18_0) MicroMessenger");
+            assertEquals(403,request("POST","/v1/orders",input,headers).statusCode());
+            headers.remove("X-Client-Type");
+            assertEquals(403,request("POST","/v1/orders",input,headers).statusCode());
+            headers.put("X-Client-Type","mini-program");
+            headers.put("User-Agent","Android MicroMessenger");
+            assertEquals(200,request("POST","/v1/orders",input,headers).statusCode());
+            assertDoesNotThrow(()->orders.create(webActor(buyer.actor),input,unique()));
+        } finally {
+            var restore=map("miniIosOrderingEnabled",true,"expectedRevision",revision+1);
+            assertEquals(200,request("PATCH",path,restore,platform).statusCode());
+        }
+        headers.put("X-Mini-Platform","ios");
+        headers.put("Idempotency-Key",unique());
+        assertEquals(200,request("POST","/v1/orders",input,headers).statusCode());
+    }
+
+    @Test void publicServicesRejectBoostingWithoutBlockingProhibitionNotices() {
+        String id=(String)catalog.createProduct(operator,map("gameId","delta","serviceType","hourly","title","组队体验","description","严禁代练、代打","price",500)).id;
+        for(String text:List.of("接代练","账号代 打","招募打手","代-打上分")){
+            assertEquals(400,assertThrows(ApiException.class,()->catalog.updateProduct(operator,id,map("description",text))).status);
+            assertEquals(400,assertThrows(ApiException.class,()->catalog.createProduct(operator,map("gameId","delta","serviceType","hourly","title",text,"price",500))).status);
+        }
+        assertEquals("严禁代练、代打",profiles.lockProduct(id).description);
+    }
+
     @Test void platformReportsUseScopedMembershipsAndFrozenNetRates() throws Exception {
         String username="report_"+unique(), name="报表俱乐部"+unique();
         clubs.register(map("username",username,"ownerName","报表主理人","password",PASSWORD,"name",name));
@@ -1527,6 +1607,8 @@ class ServerIntegrationTest {
         var partner=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",username,"password",PASSWORD),Map.of()),true);
         var platform=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of()),true);
         var financeHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of()),true);
+        assertEquals(403,request("GET","/v1/admin/switches",null,partner).statusCode());
+        assertEquals(403,request("PATCH","/v1/admin/switches",map("miniIosOrderingEnabled",false,"expectedRevision",0),partner).statusCode());
         String reports="/v1/admin/clubs/reports/",scope="?clubId="+id;
         for(String route:List.of("players","orders","revenue")){
             assertEquals(403,request("GET",reports+route+scope,null,partner).statusCode());

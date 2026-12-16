@@ -44,7 +44,7 @@ public class PaymentController {
     }
     @GetMapping("/orders/{id}/payment-attempts") ApiResponse<?> attempts(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){return ApiResponse.ok(payments.attempts(a,id),r);}
     @PostMapping("/orders/{id}/payment-attempts") ApiResponse<?> create(@AuthenticationPrincipal Actor a,@PathVariable String id,@RequestBody Map<String,Object> body,@RequestHeader(value="Idempotency-Key",required=false)String key,HttpServletRequest r){
-        String channel = new Inputs(body,"channel","code").text("channel",1,24);
+        String channel = new Inputs(body,"channel","code","confirmRechargeId").text("channel",1,24);
         require(H5Site.current(r).allowsPayment(channel),403,"该站点尚未开放此支付方式");
         require(!WechatVirtualPaymentGateway.CHANNEL.equals(channel) || "mini-program".equals(r.getHeader("X-Client-Type")),
             400, "请在微信小程序内付款");

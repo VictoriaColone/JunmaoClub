@@ -19,9 +19,13 @@ import static cn.normanclub.common.ApiException.require;
 public class ClubController {
     private final CatalogService catalog;private final OrderService orders;private final LedgerService ledger;private final ClubConfig config;
     private final MemberEnrollmentService enrollment;
-    public ClubController(MemberEnrollmentService enrollment,CatalogService catalog,OrderService orders,LedgerService ledger,ClubConfig config){this.enrollment=enrollment;this.catalog=catalog;this.orders=orders;this.ledger=ledger;this.config=config;}
+    private final PlatformSwitchService switches;
+    public ClubController(MemberEnrollmentService enrollment,CatalogService catalog,OrderService orders,LedgerService ledger,ClubConfig config,PlatformSwitchService switches){this.switches=switches;this.enrollment=enrollment;this.catalog=catalog;this.orders=orders;this.ledger=ledger;this.config=config;}
     @GetMapping("/club") ApiResponse<?> club(HttpServletRequest r){
         Map<String,Object> payload=map("name",ClubBrand.NAME,"commissionBps",2000,"unpaidTimeoutMinutes",10,"announcement","一起出发。下单前请确认游戏区服、任务目标或服务时长。");
+        if ("mini-program".equals(r.getHeader("X-Client-Type"))) {
+            payload.put("miniIosOrderingEnabled", switches.miniIosOrderingEnabled());
+        }
         String filing = H5Site.current(r).filing();
         if (filing.isEmpty()) filing = config.icpBeian;
         if (!filing.isEmpty()) payload.put("icpBeian", filing);
@@ -77,7 +81,14 @@ public class ClubController {
     @PatchMapping("/admin/players/{id}") ApiResponse<?> player(@AuthenticationPrincipal Actor a,@PathVariable String id,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(catalog.updateProfile(a,id,body),r);}
     @GetMapping("/orders") ApiResponse<?> orders(@AuthenticationPrincipal Actor a,@RequestParam Map<String,String> filter,HttpServletRequest r){return ApiResponse.ok(orders.list(a,filter),r);}
     @GetMapping("/orders/{id}") ApiResponse<?> order(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){return ApiResponse.ok(orders.get(a,id),r);}
-    @PostMapping("/orders") ApiResponse<?> create(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,@RequestHeader(value="Idempotency-Key",required=false)String key,HttpServletRequest r){return ApiResponse.ok(orders.create(a,body,key),r);}
+    @PostMapping("/orders") ApiResponse<?> create(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,@RequestHeader(value="Idempotency-Key",required=false)String key,HttpServletRequest r){
+        // Device hints select a product policy only. Authority still comes from the authenticated session.
+        String agent = java.util.Objects.toString(r.getHeader("User-Agent"), "").toLowerCase(java.util.Locale.ROOT);
+        boolean miniIos = (a.bearer() || "mini-program".equals(r.getHeader("X-Client-Type"))) &&
+            ("ios".equalsIgnoreCase(r.getHeader("X-Mini-Platform")) || "ipados".equalsIgnoreCase(r.getHeader("X-Mini-Platform"))
+                || agent.contains("iphone") || agent.contains("ipad") || agent.contains("ipod"));
+        return ApiResponse.ok(orders.create(a, body, key, miniIos), r);
+    }
     @PostMapping("/orders/grab") ApiResponse<?> grab(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(orders.grab(a,body),r);}
     @PostMapping("/orders/{id}/{action}") ApiResponse<?> act(@AuthenticationPrincipal Actor a,@PathVariable String id,@PathVariable String action,@RequestBody(required=false)Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(orders.act(a,id,action,body),r);}
 }

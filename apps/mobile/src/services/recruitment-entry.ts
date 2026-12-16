@@ -12,7 +12,7 @@ export function useRecruitmentEntry() {
     if(checking.value)return;
     checking.value=true;
     try {
-      if(orderNeedsSupport()){await showOrderSupport();return;}
+      if(await orderNeedsSupport(()=>api.settings())){await showOrderSupport();return;}
       if(!accountServiceAvailable)throw new Error('请在已连接服务的用户端发起招募。');
       if(!identity.session)await identity.restore();
       const owner=identity.session?.userId;

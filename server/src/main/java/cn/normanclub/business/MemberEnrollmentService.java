@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import cn.normanclub.common.ApiException;
 import cn.normanclub.common.Inputs;
+import cn.normanclub.common.ServiceText;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
 import cn.normanclub.wallet.PayeeQrImage;
@@ -47,6 +48,7 @@ public class MemberEnrollmentService {
         var prior = catalog.enrollment(profile.id);
         if (prior == null) {
             String name = input.optional("memberNickname",32).strip();
+            ServiceText.check(name);
             require(!name.isBlank() && name.codePoints().noneMatch(Character::isISOControl),400,"请填写入驻昵称");
             String key = Crypto.sha256(Normalizer.normalize(name, Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT));
             String phone = encryptedPhone(input);

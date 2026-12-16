@@ -8,6 +8,7 @@ import cn.normanclub.business.CatalogMapper;
 import cn.normanclub.business.PresenceUpdates;
 import cn.normanclub.business.Rows.Profile;
 import cn.normanclub.common.Inputs;
+import cn.normanclub.common.ServiceText;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
 import static cn.normanclub.business.Rows.map;
@@ -51,6 +52,7 @@ public class AccountProfileService {
         String defaultWechat = input.has("defaultWechat") ? input.text("defaultWechat",0,64) : null;
         require(defaultWechat == null || defaultWechat.codePoints().noneMatch(Character::isISOControl),400,"默认微信号不能包含控制字符");
         String bio = escort.has("bio") ? escort.text("bio",0,200) : null;
+        ServiceText.check(nickname, bio);
         byte[] userJpeg = input.has("avatar") ? AvatarImage.decode(input.text("avatar",0,AvatarImage.MAX_TEXT)) : null;
         byte[] escortJpeg = escort.has("avatar") ? AvatarImage.decode(escort.text("avatar",0,AvatarImage.MAX_TEXT)) : null;
 

@@ -19,6 +19,11 @@ class WechatVirtualPaymentProvider {
     private static final int ORDINARY_REFUND = 1;
     private static final int APPLE_PAYMENT = 7;
     private static final int APPLE_REFUND = 8;
+    // This code covers unrelated parameter errors too. Only the exact missing-data
+    // response, with no order payload, indicates an unobserved cash recharge.
+    private static final int INVALID_PARAMETER = 268490002;
+    private static final java.util.regex.Pattern MISSING_DATA =
+        java.util.regex.Pattern.compile("数据不存在(?:\\s+rid:\\s*[a-zA-Z0-9_-]{1,128})?");
     private static final int DUPLICATE = 268490004;
     private static final int ALREADY_CANCELLED = 268490005;
     private static final int INSUFFICIENT_COINS = 268490006;
@@ -125,6 +130,10 @@ class WechatVirtualPaymentProvider {
         requireOpenId(openId);
         coinsFor(expectedAmountFen);
         var response = client.queryProduction(config.appId, config.appSecret, config.appKey, openId, rechargeId);
+        if (intField(response, "errcode") == INVALID_PARAMETER && !response.has("order")
+                && MISSING_DATA.matcher(textField(response, "errmsg").strip()).matches()) {
+            return new Query("not_found", null, -1, false, false, -1);
+        }
         JsonNode order = productionOrder(response, "order_id", rechargeId, openId);
         if (order == null) return new Query("pending", null, -1, false, false, -1);
         int type = intField(order, "order_type");
@@ -167,7 +176,8 @@ class WechatVirtualPaymentProvider {
         int code = intField(response, "errcode");
         if (code == DATA_GENERATING) return null;
         JsonNode order = response.path("order");
-        require(code == 0 && id.equals(textField(order, idField)) && intField(order, "env_type") == PRODUCTION_RESPONSE_ENV,
+        require(code == 0, 502, "微信暂未返回有效的查单结果，请稍后重试");
+        require(id.equals(textField(order, idField)) && intField(order, "env_type") == PRODUCTION_RESPONSE_ENV,
             502, "小程序虚拟支付查单结果与本次请求不匹配");
         require(!order.has("openid") || openId.equals(textField(order, "openid")), 502, "微信返回的付款身份与请求不一致");
         return order;

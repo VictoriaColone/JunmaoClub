@@ -116,7 +116,7 @@ public class CatalogService {
         return player;
     }
     public List<Product> products(){
-        return db.publicProducts().stream().map(this::displayProduct).toList();
+        return db.publicProducts().stream().filter(p -> ServiceText.allowed(p.title) && ServiceText.allowed(p.description)).map(this::displayProduct).toList();
     }
     private Product displayProduct(Product product) {
         product.checkoutEnabled=Actor.OFFICIAL.equals(product.clubId);
@@ -138,6 +138,7 @@ public class CatalogService {
         product.serviceType = type(in.text("serviceType",1,12));
         product.title = in.text("title",1,40);
         product.description = in.optional("description",200);
+        ServiceText.check(product.title, product.description);
         product.price = in.integer("price",100,100000);
         require(product.price % 100 == 0,400,"新商品须使用整元单价，以支持小程序金币支付");
         product.task = "";
@@ -190,6 +191,7 @@ public class CatalogService {
             if (active != product.active) changes.add(active ? "上架" : "下架");
             product.active = active;
         }
+        if (in.has("title") || in.has("description") || product.active) ServiceText.check(product.title, product.description);
         if (!changes.isEmpty()) {
             db.updateProduct(product);
             audit.record(actor.name(),"更新俱乐部商品",product.id,String.join("、",changes));
@@ -215,6 +217,7 @@ public class CatalogService {
         require(db.pendingForPlayer(p.id,club.id,type).stream().noneMatch(a->strings(a.gameIds).contains(gameId)),409,"该游戏该类型已有申请正在审核或考核中");
         enrollment.register(actor,p,in);
         String intro=in.optional("introduction",500);
+        ServiceText.check(intro);
         Application a=new Application();
         a.clubId=club.id;a.clubName=club.name;a.id=Crypto.id("AP_");a.userId=actor.id();a.playerId=p.id;a.name=p.name;
         a.serviceType=type;a.gameIds=encode(List.of(gameId));a.introduction=intro;a.status="pending";
@@ -249,7 +252,7 @@ public class CatalogService {
     @Transactional public Map<String,Object> updateProfile(Actor actor,String id,Map<String,Object> body){
         actor.roles("admin");Inputs in=new Inputs(body,"available","approved","commissionBps");Profile p=db.lockProfile(Inputs.identifier(id));require(p!=null&&db.openAccount(p.userId)>0,404,"成员不存在");
         var certs=db.qualifications(p.id).stream().filter(q->q.clubId.equals(actor.clubId())).toList();
-        require(!certs.isEmpty(),404,"本俱乐部没有该打手");
+        require(!certs.isEmpty(),404,"本俱乐部没有该成员");
         boolean available=in.has("available")?in.bool("available"):certs.getFirst().available;
         int bps=in.has("commissionBps")?in.integer("commissionBps",0,10000):certs.getFirst().commissionBps;
         if(in.has("approved")){

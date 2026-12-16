@@ -1,23 +1,44 @@
-import {isWeixinMiniProgram} from './platform';
+import { isWeixinMiniProgram } from './platform';
 
 type Device = {platform?:string; system?:string; osName?:string};
+type OrderSettings = {miniIosOrderingEnabled?:boolean};
 
-export function needsOrderSupport(mini:boolean,device:Device){
-  if(!mini)return false;
-  return [device.platform,device.osName,device.system].some(value=>/^(ios|ipados|iphone os)(?:\s|$)/i.test(value?.trim()||''));
+export function isAppleDevice(device:Device){
+  return [device.platform,device.osName,device.system].some(value=>/^(ios|ipados|iphone(?: os)?|ipad|ipod)(?:\s|$)/i.test(value?.trim()||''));
 }
 
-export function orderNeedsSupport(){
+export function isIosMini(){
   if(!isWeixinMiniProgram)return false;
   try{
     if(typeof uni.getDeviceInfo==='function'){
       const info:Device=uni.getDeviceInfo();
-      if(info.platform||info.system||info.osName)return needsOrderSupport(true,info);
+      if(info.platform||info.system||info.osName)return isAppleDevice(info);
     }
-  }catch{/* Older WeChat clients may only provide system information. */}
-  try{return needsOrderSupport(true,uni.getSystemInfoSync());}catch{return false;}
+  }catch{/* Older clients expose only getSystemInfoSync. */}
+  try{return isAppleDevice(uni.getSystemInfoSync());}catch{return false;}
+}
+
+// Only iOS needs a live policy read. Older servers retain the former support-only behavior.
+export async function orderNeedsSupport(read:()=>Promise<OrderSettings>,iosMini=isIosMini()){
+  if(!iosMini)return false;
+  return (await read()).miniIosOrderingEnabled!==true;
 }
 
 export function showOrderSupport(){
   return uni.showModal({title:'下单提示',content:'请联系客服下单',showCancel:false,confirmText:'知道了'});
+}
+
+export function supportsApplePayment(version:string){
+  const match=/^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if(!match)return false;
+  const [major,minor,patch]=match.slice(1).map(Number);
+  return major>8||(major===8&&(minor>0||patch>=68));
+}
+
+export function needsWechatUpdate(){
+  if(!isIosMini())return false;
+  let version='';
+  try{version=uni.getAppBaseInfo?.().version||'';}catch{/* Use the previous API. */}
+  if(!version)try{version=uni.getSystemInfoSync().version||'';}catch{/* Native capability is checked separately. */}
+  return !!version&&!supportsApplePayment(version);
 }

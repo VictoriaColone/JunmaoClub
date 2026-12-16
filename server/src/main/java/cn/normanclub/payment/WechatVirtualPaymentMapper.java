@@ -59,6 +59,16 @@ public interface WechatVirtualPaymentMapper {
             """)
     Recharge pendingRecharge(String userId);
 
+    @Select("""
+        SELECT COUNT(*) FROM wechat_virtual_recharge r
+        JOIN payment_attempt p ON p.id=r.payment_id
+        JOIN club_order o ON o.id=p.order_id AND o.boss_id=p.user_id
+        WHERE r.id=#{id} AND r.status='pending' AND r.channel_order_id IS NULL AND r.cash_refund_id IS NULL
+          AND p.channel='wechat_virtual' AND p.status IN ('pending','closed','failed')
+          AND o.status='cancelled' AND o.paid_at IS NULL AND o.payment_id IS NULL
+        """)
+    int cancelledUnpaidRecharge(String id);
+
     @Update("UPDATE wechat_virtual_recharge SET status=#{status},channel_order_id=#{channelOrderId} WHERE id=#{id} AND status='pending'")
     int resolveRecharge(String id, String status, String channelOrderId);
 

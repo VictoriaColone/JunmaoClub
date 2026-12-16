@@ -11,7 +11,7 @@ assert.equal(project.compileType,'miniprogram');
 assert.match(project.appid,/^(wx[0-9a-f]{16}|touristappid)$/);
 assert.equal(project.setting.urlCheck,true,'保留合法域名校验');
 const entry = 'pages/index/index';
-const accountPages = ['orders','profile','wallet','identity','security','wechat-pay','coin-recharge','wallet-withdrawals','wallet-entries'];
+const accountPages = ['orders','profile','wallet','identity','security','wechat-pay','coin-payment','coin-recharge','wallet-withdrawals','wallet-entries'];
 assert.equal(app.pages[0],entry,'首页需为默认启动页');
 assert.ok(!app.pages.includes('pages/account/products'),'小程序不应注册个人商品页面');
 for(const page of [entry,'pages/catalog/escort','pages/flow/index',...accountPages.map(name=>`pages/account/${name}`)]){
@@ -22,6 +22,7 @@ for(const page of [entry,'pages/catalog/escort','pages/flow/index',...accountPag
 }
 for(const wxml of all.filter(file=>file.endsWith('.wxml'))){
   const markup=readFileSync(wxml,'utf8');
+  assert.doesNotMatch(markup,/打手/,'用户端请使用成员或护航等称谓');
   assert.doesNotMatch(markup,/<web-view(?:\s|>)/,'小程序页面应为原生构建');
   for(const [control] of markup.matchAll(/<(?:button|navigator)(?=[\s>])[^>]*>/g)){
     assert.match(control,/\shover-class="(?!button-hover"|navigator-hover")[^"]+"/,path.relative(root,wxml)+' 的控件需显式设置点击反馈，避免系统默认底色');
@@ -49,6 +50,7 @@ if(process.argv.includes('--check-api')){
   }
   console.log('小程序公网 API 地址校验通过。');
 }
+assert.doesNotMatch(js,/打手/,'用户端请使用成员或护航等称谓');
 assert.ok(!/new (?:URL|Intl\.DateTimeFormat)\(/.test(js),'模拟服务不能依赖浏览器 URL / Intl');
 assert.ok(!/\.\.\/\.\.\/node-modules/.test(js),'不允许残留工作区外部组件路径');
 const paymentPage=readFileSync(path.join(root,'pages/account/wechat-pay.js'),'utf8');

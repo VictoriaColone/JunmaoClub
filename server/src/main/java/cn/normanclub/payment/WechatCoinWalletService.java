@@ -115,7 +115,7 @@ class WechatCoinWalletService {
 
     private Recharge observe(Recharge row,String openId) {
         var result=provider.queryRecharge(row.id,openId,row.coins*100);
-        if ("pending".equals(result.status()) || "not_created".equals(result.status())) return store.get(row.id);
+        if (List.of("pending","not_created","not_found").contains(result.status())) return store.get(row.id);
         require("closed".equals(result.status()) || ("paid".equals(result.status()) && result.transactionId()!=null),502,"充值状态待核对");
         return tx.execute(state->{
             Recharge locked=store.lock(row.id);

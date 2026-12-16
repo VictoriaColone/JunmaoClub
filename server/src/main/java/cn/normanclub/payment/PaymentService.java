@@ -37,10 +37,10 @@ public class PaymentService {
     @Transactional public Map<String,Object> create(Actor actor,String orderId,Map<String,Object> body,String requestKey,String clientIp){
         actor.user();
         identities.requireOrdering(actor);
-        Inputs inputs = new Inputs(body, "channel", "code");
+        Inputs inputs = new Inputs(body, "channel", "code", "confirmRechargeId");
         String channel = inputs.text("channel", 1, 24);
         boolean virtualRequested = WechatVirtualPaymentGateway.CHANNEL.equals(channel);
-        require(virtualRequested || !inputs.has("code"), 400, "含有不支持的参数");
+        require(virtualRequested || (!inputs.has("code") && !inputs.has("confirmRechargeId")), 400, "含有不支持的参数");
         PaymentGateway gateway = gateway(channel);
         require(!(gateway instanceof WechatGateway) || !actor.bearer(), 400, "请使用网页收银台付款");
         require(!virtualRequested || actor.bearer(), 400, "请在微信小程序内付款");
@@ -58,7 +58,11 @@ public class PaymentService {
         String unavailable = gateway.checkoutUnavailableReason(channel);
         require(unavailable == null, 503, unavailable);
         require(o.status.equals("unpaid")&&o.expiresAt>clock.millis(),409,"订单已关闭或支付超时");
-        if (gateway instanceof WechatGateway || virtualRequested) require(o.expiresAt > clock.millis() + 65_000,409,"剩余付款时间不足，请重新下单");
+        if (gateway instanceof WechatGateway || virtualRequested) {
+            // A returning cashier is verifying a purchase already made. Keep the same margin as the debit.
+            long remainingRequired = inputs.has("confirmRechargeId") ? 30_000 : 65_000;
+            require(o.expiresAt > clock.millis() + remainingRequired,409,"剩余付款时间不足，请重新下单");
+        }
         if(o.productId!=null){Product product=catalog.lockProduct(o.productId);require(product!=null&&product.active,409,"商品已下架或不存在");}
         if(o.preferredPlayerId!=null){
             require(o.productId!=null,409,"请使用平台商品重新发起指定招募");
@@ -71,6 +75,7 @@ public class PaymentService {
             return prepareVirtual(active, actor, inputs, clientIp, false);
         }
         require(active==null,409,"订单已有支付尝试，请先查询结果，勿重复支付");
+        require(!inputs.has("confirmRechargeId"), 409, "原金币付款记录已变化，请重新查看订单");
         Payment p=new Payment();
         if (channel.equals("wechat_h5")) p.clientParams = json.writeValueAsString(Map.of("payerClientIp", AbuseService.literal(clientIp)));
         p.id=Crypto.id("");p.orderId=o.id;p.userId=actor.id();p.channel=channel;p.requestKey=requestKey;p.amount=o.amount;p.currency="CNY";p.status="creating";p.createdAt=clock.millis();p.updatedAt=p.createdAt;db.insertPayment(p);
@@ -81,7 +86,10 @@ public class PaymentService {
         return view(p);
     }
     private Map<String,Object> prepareVirtual(Payment payment, Actor actor, Inputs inputs, String clientIp, boolean initial) {
-        var params = virtualGateway().prepare(payment, actor, inputs.text("code",1,256), clientIp, initial);
+        String code = inputs.text("code",1,256);
+        var params = inputs.has("confirmRechargeId")
+            ? virtualGateway().checkCredit(payment, actor, code, clientIp, inputs.text("confirmRechargeId",32,32))
+            : virtualGateway().prepare(payment, actor, code, clientIp, initial);
         payment.status = "pending";
         payment.updatedAt = clock.millis();
         db.updatePayment(payment);

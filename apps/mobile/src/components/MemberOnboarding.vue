@@ -80,6 +80,7 @@ function submit(){
   <view class="member-onboarding flow-section" @tap="close">
     <view class="join-card">
       <view class="join-title">入驻信息</view>
+      <view class="join-tip">仅限本人组队或护航，严禁代练、代打。</view>
       <view v-for="group in groups" :key="group[0]" class="join-group">
         <view class="join-columns">
           <view v-for="field in group" :key="field" class="join-cell">

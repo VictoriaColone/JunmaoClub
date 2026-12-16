@@ -123,6 +123,28 @@ class WechatVirtualPaymentProviderTest {
         assertEquals("closed", provider.queryRecharge(RECHARGE_ID, OPEN_ID, AMOUNT).status());
     }
 
+    @Test void missingRechargeIsNotAPaidRecordOrAUniversalParameterErrorBypass() {
+        var provider=provider();
+        var missing=json.createObjectNode().put("errcode",268490002).put("errmsg","数据不存在 rid: 678ab-01_1");
+        var badOrder=payment(1,0,4,2);
+        ((tools.jackson.databind.node.ObjectNode)badOrder.path("order")).put("order_id","other");
+        when(client.queryProduction(APP_ID, APP_SECRET, APP_KEY, OPEN_ID, RECHARGE_ID))
+            .thenReturn(missing,missing.deepCopy().put("errmsg","数据不存在"),
+                missing.deepCopy().put("errmsg","参数错误"),missing.deepCopy().put("errcode",268490003),
+                missing.deepCopy().put("errmsg","数据不存在，参数错误"),missing.deepCopy().set("order",badOrder.path("order")),
+                badOrder,payment(2,0,4,2));
+        for(int i=0;i<2;i++) {
+            var unobserved=provider.queryRecharge(RECHARGE_ID, OPEN_ID, AMOUNT);
+            assertEquals("not_found", unobserved.status());
+            assertFalse(unobserved.settled());
+            assertNull(unobserved.transactionId());
+        }
+        for(int i=0;i<6;i++)assertEquals(502,assertThrows(ApiException.class,()->
+            provider.queryRecharge(RECHARGE_ID,OPEN_ID,AMOUNT)).status);
+        when(client.queryProductionByWechatId(APP_ID, APP_SECRET, APP_KEY, OPEN_ID, WX_REFUND_ID)).thenReturn(missing);
+        assertThrows(ApiException.class,()->provider.queryExternalRefund(WX_REFUND_ID,OPEN_ID,AMOUNT));
+    }
+
     @Test void doesNotTreatRefundPhasesAsNewlyPaidOrClosedCashOrders() {
         var provider = provider();
         when(client.queryProduction(APP_ID, APP_SECRET, APP_KEY, OPEN_ID, RECHARGE_ID))

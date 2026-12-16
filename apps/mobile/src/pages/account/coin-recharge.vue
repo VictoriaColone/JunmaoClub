@@ -42,7 +42,7 @@ const unavailableText = computed(() => {
   if (!owner.value) return '请先登录，再查看或充值微信金币。';
   if (!enabled.value) return '钱包充值暂未开放。';
   if (!bound.value) return '绑定当前微信后，即可查看金币和充值。';
-  if (!native) return '请在支持虚拟支付的微信版本中充值。';
+  if (!native) return '请更新微信后再充值。';
   return '';
 });
 

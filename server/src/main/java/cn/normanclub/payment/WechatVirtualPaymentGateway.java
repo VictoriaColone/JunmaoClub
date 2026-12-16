@@ -79,8 +79,17 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
             else recharge.status = store.recharge(recharge.id).status;
         }
         if (balance >= required) return details("debit", required, balance);
-        if (recharge != null && "not_created".equals(rechargeState)) {
-            return rechargeParameters(recharge, identity, required, balance);
+        if (recharge != null && ("not_created".equals(rechargeState) || "not_found".equals(rechargeState))) {
+            boolean samePayment = payment.id.equals(recharge.paymentId);
+            if (samePayment && recharge.targetCoins == required && coins(recharge.amount) == required - balance
+                    && recharge.channelOrderId == null && recharge.cashRefundId == null) {
+                return rechargeParameters(recharge, identity, required, balance);
+            }
+            // A missing record can also be a propagation delay. Never replace an active
+            // order on this signal. A cancelled, unpaid order cannot block a new checkout.
+            if ("not_created".equals(rechargeState) || (!samePayment && store.cancelledUnpaidRecharge(recharge.id) == 1)) {
+                recharge = null; // Preserve the original row for late notifications.
+            }
         }
         if (recharge != null && ("pending".equals(recharge.status) || "paid".equals(recharge.status))) {
             var pending = details("recharge_pending", required, balance);
@@ -96,6 +105,28 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
         var params = rechargeParameters(next, identity, required, balance);
         store.insertRecharge(next);
         return params;
+    }
+
+    // After the native cashier returns, only observe the exact recharge from this payment.
+    // Never mint another signed purchase while the channel or the balance is catching up.
+    Map<String,Object> checkCredit(Payment payment, Actor actor, String code, String clientIp, String rechargeId) {
+        var row = recharge(rechargeId);
+        int required = coins(payment.amount);
+        require(row != null && payment.id.equals(row.paymentId) && row.targetCoins == required, 409, "充值记录与本单不符");
+        var identity = authorize(payment, actor, code, false);
+        String state = observeRecharge(row, identity.openId());
+        require(!"closed".equals(state) && !"refunded".equals(state),409,"本次充值已关闭或已退款，请重新查看订单");
+        long balance = provider.queryBalance(identity, AbuseService.literal(clientIp));
+        if (balance >= required && ("paid".equals(state) || "credited".equals(state))) {
+            if ("paid".equals(state)) {
+                require(store.observeCredit(row.id)==1 || "credited".equals(store.recharge(row.id).status),
+                        409, "充值状态已变化，请重新查看订单");
+            }
+            return details("debit", required, balance);
+        }
+        var pending = details("recharge_pending", required, balance);
+        pending.put("rechargeId", row.id);
+        return pending;
     }
 
     private Map<String,Object> rechargeParameters(WechatVirtualPaymentMapper.Recharge recharge, MiniPaymentIdentity identity,
@@ -242,7 +273,7 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
     private String observeRecharge(WechatVirtualPaymentMapper.Recharge recharge, String openId) {
         if (!"pending".equals(recharge.status)) return recharge.status;
         var result = provider.queryRecharge(recharge.id, openId, recharge.amount);
-        if (Set.of("pending", "not_created").contains(result.status())) return result.status();
+        if (Set.of("pending", "not_created", "not_found").contains(result.status())) return result.status();
         require("closed".equals(result.status()) || "paid".equals(result.status()), 502, "小程序充值尚待核对");
         if (store.resolveRecharge(recharge.id, result.status(), result.transactionId()) == 1) recharge.status = result.status();
         else recharge.status = store.recharge(recharge.id).status;

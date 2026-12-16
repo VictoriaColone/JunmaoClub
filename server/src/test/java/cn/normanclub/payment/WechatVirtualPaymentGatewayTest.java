@@ -48,6 +48,72 @@ class WechatVirtualPaymentGatewayTest {
         verify(db,never()).insertRecharge(any());
     }
 
+    @Test void missingPriorRechargeOnlyStopsBlockingAfterItsOrderIsCancelledWithoutPayment() {
+        var payment=payment();
+        configure(payment);
+        var old=new WechatVirtualPaymentMapper.Recharge();
+        old.id=RECHARGE;old.status="pending";old.amount=500;old.targetCoins=5;old.paymentId="prior";
+        when(db.pendingRecharge(owner.id())).thenReturn(old);
+        var originalContext=db.context(payment.id);
+        when(db.context("prior")).thenReturn(originalContext);
+        var identity=new MiniPaymentIdentity(OPEN_ID,"fresh session key");
+        when(provider.verifyCode(owner,"freshWx")).thenReturn(identity);
+        when(provider.queryBalance(identity,IP)).thenReturn(1L);
+        when(provider.queryRecharge(RECHARGE,OPEN_ID,500)).thenReturn(
+            new WechatVirtualPaymentProvider.Query("not_found",null,-1,false,false,-1));
+        when(db.cancelledUnpaidRecharge(RECHARGE)).thenReturn(0,1);
+        assertEquals("recharge_pending",gateway.prepare(payment,owner,"freshWx",IP,false).get("kind"));
+        verify(db,never()).insertRecharge(any());
+        var next=gateway.prepare(payment,owner,"freshWx",IP,false);
+        assertEquals("recharge",next.get("kind"));
+        assertNotEquals(RECHARGE,next.get("rechargeId"));
+        assertEquals(1,next.get("rechargeCoins"));
+        verify(provider).signRecharge((String)next.get("rechargeId"),100,identity);
+        verify(db).insertRecharge(argThat(row -> PAYMENT.equals(row.paymentId) && row.amount==100));
+        verify(db,never()).resolveRecharge(anyString(),anyString(),any());
+        assertEquals("pending",old.status);
+    }
+
+    @Test void missingCurrentRechargeCanOnlyReuseItsExactIdAndCannotAuthorizeDebitOnReturn() {
+        var payment=payment();
+        configure(payment);
+        var row=new WechatVirtualPaymentMapper.Recharge();
+        row.id=RECHARGE;row.paymentId=payment.id;row.status="pending";row.amount=200;row.targetCoins=2;
+        when(db.pendingRecharge(owner.id())).thenReturn(row);
+        when(db.recharge(row.id)).thenReturn(row);
+        var identity=new MiniPaymentIdentity(OPEN_ID,"fresh session key");
+        when(provider.verifyCode(owner,"freshWx")).thenReturn(identity);
+        when(provider.queryBalance(identity,IP)).thenReturn(0L,2L);
+        when(provider.queryRecharge(RECHARGE,OPEN_ID,200)).thenReturn(
+            new WechatVirtualPaymentProvider.Query("not_found",null,-1,false,false,-1));
+        assertEquals(RECHARGE,gateway.prepare(payment,owner,"freshWx",IP,false).get("rechargeId"));
+        assertEquals("recharge_pending",gateway.checkCredit(payment,owner,"freshWx",IP,RECHARGE).get("kind"));
+        verify(provider,times(1)).signRecharge(RECHARGE,200,identity);
+        verify(db,never()).insertRecharge(any());
+        verify(db,never()).resolveRecharge(anyString(),anyString(),any());
+        verify(db,never()).observeCredit(anyString());
+    }
+
+    @Test void recomputeShortageWhenAnUncreatedReservationWouldChargeTooManyCoins() {
+        var payment=payment();
+        configure(payment);
+        var old=new WechatVirtualPaymentMapper.Recharge();
+        old.id=RECHARGE;old.status="pending";old.amount=200;old.targetCoins=2;old.paymentId=PAYMENT;
+        when(db.pendingRecharge(owner.id())).thenReturn(old);
+        var identity=new MiniPaymentIdentity(OPEN_ID,"fresh session key");
+        when(provider.verifyCode(owner,"freshWx")).thenReturn(identity);
+        when(provider.queryBalance(identity,IP)).thenReturn(1L);
+        when(provider.queryRecharge(RECHARGE,OPEN_ID,200)).thenReturn(
+            new WechatVirtualPaymentProvider.Query("not_created",null,0,false,false,-1));
+        var next=gateway.prepare(payment,owner,"freshWx",IP,false);
+        assertEquals("recharge",next.get("kind"));
+        assertNotEquals(RECHARGE,next.get("rechargeId"));
+        assertEquals(1,next.get("rechargeCoins"));
+        verify(provider).signRecharge((String)next.get("rechargeId"),100,identity);
+        verify(provider,never()).signRecharge(eq(RECHARGE),anyInt(),any());
+        verify(db).insertRecharge(argThat(row -> PAYMENT.equals(row.paymentId) && row.amount==100 && row.targetCoins==2));
+    }
+
     @Test void rechargeConfirmationCannotReturnServiceDebitProofAndRebindingCannotReuseAnExistingAttempt() {
         var payment=payment();
         configure(payment);
@@ -58,6 +124,34 @@ class WechatVirtualPaymentGatewayTest {
         assertEquals("xpay:"+PAYMENT,gateway.verifiedDebit(payment,PAYMENT).transactionId());
         assertEquals(409,assertThrows(ApiException.class,()->WechatVirtualPaymentGateway.coins(199)).status);
         verify(provider,never()).queryBalance(any(),anyString());
+    }
+
+    @Test void returnedRechargeRequiresBothItsChannelReceiptAndSpendableCoinsWithoutCreatingAnotherTicket() {
+        var payment=payment();
+        configure(payment);
+        var recharge=new WechatVirtualPaymentMapper.Recharge();
+        recharge.id=RECHARGE;recharge.status="pending";recharge.amount=100;recharge.targetCoins=2;recharge.paymentId=PAYMENT;
+        var identity=new MiniPaymentIdentity(OPEN_ID,"fresh session key");
+        when(db.recharge(RECHARGE)).thenReturn(recharge);
+        when(provider.verifyCode(owner,"freshWx")).thenReturn(identity);
+        when(provider.queryBalance(identity,IP)).thenReturn(2L,1L,2L);
+        when(provider.queryRecharge(RECHARGE,OPEN_ID,100)).thenReturn(
+            new WechatVirtualPaymentProvider.Query("pending",null,-1,false,false,-1),
+            new WechatVirtualPaymentProvider.Query("paid","channel-receipt",1,true,false,100));
+        when(db.resolveRecharge(RECHARGE,"paid","channel-receipt")).thenReturn(1);
+        when(db.observeCredit(RECHARGE)).thenReturn(1);
+        for(int i=0;i<2;i++) {
+            var waiting=gateway.checkCredit(payment,owner,"freshWx",IP,RECHARGE);
+            assertEquals("recharge_pending",waiting.get("kind"));
+            assertEquals(RECHARGE,waiting.get("rechargeId"));
+        }
+        assertEquals("debit",gateway.checkCredit(payment,owner,"freshWx",IP,RECHARGE).get("kind"));
+        recharge.status="refunded";
+        assertEquals(409,assertThrows(ApiException.class,()->gateway.checkCredit(payment,owner,"freshWx",IP,RECHARGE)).status);
+        recharge.paymentId="other";
+        assertEquals(409,assertThrows(ApiException.class,()->gateway.checkCredit(payment,owner,"freshWx",IP,RECHARGE)).status);
+        verify(provider,never()).signRecharge(anyString(),anyInt(),any());
+        verify(db,never()).insertRecharge(any());
     }
 
     private Payment payment() {

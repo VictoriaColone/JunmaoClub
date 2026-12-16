@@ -1,7 +1,7 @@
 import { createMockTransport, ApiError } from './mock';
 import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import { isClubProduct } from './types';
-import type {ClubReport,ClubReportFilters,ClubReportSection,OperatingClub,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
+import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,OperatingClub,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
 import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
 export class ClubApi {
@@ -51,8 +51,8 @@ export class ClubApi {
   async staffLogin(username:string,password:string){const session=await this.request<Session>('POST','/v1/auth/staff/login',{username,password});this.session=session;return session;}
   paymentChannels(){return this.request<{channel:string;enabled:boolean;message:string}[]>('GET','/v1/payments/channels');}
   createPayment(orderId:string,channel:string){return this.createIdempotent<PaymentAttempt>(`/v1/orders/${orderId}/payment-attempts`,{channel});}
-  createWechatVirtualPayment(orderId:string,code:string,idempotencyKey:string){
-    return this.request<PaymentAttempt>('POST',`/v1/orders/${orderId}/payment-attempts`,{channel:'wechat_virtual',code},idempotencyKey);
+  createWechatVirtualPayment(orderId:string,code:string,idempotencyKey:string,confirmRechargeId?:string){
+    return this.request<PaymentAttempt>('POST',`/v1/orders/${orderId}/payment-attempts`,{channel:'wechat_virtual',code,...(confirmRechargeId?{confirmRechargeId}:{})},idempotencyKey);
   }
   debitWechatCoins(paymentId:string,code:string){
     return this.request<PaymentAttempt>('POST',`/v1/payments/${paymentId}/wechat-virtual/debit`,{code});
@@ -102,6 +102,10 @@ export class ClubApi {
     if(filters.clubId&&!own)params.set('clubId',filters.clubId);
     if(filters.q.trim())params.set('q',filters.q.trim());
     return this.request<ClubReport>('GET',path+'?'+params.toString());
+  }
+  platformSwitches(){return this.request<PlatformSwitches>('GET','/v1/admin/switches');}
+  setMiniIosOrdering(miniIosOrderingEnabled:boolean,expectedRevision:number){
+    return this.request<PlatformSwitches>('PATCH','/v1/admin/switches',{miniIosOrderingEnabled,expectedRevision});
   }
   adminClubs(){return this.request<OperatingClub[]>('GET','/v1/admin/clubs');}
   changeClub(id:string,status:OperatingClub['status'],platformBps?:number){

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ClubApi,type PaymentAttempt,type Transport,type WechatSandboxPayment,type WechatWalletRecharge} from '../packages/core/src';
 import {payOrderWithCoins,developmentWechatPayment,invokeWechatCoinRecharge,invokeWechatSandboxPayment,invokeWechatWalletRecharge,productionWechatPayment,readWechatCoinCheckout,wechatWalletCoinCount} from '../apps/mobile/src/services/wechat-virtual-payment';
+import {consumeOrderCoinPage,openOrderCoinPage} from '../apps/mobile/src/services/order-coin-page';
 import {createUniHttpTransport} from '../apps/mobile/src/services/transport';
 
 const payment:WechatSandboxPayment={
@@ -33,7 +34,7 @@ test('只有支持原生接口的小程序开发版可以执行沙箱支付',()=
 test('正式小程序只拉起经确认的同一笔金币充值，签名字符串原样传递',async()=>{
   const attempt:PaymentAttempt={
     id:'official-attempt',orderId:'NC_TEST',channel:'wechat_virtual',amount:200,currency:'CNY',status:'pending',
-    clientParams:{kind:'recharge',rechargeId:'recharge-plan-id',requiredCoins:2,balanceCoins:1,shortageCoins:1,rechargeCoins:2,
+    clientParams:{kind:'recharge',rechargeId:'recharge-plan-id',requiredCoins:2,balanceCoins:0,shortageCoins:2,rechargeCoins:2,
       mode:'short_series_coin',paySig:payment.paySig,signature:payment.signature,
       signData:'{ "env": 0, "outTradeNo": "recharge-plan-id", "attach": "recharge-plan-id", "currencyType": "CNY", "offerId": "test-offer", "buyQuantity": 2 }'}
   };
@@ -55,6 +56,8 @@ test('正式小程序只拉起经确认的同一笔金币充值，签名字符�
   }
   await assert.rejects(invokeWechatCoinRecharge({...attempt,channel:'wechat'},order,unused),/订单付款信息已变化/);
   await assert.rejects(invokeWechatCoinRecharge(attempt,{...order,id:'another-order'},unused),/订单付款信息已变化/);
+  const overcharged={...attempt,clientParams:{...attempt.clientParams,balanceCoins:1,shortageCoins:1}};
+  await assert.rejects(invokeWechatCoinRecharge(overcharged,order,unused),/充值信息已变化/);
   const pending={...attempt,clientParams:{...attempt.clientParams,kind:'recharge_pending'}};
   await assert.rejects(invokeWechatCoinRecharge(pending,order,unused),/充值信息已变化/);
 });
@@ -216,7 +219,7 @@ test('用户取消、结果未知、页面隐藏及充值迟迟未到账均不�
     }});
     assert.equal(f.calls.filter(v=>v.startsWith('charge')).length,1);
     assert.equal(f.calls.filter(v=>v.startsWith('debit')).length,0);
-    assert.equal(f.calls.filter(v=>v==='prepare').length,result==='delayed'?4:1);
+    assert.equal(f.calls.filter(v=>v==='prepare').length,result==='delayed'?8:1);
   }
 });
 
@@ -227,7 +230,7 @@ test('原充值额不等于差额、订单或付款记录变化时终止自动�
   assert.deepEqual(f.calls,['prepare']);
   for(const changed of [{id:'new-id'},{orderId:'other'},{amount:500},{currency:'USD'},{channel:'wechat'}]){
     f.queue.push({...f.debit,...changed} as PaymentAttempt);
-    await assert.rejects(payOrderWithCoins(f.order,f.debit.id,f.actions,true),/付款记录已更新/);
+    await assert.rejects(payOrderWithCoins(f.order,f.debit.id,f.actions,'coin-charge-1'),/付款记录已更新/);
   }
   assert.ok(f.calls.every(v=>v==='prepare'));
 });
@@ -235,10 +238,73 @@ test('原充值额不等于差额、订单或付款记录变化时终止自动�
 test('微信返回后复核原付款单，未到账不二次拉起，扣款待确认不重扣',async()=>{
   const f=orderCoinFlow();
   f.queue.push(f.ticket,f.debit);
-  await payOrderWithCoins(f.order,f.debit.id,f.actions,true);
+  await payOrderWithCoins(f.order,f.debit.id,f.actions,'coin-charge-1');
   assert.deepEqual(f.calls,['prepare','wait 1000','prepare','debit coin-payment']);
   f.calls.length=0;
   f.queue.push({...f.debit,virtualAction:'debit_pending'});
   await payOrderWithCoins(f.order,f.debit.id,f.actions);
   assert.deepEqual(f.calls,['prepare']);
+});
+
+test('支付页只消费一次原订单差额，链接不能直接拉起或重放，换号及手动返回不扣币',async()=>{
+  const f=orderCoinFlow();
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'uni');
+  const owner='u-buyer', booking={...f.order,bossId:owner};
+  const signData=JSON.stringify({offerId:'test-offer',env:0,currencyType:'CNY',buyQuantity:2,outTradeNo:'coin-charge-1',attach:'coin-charge-1'});
+  const ticket={...f.ticket,clientParams:{...f.ticket.clientParams,mode:'short_series_coin',signData,paySig:payment.paySig,signature:payment.signature}};
+  let key='',calls=0,active=true;
+  Object.defineProperty(globalThis,'uni',{configurable:true,value:{navigateTo({url}:{url:string}){
+    assert.match(url,/^\/pages\/account\/coin-payment\?request=req_[a-z0-9_]+$/);
+    key=url.split('=')[1];
+  }}});
+  function begin(){
+    return openOrderCoinPage(ticket,booking,options=>{
+      calls++;
+      assert.equal(options.signData,signData);
+      options.success();
+    },()=>active);
+  }
+  try{
+    assert.equal(consumeOrderCoinPage('fabricated',owner),undefined);
+    const paid=begin();
+    assert.equal(consumeOrderCoinPage('other',owner),undefined);
+    const page=consumeOrderCoinPage(key,owner)!;
+    assert.deepEqual(page.summary,{requiredCoins:3,balanceCoins:1,shortageCoins:2});
+    assert.equal(await page.start(owner),'submitted');
+    assert.equal(await paid,'submitted');
+    page.leave();
+    assert.equal(consumeOrderCoinPage(key,owner),undefined);
+    assert.equal(await page.start(owner),'cancelled');
+    const changed=begin();
+    assert.equal(consumeOrderCoinPage(key,'someone'),undefined);
+    assert.equal(await changed,'cancelled');
+    const dismissed=begin();
+    consumeOrderCoinPage(key,owner)!.leave();
+    assert.equal(await dismissed,'cancelled');
+    const hidden=begin();
+    active=false;
+    await consumeOrderCoinPage(key,owner)!.start(owner);
+    assert.equal(await hidden,'cancelled');
+    assert.equal(calls,1);
+  }finally{
+    if(previous)Object.defineProperty(globalThis,'uni',previous);
+    else Reflect.deleteProperty(globalThis,'uni');
+  }
+});
+
+test('原充值到账超过六秒仍会自动扣原单一次，暂时断网不会重复充值',async()=>{
+  const f=orderCoinFlow(),observed:(string|undefined)[]=[];
+  f.queue.push(f.ticket,f.pending,f.pending,f.pending,f.pending,f.debit);
+  await payOrderWithCoins(f.order,undefined,{...f.actions,prepare:async id=>{
+    observed.push(id);
+    if(observed.length===3)throw Object.assign(new Error('暂时断网'),{code:503});
+    return f.actions.prepare();
+  }});
+  assert.equal(observed[0],undefined);
+  assert.ok(observed.slice(1).every(id=>id==='coin-charge-1'));
+  assert.equal(f.calls.filter(c=>c.startsWith('charge')).length,1);
+  assert.equal(f.calls.filter(c=>c.startsWith('debit')).length,1);
+  assert.ok(f.calls.includes('wait 5000'));
+  f.queue.push({...f.pending,clientParams:{...f.pending.clientParams,rechargeId:'another-charge'}});
+  await assert.rejects(payOrderWithCoins(f.order,f.debit.id,f.actions,'coin-charge-1'),/充值记录已变化/);
 });

@@ -58,7 +58,7 @@ test('管理后台仅允许为已入驻打手配置微信收款二维码，且�
   const bossDetails = await api.memberDetails('u-boss');
   assert.equal(bossDetails.isPlayer, false);
   const sampleQr = 'data:image/jpeg;base64,' + 'A'.repeat(64);
-  await assert.rejects(() => api.saveMemberWechatPayeeQr('u-boss', sampleQr), /已入驻的打手成员/);
+  await assert.rejects(() => api.saveMemberWechatPayeeQr('u-boss', sampleQr), /已入驻的成员/);
 
   // u-player (岚) is an approved qualified player; admin can configure and remove their payee QR.
   const playerBefore = await api.memberDetails('u-player');

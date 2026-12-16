@@ -18,7 +18,8 @@ public class OrderService {
     private final Crypto crypto;private final PublicOrderPool pool;private final OrderMapper db;private final CatalogMapper catalog;private final CatalogService services;private final AuthMapper users;
     private final LedgerMapper payments;private final LedgerService ledger;private final AuditService audit;private final OrderViews views;private final Clock clock;private final TaskService tasks;
     private final cn.normanclub.wallet.WalletService wallets;private final UserIdentityService identities;
-    public OrderService(OrderMapper db,CatalogMapper catalog,CatalogService services,AuthMapper users,LedgerMapper payments,LedgerService ledger,AuditService audit,OrderViews views,Clock clock,TaskService tasks,PublicOrderPool pool,Crypto crypto,UserIdentityService identities,cn.normanclub.wallet.WalletService wallets){this.wallets=wallets;this.identities=identities;this.crypto=crypto;this.pool=pool;this.db=db;this.catalog=catalog;this.services=services;this.users=users;this.payments=payments;this.ledger=ledger;this.audit=audit;this.views=views;this.clock=clock;this.tasks=tasks;}
+    private final PlatformSwitchService switches;
+    public OrderService(OrderMapper db,CatalogMapper catalog,CatalogService services,AuthMapper users,LedgerMapper payments,LedgerService ledger,AuditService audit,OrderViews views,Clock clock,TaskService tasks,PublicOrderPool pool,Crypto crypto,UserIdentityService identities,cn.normanclub.wallet.WalletService wallets,PlatformSwitchService switches){this.switches=switches;this.wallets=wallets;this.identities=identities;this.crypto=crypto;this.pool=pool;this.db=db;this.catalog=catalog;this.services=services;this.users=users;this.payments=payments;this.ledger=ledger;this.audit=audit;this.views=views;this.clock=clock;this.tasks=tasks;}
     public void mayRead(Order o,Actor a){if(a.staff())a.requireClub(o.clubId);require(a.staff()||o.bossId.equals(a.id())||db.members(o.id).stream().anyMatch(m->m.playerId.equals(a.playerId()))||("waiting".equals(o.status)&&Objects.equals(o.preferredPlayerId,a.playerId())&&a.playerId()!=null&&catalog.certificate(a.playerId(),o.clubId,o.serviceType,o.gameId)!=null),403,"无权查看该订单");}
     public Map<String,Object> get(Actor a,String id){Order o=db.order(Inputs.identifier(id));require(o!=null,404,"订单不存在");mayRead(o,a);return views.view(o,a);}
     public List<Map<String,Object>> list(Actor a,Map<String,String> filter){
@@ -44,18 +45,23 @@ public class OrderService {
     }
     private String nonAll(String value){return value==null||value.isBlank()||value.equals("all")?null:value;}
     @Transactional public Map<String,Object> create(Actor a,Map<String,Object> body,String requestKey){
+        return create(a,body,requestKey,false);
+    }
+    @Transactional public Map<String,Object> create(Actor a,Map<String,Object> body,String requestKey,boolean miniIos){
         a.user();Inputs in=new Inputs(body,"productId","serviceType","task","taskPrice","gameId","region","playerId","quantity","copies","note","gameAccount","contactPhone","contactWechat");
         require(requestKey!=null&&requestKey.matches("[A-Za-z0-9_-]{8,80}"),400,"创建订单需要有效的 Idempotency-Key");
         users.lockUser(a.id());identities.requireOrdering(a);String hash=Crypto.sha256(services.encode(new TreeMap<>(body)));Request previous=db.request(a.id(),requestKey);
         if(previous!=null){require(previous.requestHash.equals(hash),409,"同一请求号不能用于不同订单内容");return views.view(db.order(previous.orderId),a);}
+        if (miniIos) require(switches.miniIosOrderingEnabled(),403,"请联系客服下单");
         String type=in.has("serviceType")?CatalogService.type(in.text("serviceType",1,12)):"hourly",gameId=in.text("gameId",1,24),region=in.text("region",1,40),productId=in.optional("productId",48);
         require(!in.has("playerId")||!productId.isEmpty(),400,"指定护航者需要选择平台商品");
         Map<String,Object> game=CatalogService.game(gameId);require(((List<?>)game.get("regions")).contains(region),400,"请选择有效游戏区服");int quantity=in.integer("quantity",1,8),copies=in.has("copies")?in.integer("copies",1,99):1;
 
-        if(in.has("task"))in.text("task",1,200); // Legacy clients can send only bounded text.
+        if(in.has("task"))ServiceText.check(in.text("task",1,200)); // Legacy clients can send only bounded text.
         // Legacy public-order requests also resolve an official catalog item; client price is never used.
         if(productId.isEmpty())productId="club-"+type+"-"+gameId;
         Product product=catalog.lockProduct(Inputs.identifier(productId));require(product!=null&&product.active,409,"商品已下架或不存在");
+        ServiceText.check(product.title, product.description, in.optional("note",200));
         var club=services.activeClub(product.clubId);
         require(product.gameId.equals(gameId)&&product.serviceType.equals(type),400,"商品游戏或服务类型不一致");
         boolean escort=type.equals("escort");

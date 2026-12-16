@@ -1,12 +1,13 @@
+import {needsWechatUpdate} from './order-platform';
 import type {Order, PaymentAttempt, WechatSandboxPayment, WechatWalletRecharge} from '@stellar/core';
 
-type NativeOutcome='submitted'|'cancelled'|'unknown';
+export type NativeOutcome='submitted'|'cancelled'|'unknown';
 type SignedPayment=Omit<WechatSandboxPayment,'attemptId'|'mode'>&{mode:'short_series_goods'|'short_series_coin'};
 type NativePaymentOptions=SignedPayment&{
   success:()=>void;
   fail:(error:{errCode?:number})=>void;
 };
-type NativePayment=(options:NativePaymentOptions)=>void;
+export type NativePayment=(options:NativePaymentOptions)=>void;
 declare const wx:{
   getAccountInfoSync?:()=>{miniProgram?:{envVersion?:string}};
   requestVirtualPayment?:NativePayment;
@@ -20,7 +21,7 @@ export function developmentWechatPayment():NativePayment|null{
 }
 
 export function productionWechatPayment():NativePayment|null{
-  return typeof wx!=='undefined'&&typeof wx.requestVirtualPayment==='function'?wx.requestVirtualPayment.bind(wx):null;
+  return !needsWechatUpdate()&&typeof wx!=='undefined'&&typeof wx.requestVirtualPayment==='function'?wx.requestVirtualPayment.bind(wx):null;
 }
 
 export function invokeWechatSandboxPayment(payment:WechatSandboxPayment,nativePayment:NativePayment):Promise<NativeOutcome>{
@@ -66,7 +67,7 @@ export function readWechatCoinCheckout(attempt:PaymentAttempt,order:PendingOrder
 
 type OrderCoinActions = {
   current:()=>boolean;
-  prepare:()=>Promise<PaymentAttempt>;
+  prepare:(confirmRechargeId?:string)=>Promise<PaymentAttempt>;
   debit:(attemptId:string)=>Promise<void>;
   recharge:(ticket:PaymentAttempt)=>Promise<NativeOutcome>;
   waitForCredit:(delay:number)=>Promise<void>;
@@ -74,11 +75,22 @@ type OrderCoinActions = {
 
 // One explicit tap authorizes this order only. A native recharge is never a payment receipt.
 export async function payOrderWithCoins(order:PendingOrder,expectedId:string|undefined,actions:OrderCoinActions,
-                                        afterRecharge=false){
-  for(const delay of [0,1000,2000,3000]){
+                                        confirmRechargeId?:string){
+  if(confirmRechargeId&&!expectedId)throw new Error('付款记录已更新，请先查询支付结果。');
+  const deadline=Date.now()+60_000;
+  const delays=[0,1000,2000,3000,5000,8000,8000,9000];
+  for(const delay of delays){
+    if(!actions.current())return;
     if(delay)await actions.waitForCredit(delay);
     if(!actions.current())return;
-    const attempt=await actions.prepare();
+    if(confirmRechargeId&&Date.now()>deadline)break;
+    let attempt:PaymentAttempt;
+    try{attempt=await actions.prepare(confirmRechargeId);}
+    catch(error){
+      // A lost read may be retried. Never retry a debit or launch another native purchase.
+      if(confirmRechargeId&&error instanceof Error&&'code' in error&&[502,503,504].includes(Number(error.code)))continue;
+      throw error;
+    }
     if(!actions.current())return;
     if(!attempt.id||(expectedId&&attempt.id!==expectedId)||attempt.orderId!==order.id
       ||attempt.channel!=='wechat_virtual'||attempt.amount!==order.amount||attempt.currency!=='CNY'){
@@ -92,7 +104,10 @@ export async function payOrderWithCoins(order:PendingOrder,expectedId:string|und
       await actions.debit(attempt.id);
       return;
     }
-    if(afterRecharge)continue;
+    if(confirmRechargeId){
+      if(checkout.rechargeId!==confirmRechargeId)throw new Error('充值记录已变化，请重新查看订单。');
+      continue;
+    }
     if(checkout.kind==='recharge_pending')return '充值正在到账，请稍后继续支付。';
     if(checkout.rechargeCoins!==checkout.shortageCoins){
       throw new Error('原充值金额与本单差额不一致，请先在钱包核对金币余额。');
@@ -101,16 +116,16 @@ export async function payOrderWithCoins(order:PendingOrder,expectedId:string|und
     if(result==='cancelled')return '已取消充值，订单尚未支付。';
     if(result!=='submitted')return '充值结果暂未确认，请先在钱包核对到账情况。';
     if(!actions.current())return;
-    afterRecharge=true;
+    confirmRechargeId=checkout.rechargeId;
   }
-  return '充值正在到账，请稍后继续支付。';
+  return '金币到账尚未确认，请稍后查询结果，无需重复充值。';
 }
 
 export async function invokeWechatCoinRecharge(
   attempt:PaymentAttempt,order:PendingOrder,nativePayment:NativePayment
 ):Promise<NativeOutcome>{
   const checkout=readWechatCoinCheckout(attempt,order);
-  if(checkout.kind!=='recharge')throw new Error('当前充值信息已变化，请重新查询。');
+  if(checkout.kind!=='recharge'||checkout.rechargeCoins!==checkout.shortageCoins)throw new Error('当前充值信息已变化，请重新查询。');
   return invokeSignedCoinRecharge(attempt.clientParams,checkout.rechargeId,checkout.rechargeCoins,nativePayment);
 }
 

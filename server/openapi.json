@@ -215,6 +215,63 @@
         }
       }
     },
+    "/v1/admin/switches": {
+      "get": {
+        "summary": "官方管理员读取平台开关",
+        "security": [{ "StaffCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "当前设置",
+            "content": {
+              "application/json": { "schema": { "allOf": [
+                { "$ref": "#/components/schemas/Envelope" },
+                { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/PlatformSwitches" } } }
+              ] } }
+            }
+          },
+          "403": { "description": "仅限官方管理员" },
+          "503": { "description": "配置缺失" }
+        }
+      },
+      "patch": {
+        "summary": "官方管理员切换 iOS 小程序新建订单权限",
+        "description": "立即生效，不影响 H5、安卓、已有订单支付及售后。",
+        "security": [{ "StaffCookie": [] }],
+        "parameters": [
+          { "name": "X-Session-Audience", "in": "header", "schema": { "type": "string", "const": "staff" } },
+          { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object", "additionalProperties": false,
+                "required": ["miniIosOrderingEnabled", "expectedRevision"],
+                "properties": {
+                  "miniIosOrderingEnabled": { "type": "boolean" },
+                  "expectedRevision": { "type": "integer", "minimum": 0, "maximum": 2147483646 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "当前设置",
+            "content": {
+              "application/json": { "schema": { "allOf": [
+                { "$ref": "#/components/schemas/Envelope" },
+                { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/PlatformSwitches" } } }
+              ] } }
+            }
+          },
+          "400": { "description": "参数不合法" },
+          "403": { "description": "仅限官方管理员，要求有效 CSRF" },
+          "409": { "description": "版本已变化，请重新读取开关" }
+        }
+      }
+    },
     "/v1/admin/clubs": {
       "get": {
         "summary": "官方管理员查询俱乐部和入驻申请",
@@ -1863,7 +1920,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope"
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Envelope" },
+                    { "type": "object", "properties": { "data": { "type": "object", "properties": {
+                      "miniIosOrderingEnabled": { "type": "boolean", "description": "仅小程序返回，创建订单前读取。" }
+                    } } } }
+                  ]
                 }
               }
             }
@@ -1930,6 +1992,7 @@
           }
         },
         "parameters": [
+          { "name": "X-Client-Type", "in": "header", "schema": { "type": "string", "enum": ["mini-program", "h5"] } },
           {
             "name": "X-Session-Audience",
             "in": "header",
@@ -2887,6 +2950,8 @@
           }
         },
         "parameters": [
+          { "name": "X-Client-Type", "in": "header", "schema": { "type": "string", "enum": ["mini-program", "h5"] } },
+          { "name": "X-Mini-Platform", "in": "header", "description": "iOS 和 iPadOS 小程序创建订单时传 ios。", "schema": { "type": "string", "enum": ["ios","ipados"] } },
           {
             "name": "X-Session-Audience",
             "in": "header",
@@ -3012,7 +3077,7 @@
             }
           }
         },
-        "description": "订单的 clubId 和 clubName 从商品所属俱乐部快照生成。只能指定同一俱乐部内对应游戏与类型已获准接单的打手。电话、游戏ID 和微信号加密保存，仅对下单人、已接单的服务团队和有权限的后台人员展示，大厅不返回。"
+        "description": "订单的 clubId 和 clubName 从商品所属俱乐部快照生成。只能指定同一俱乐部内对应游戏与类型已获准接单的打手。电话、游戏ID 和微信号加密保存，仅对下单人、已接单的服务团队和有权限的后台人员展示，大厅不返回。仅允许本人组队或护航，严禁代练、代打。iOS 小程序下单关闭时，新建订单返回 403，原订单幂等重放不受影响。"
       }
     },
     "/v1/orders/{id}": {
@@ -5024,6 +5089,11 @@
                       "alipay"
                     ]
                   },
+                  "confirmRechargeId": {
+                    "type": "string",
+                    "pattern": "^C[0-9a-f]{31}$",
+                    "description": "仅 wechat_virtual 补差付款返回后使用。必须对应同一订单的已有支付尝试。只核对到账，不生成充值签名。"
+                  },
                   "code": {
                     "type": "string",
                     "minLength": 1,
@@ -5036,12 +5106,12 @@
                 ],
                 "if": { "properties": { "channel": { "const": "wechat_virtual" } } },
                 "then": { "required": ["code"] },
-                "else": { "not": { "required": ["code"] } }
+                "else": { "not": { "anyOf": [{ "required": ["code"] }, { "required": ["confirmRechargeId"] }] } }
               }
             }
           }
         },
-        "description": "创建支付尝试同样校验成年登记或已入驻资格。原有支付尝试仍可查询和对账。wechat 用于微信内 JSAPI，wechat_h5 用于手机外部浏览器，wechat_native 用于电脑扫码。wechat_virtual 用于小程序金币支付，需要本人 Bearer 会话、已绑定的小程序微信身份及新的 wx.login code。一次点击支付后，服务端核对可用金币并在需要时签发差额充值参数。微信充值成功后按原付款单再次准备，确认足额才能扣币。"
+        "description": "创建支付尝试同样校验成年登记或已入驻资格。原有支付尝试仍可查询和对账。wechat 用于微信内 JSAPI，wechat_h5 用于手机外部浏览器，wechat_native 用于电脑扫码。wechat_virtual 用于小程序金币支付，需要本人 Bearer 会话、已绑定的小程序微信身份及新的 wx.login code。一次点击支付后，服务端核对可用金币并在需要时签发差额充值参数。微信充值成功后携带 confirmRechargeId 核验原充值记录和余额。未到账返回 recharge_pending，已到账且足额返回 debit，客户端再按原付款单扣币。旧充值查无记录时，仅对符合条件的已取消未付旧单独立重算新单差额。查无记录不代表已支付。"
       },
       "get": {
         "summary": "仅本人恢复支付尝试",
@@ -11129,6 +11199,14 @@
           "available": {
             "type": "boolean"
           }
+        }
+      },
+      "PlatformSwitches": {
+        "type": "object",
+        "required": ["miniIosOrderingEnabled", "revision"],
+        "properties": {
+          "miniIosOrderingEnabled": { "type": "boolean", "description": "是否允许 iOS 小程序创建新订单" },
+          "revision": { "type": "integer", "minimum": 0 }
         }
       },
       "OperatingClub": {

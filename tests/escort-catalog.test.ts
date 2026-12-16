@@ -79,7 +79,7 @@ test('同一游戏按俱乐部审核资格，可在一家接单、在另一家�
   assert.equal(canRecruitMember(member,items[1]),false);
 });
 
-test('用户端不再解析俱乐部申请旧链接，打手入驻入口保留',()=>{
+test('用户端不再解析俱乐部申请旧链接，个人申请入驻入口保留',()=>{
   assert.equal(readClubFlow({kind:'club'}),null);
   assert.deepEqual(readClubFlow({kind:'onboarding'}),{kind:'onboarding'});
 });

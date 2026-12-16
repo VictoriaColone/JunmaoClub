@@ -293,17 +293,17 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const member=db.players.find(p=>p.userId===userId);
       check(!closedAccounts.includes(userId)&&(member||db.orders.some(o=>o.bossId===userId)),'用户不存在',404);
       check(body&&typeof body==='object'&&!Array.isArray(body)&&typeof body.qrCode==='string','请提供有效的收款二维码图片');
-      check(member&&hasQualification(member),'仅已入驻的打手成员可配置收款二维码',409);
+      check(member&&hasQualification(member),'仅已入驻的成员可配置收款二维码',409);
       if(body.qrCode===''){
         delete payeeQrDb[member.id];
-        audit(db,s,'移除打手微信收款码',member.id,'成员详情移除微信收款二维码');
+        audit(db,s,'移除成员微信收款码',member.id,'成员详情移除微信收款二维码');
         save(db);
         data={wechatPayeeQr:null,wechatPayeeQrUpdatedAt:null};
       }else{
         check(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]{16,60000}$/.test(body.qrCode),'收款二维码需使用不超过 44 KiB 的 JPG 或 PNG 图片');
         const updatedAt=clock();
         payeeQrDb[member.id]={qrCode:body.qrCode,updatedAt};
-        audit(db,s,'配置打手微信收款码',member.id,'成员详情更新微信收款二维码');
+        audit(db,s,'配置成员微信收款码',member.id,'成员详情更新微信收款二维码');
         save(db);
         data={wechatPayeeQr:body.qrCode,wechatPayeeQrUpdatedAt:updatedAt};
       }

@@ -4,6 +4,7 @@ import cn.normanclub.business.AuditService;
 import cn.normanclub.business.PresenceUpdates;
 import cn.normanclub.common.ApiException;
 import cn.normanclub.common.Inputs;
+import cn.normanclub.common.ServiceText;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
 import java.time.Clock;
@@ -55,6 +56,7 @@ public class ClubService {
         String merchant=in.optional("merchantId",32);
         require(merchant.isEmpty()||merchant.matches("[0-9]{6,20}"),400,"请检查微信支付商户号");
         String name=Normalizer.normalize(in.text("name",2,40),Normalizer.Form.NFKC).strip().replaceAll("\\p{Zs}+"," ");
+        ServiceText.check(name);
         String reservedName=name.toLowerCase(Locale.ROOT);
         require(name.length()>=2 && name.length()<=40 && reservedName.length()<=60
                 && name.codePoints().noneMatch(c->Character.isISOControl(c)||Character.getType(c)==Character.FORMAT),400,"请填写有效俱乐部名称");

@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { ArrowRight, Bell, Search, Refresh, Download, TrendCharts, Fold, Expand, Grid, Goods, Tickets, User, UserFilled, Service, TopRight, Check, Close, CircleCheck, Clock, CreditCard } from '@element-plus/icons-vue';
+import { ArrowRight, Bell, Search, Refresh, Download, TrendCharts, Fold, Expand, Operation, Grid, Goods, Tickets, User, UserFilled, Service, TopRight, Check, Close, CircleCheck, Clock, CreditCard } from '@element-plus/icons-vue';
 import { api, useStaff, httpMode, acceptanceMode } from './store';
 import {vCopyOnHold} from './copy-on-hold';
 import ClubDesk from './components/ClubDesk.vue';
+import PlatformSwitchPanel from './components/PlatformSwitchPanel.vue';
 import ClubReports from './components/ClubReports.vue';
 import StaffLogin from './components/StaffLogin.vue';
 import WalletOverview from './components/WalletOverview.vue';
 import ProductDesk from './components/ProductDesk.vue';
 import MemberDetailsDialog from './components/MemberDetailsDialog.vue';
-import { CLUB_NAME, CLUB_NAME_EN, ApiError, CATALOG_TTL_MS, adminRefreshResources, refreshDelay, canServe, serviceLabels, orderSummary, orderMembers, participantEarnings, money, compactMoney, statusLabels, roleLabels, time, type Application, type Order, type Player, type Game, type Dashboard, type ClubSettings, type ClubUser, type Product } from '@stellar/core';
+import { CLUB_NAME, CLUB_NAME_EN, ApiError, CATALOG_TTL_MS, adminRefreshResources, refreshDelay, canServe, serviceLabels, orderSummary, orderMembers, participantEarnings, money, compactMoney, statusLabels, roleLabels, time, type Application, type Order, type Player, type Game, type Dashboard, type PlatformSwitches, type ClubSettings, type ClubUser, type Product } from '@stellar/core';
 const staff=useStaff();
 const authReady=ref(false);
 const base=import.meta.env.BASE_URL||'/admin/';
@@ -18,10 +19,12 @@ const officialRoute=location.pathname===base+'official';
 const workspaceTitle=officialRoute?'官方管理后台':'俱乐部管理后台';
 document.title=workspaceTitle+' · '+CLUB_NAME;
 const platform=computed(()=>officialRoute&&staff.session?.official===true&&staff.session.role==='admin');
-const nav=[{id:'dashboard',label:'概览看板',icon:Grid},{id:'orders',label:'订单管理',icon:Tickets},{id:'products',label:'商品管理',icon:Goods},{id:'players',label:'打手管理',icon:UserFilled},{id:'users',label:'成员管理',icon:User},{id:'refunds',label:'退款售后',icon:Service},{id:'withdrawals',label:'收益管理',icon:CreditCard},{id:'clubs',label:'俱乐部管理',icon:Grid}];
+const nav=[{id:'dashboard',label:'概览看板',icon:Grid},{id:'orders',label:'订单管理',icon:Tickets},{id:'products',label:'商品管理',icon:Goods},{id:'players',label:'打手管理',icon:UserFilled},{id:'users',label:'成员管理',icon:User},{id:'refunds',label:'退款售后',icon:Service},{id:'withdrawals',label:'收益管理',icon:CreditCard},{id:'clubs',label:'俱乐部管理',icon:Grid},{id:'switches',label:'开关管理',icon:Operation}];
 const legacyPages:Record<string,string>={customers:'players',applications:'players',settlements:'orders',settings:'dashboard'};
 const initialPage=location.hash.slice(1)||'dashboard';
 const page=ref(legacyPages[initialPage]||initialPage);
+const switches=ref<PlatformSwitches|null>(null);
+const savingSwitch=ref(false);
 const clubs=ref<import('@stellar/core').OperatingClub[]>([]);
 const registeredUsers=ref<ClubUser[]>([]),memberFilter=ref('all'),acceptanceFilter=ref('all'),progressDrawer=ref(false),progressUserId=ref('');
 const memberFilters=[{id:'all',label:'全部打手'},{id:'qualified',label:'已入驻'},{id:'onboarding',label:'入驻处理中'}];
@@ -56,7 +59,7 @@ const canFinance=computed(()=>['admin','finance'].includes(staff.session?.role||
 const canDispatch=computed(()=>['admin','customer_service'].includes(staff.session?.role||''));
 const canBrowseProducts=computed(()=>isAdmin.value||isViewer.value);
 const canBrowseFinance=computed(()=>!!staff.session?.official&&(canFinance.value||isViewer.value));
-const availableNav=computed(()=>nav.filter(n=>(platform.value||!['users','clubs'].includes(n.id))&&(n.id!=='products'||canBrowseProducts.value)&&(n.id!=='withdrawals'||canBrowseFinance.value||isAdmin.value)));
+const availableNav=computed(()=>nav.filter(n=>(platform.value||!['users','clubs','switches'].includes(n.id))&&(n.id!=='products'||canBrowseProducts.value)&&(n.id!=='withdrawals'||canBrowseFinance.value||isAdmin.value)));
 const pageLabel=computed(()=>nav.find(n=>n.id===page.value)?.label||'概览看板');
 const pendingRefunds=computed(()=>orders.value.filter(o=>o.refundStatus==='pending'));
 const pendingWithdrawalsCount=ref(0);
@@ -166,6 +169,9 @@ async function load(silent=false,visibleOnly=false){
       request(api.adminProducts(),value=>{if(revision===productRevision)adminProducts.value=value;});
     }
     if(resources.includes('dashboard'))request(api.dashboard(),value=>{dashboard.value=value;if(typeof value.pendingWithdrawals==='number')pendingWithdrawalsCount.value=value.pendingWithdrawals;});
+    if(platform.value&&page.value==='switches'&&!savingSwitch.value)request(api.platformSwitches(),value=>{
+      if(!switches.value||value.revision>=switches.value.revision)switches.value=value;
+    });
     if(platform.value&&page.value==='clubs')request(api.adminClubs(),value=>clubs.value=value);
     if(platform.value&&page.value==='users')request(api.users(),value=>{if(rosterRevision===memberRevision)registeredUsers.value=value;});
     if(resources.includes('applications'))request(api.applications(),value=>applications.value=value);
@@ -265,7 +271,26 @@ async function reviewApplication(){
     ElMessage.success('申请状态已更新');
   });
 }
-function clearWorkspace(){staff.clear();roleDialog.value=false;orders.value=[];players.value=[];registeredUsers.value=[];clubs.value=[];applications.value=[];pendingWithdrawalsCount.value=0;memberDetailsFor.value=null;dashboard.value=null;selectedOrder.value=null;orderDrawer.value=false;progressDrawer.value=false;customerDrawer.value=false;assignDialog.value=false;refundDialog.value=false;playerDialog.value=false;applicationDialog.value=false;catalogLoadedAt=0;}
+async function updateMiniIosOrdering(enabled:boolean){
+  const current=switches.value,session=staff.session;
+  if(!platform.value||!current||savingSwitch.value||current.miniIosOrderingEnabled===enabled)return;
+  savingSwitch.value=true;
+  try{
+    const saved=await api.setMiniIosOrdering(enabled,current.revision);
+    if(session!==staff.session)return;
+    switches.value=saved;
+    ElMessage.success(enabled?'已开启 iOS 小程序下单':'已暂停 iOS 小程序下单');
+  }catch(error){
+    if(session!==staff.session)return;
+    if(error instanceof ApiError&&error.code===401){clearWorkspace();return;}
+    switches.value=null;
+    ElMessage.error(error instanceof Error?error.message:'保存失败，请刷新重试');
+  }finally{
+    savingSwitch.value=false;
+    if(session===staff.session&&!switches.value)void load(true,true);
+  }
+}
+function clearWorkspace(){switches.value=null;staff.clear();roleDialog.value=false;orders.value=[];players.value=[];registeredUsers.value=[];clubs.value=[];applications.value=[];pendingWithdrawalsCount.value=0;memberDetailsFor.value=null;dashboard.value=null;selectedOrder.value=null;orderDrawer.value=false;progressDrawer.value=false;customerDrawer.value=false;assignDialog.value=false;refundDialog.value=false;playerDialog.value=false;applicationDialog.value=false;catalogLoadedAt=0;}
 async function logout(){await run(async()=>{await staff.logout();clearWorkspace();query.value='';globalSearch.value='';ElMessage.success('已退出登录');});}
 function exportCsv(){
   let rows:(string|number)[][];
@@ -296,7 +321,7 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
     <main class="main-content" v-loading="loading">
       <el-alert v-if="!staff.session.official&&page==='products'" type="info" title="独立收款尚未开通，已上架商品仅供浏览。" :closable="false"/>
       <el-alert v-if="staff.session.clubStatus==='paused'" type="warning" title="俱乐部已暂停营业。请继续处理已有订单及售后。" :closable="false"/><el-alert v-if="isViewer" title="只读浏览账号：当前仅拥有所列页面的查看权限，不支持执行任何编辑、审批或资金操作。" type="info" show-icon :closable="false" style="margin-bottom:16px"/><el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false"><el-button link @click="load()">重新加载</el-button></el-alert>
-      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，按俱乐部查看打手、订单和收益。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
+      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，按俱乐部查看打手、订单和收益。',switches:'管理全平台的功能开关，修改后立即生效。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
 
       <template v-if="page==='dashboard' && dashboard">
         <div class="stats-grid"><div class="stat-card revenue-card"><div class="stat-head">今日实收（元）<div class="stat-icon green"><el-icon><CreditCard/></el-icon></div></div><div class="stat-value"><span>¥</span>{{compactMoney(dashboard.todayRevenue)}}</div><div class="stat-foot"><span class="stat-note">已扣除已完成退款</span><span class="tiny-chart">▁▂▁▃▂▅▄▆▅█</span></div></div><div class="stat-card"><div class="stat-head">今日新增订单<div class="stat-icon purple"><el-icon><Tickets/></el-icon></div></div><div class="stat-value">{{dashboard.todayOrders}}<small>笔</small></div><div class="stat-foot"><span class="stat-chip purple-chip">{{dashboard.liveOrders}} 笔服务流转中</span><button @click="navigate('orders')">查看订单 <el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">在线成员<div class="stat-icon blue"><el-icon><UserFilled/></el-icon></div></div><div class="stat-value">{{dashboard.onlinePlayers}}<small>/ {{dashboard.totalPlayers}} 人</small></div><div class="stat-foot"><span class="stat-chip green-chip"><i/> {{dashboard.availablePlayers}} 位可立即接单</span><button @click="navigate('players')"><el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">待处理售后<div class="stat-icon orange"><el-icon><Service/></el-icon></div></div><div class="stat-value">{{dashboard.refundPending}}<small>笔</small></div><div class="stat-foot"><span class="stat-note">及时回应，安心服务</span><button class="orange-link" @click="navigate('refunds')">去处理 <el-icon><ArrowRight/></el-icon></button></div></div></div>
@@ -314,6 +339,7 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
       <ProductDesk v-else-if="page==='products'&&canBrowseProducts" :products="adminProducts" :games="games" :readonly="!isAdmin" @saved="productSaved"/>
       <WalletOverview v-else-if="page==='withdrawals'&&canBrowseFinance" :show-platform-profit="platform" :pending-withdrawals="pendingWithdrawalsCount" :readonly="!canFinance" @expired="clearWorkspace" @pending-count="pendingWithdrawalsCount=$event" />
       <ClubReports v-else-if="page==='withdrawals'&&isAdmin" own section="revenue" @expired="clearWorkspace"/>
+      <PlatformSwitchPanel v-else-if="page==='switches'&&platform" :state="switches" :saving="savingSwitch" :error="!!loadError" @change="updateMiniIosOrdering"/>
       <ClubDesk v-else-if="page==='clubs'&&platform" :key="clubReviewRequest" v-model:filter="clubFilter" :clubs="clubs" @reload="load(true,true)" @expired="clearWorkspace" />
       <section v-else-if="page==='users'&&platform" class="panel">
         <div class="table-toolbar">
