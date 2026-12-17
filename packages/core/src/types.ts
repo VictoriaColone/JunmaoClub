@@ -1,5 +1,17 @@
 import {clubTime,formatCompactMoney} from './runtime';
 export interface ClubOption {id:string;name:string;clubNo:string}
+export interface ClubOffer {gameId:string;serviceType:ServiceType;minPrice:number}
+export interface CatalogClub extends ClubOption {
+  offers?:ClubOffer[];
+  memberCount?:number;
+  favoriteCount?:number;
+}
+export interface ClubFollows {userId:string;clubIds:string[]}
+export interface CatalogQuery {serviceType:ServiceType;gameId?:string;query?:string;clubId?:string;following?:boolean}
+export interface ProductPage {items:Product[];nextCursor?:string}
+export type HomeRankingKind='products'|'clubs'|'members';
+export interface RankingOption {id:string;name:string;detail:string;active:boolean}
+export interface HomeRanking {revision:number;slots:Array<RankingOption|null>}
 export interface ClubMembership {clubId:string;clubName:string;gameId:string;serviceType:ServiceType;available:boolean}
 export interface OperatingClub extends ClubOption {
   status:'pending'|'rejected'|'active'|'paused'|'removed'; ownerName:string; username:string;
@@ -72,7 +84,7 @@ export interface Settlement { id: string; playerId: string; playerName: string; 
 export interface Audit { id: string; at: number; actor: string; action: string; target: string; detail: string }
 export interface PlatformSwitches { miniIosOrderingEnabled: boolean; revision: number }
 export interface ClubSettings { miniIosOrderingEnabled?: boolean; name: string; commissionBps: number; unpaidTimeoutMinutes: number; announcement: string; icpBeian?: string }
-export interface Database { enrollments?:Record<string,MemberEnrollment>; accountNames?:Record<string,string>; voices?:Record<string,string>; schema: number; products?:Product[]; catalogRevision?:number; demoIdentityAdults?:Record<string,boolean>; demoClosedAccounts?:string[]; profileAvatars?:Record<string,{user?:string;escort?:string}>; defaultWechats?:Record<string,string>; payeeQrs?:Record<string,{qrCode:string;updatedAt:number}>; applications:Application[]; revision: number; games: Game[]; players: Player[]; orders: Order[]; settlements: Settlement[]; audit: Audit[]; settings: ClubSettings; sessions: Session[]; sequence: number }
+export interface Database { clubFollows?:Record<string,string[]>; enrollments?:Record<string,MemberEnrollment>; accountNames?:Record<string,string>; voices?:Record<string,string>; schema: number; products?:Product[]; catalogRevision?:number; demoIdentityAdults?:Record<string,boolean>; demoClosedAccounts?:string[]; profileAvatars?:Record<string,{user?:string;escort?:string}>; defaultWechats?:Record<string,string>; payeeQrs?:Record<string,{qrCode:string;updatedAt:number}>; applications:Application[]; revision: number; games: Game[]; players: Player[]; orders: Order[]; settlements: Settlement[]; audit: Audit[]; settings: ClubSettings; sessions: Session[]; sequence: number }
 export interface OrderFilters { status?: string; gameId?: string; query?: string; scope?: 'mine' | 'hall' | 'all'; serviceType?:ServiceType; refund?: string }
 export interface OrderInput { gameAccount?:string; productId?:string; serviceType?:ServiceType; task?:string; taskPrice?:number; gameId: string; region: string; playerId?: string; quantity: number; copies?:number; contactPhone:string; contactWechat?:string; note?: string }
 export interface Dashboard { todayRevenue: number; todayOrders: number; liveOrders: number; refundPending: number; pendingApplications?: number; pendingClubs?: number; pendingWithdrawals?: number; onlinePlayers: number; totalPlayers: number; availablePlayers: number; unassigned: number; pendingPayout: number; revenueTrend: {label: string; revenue: number; orders: number}[]; gameDistribution: {name: string; orders: number; color: string}[]; recentOrders: Order[]; activity: Audit[] }

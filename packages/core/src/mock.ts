@@ -1,7 +1,7 @@
 import { createSeed, STORAGE_KEY, SUPPORTED_GAMES, CATALOG_REVISION, DEFAULT_COMMISSION_BPS, UNPAID_TIMEOUT_MINUTES } from './seed';
 import {parseMockPath,shanghaiDay} from './runtime';
 import { CLUB_NAME, currentClubProduct, currentWelcomeSubtitle } from './brand';
-import {createClubProducts,clubProductId} from './club-products';
+import {createClubProducts,clubProductId,catalogProducts,clubsFromProducts} from './club-products';
 import {isClubProduct} from './types';
 import { canServe, qualifiedGames, orderMembers, participantEarnings, totalMemberEarnings, orderRevenue, MAX_ORDER_COPIES, validContactPhone, isStaff, type ApiResponse, type Audit, type Database, type Dashboard, type Order, type OrderInput, type Product, type Role, type Session, type StorageAdapter, type Transport, type Wallet } from './types';
 export class ApiError extends Error { constructor(public code: number,message: string){super(message);this.name='ApiError';} }
@@ -182,14 +182,44 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const profile=db.players.find(p=>p.userId===identity.userId);const session:Session={token:id('mock-'),role:body.role,...identity,name:accounts[identity.userId]||identity.name,playerId:profile?.id};db.sessions.push(session);db.sessions=db.sessions.slice(-100);save(db);return {code:0,message:'模拟登录成功',data:session,requestId:id('req-')};
     }
     if(route==='/v1/catalog/games'&&method==='GET')return {code:0,message:'ok',data:db.games,requestId:id('req-')};
+    const catalogClubs=[{id:'official',name:'君茂电竞',clubNo:'000001'}];
+    if(route==='/v1/catalog/clubs'&&method==='GET'){
+      const offers=clubsFromProducts(db.products??[]).find(c=>c.id==='official')?.offers??[];
+      const favoriteCount=Object.values(db.clubFollows??{}).filter(ids=>ids.includes('official')).length;
+      const memberCount=db.players.filter(hasQualification).length;
+      return {code:0,message:'ok',data:[{...catalogClubs[0],offers,favoriteCount,memberCount}],requestId:id('req-')};
+    }
     if(route==='/v1/club'&&method==='GET')return {code:0,message:'ok',data:db.settings,requestId:id('req-')};
     if(route==='/v1/auth/wechat/customer-service'&&method==='GET')return {code:0,message:'ok',data:{name:'君茂竞技',qrCodeAvailable:false},requestId:id('req-')};
     if(route==='/v1/products'&&method==='GET'){
       const scope=q.get('scope');
       check(!scope||scope==='public','只支持查询平台商品');
-      return {code:0,message:'ok',data:db.products!.filter(product=>product.active).sort((a,b)=>b.createdAt-a.createdAt),requestId:id('req-')};
+      const productId=q.get('productId');
+      return {code:0,message:'ok',data:db.products!.filter(product=>product.active&&(!productId||product.id===productId)).sort((a,b)=>b.createdAt-a.createdAt),requestId:id('req-')};
     }
     const s=db.sessions.find(v=>v.token===token);
+    function directoryScope(){
+      const selected=q.get('clubId')?.split(',');
+      check(!selected||selected.every(id=>/^[A-Za-z0-9_-]{1,48}$/.test(id)),'俱乐部标识无效');
+      if(q.get('following')!=='true')return selected??null;
+      check(s&&!isStaff(s.role),'请使用用户账号操作',s?403:401);
+      const followed=db.clubFollows?.[s.userId]??[];
+      return selected?selected.filter(id=>followed.includes(id)):followed;
+    }
+    if(route==='/v1/catalog/products'&&method==='GET'){
+      const type=q.get('serviceType'),game=q.get('gameId'),term=q.get('query')??'';
+      check(type==='hourly'||type==='escort','请选择组队或护航类型');
+      check(!game||db.games.some(entry=>entry.id===game),'请选择有效游戏');
+      check(term.length<=100,'搜索内容过长');
+      const cursor=q.get('cursor');
+      check(!cursor||/^[0-9]{1,18}:[a-zA-Z0-9_-]{1,48}:0$/.test(cursor),'商品分页标识无效');
+      const [time,last]=cursor?.split(':')??[];
+      const results=catalogProducts(db.products!.filter(isClubProduct).map(currentClubProduct),db.games,game||'all',type,term,directoryScope())
+        .filter(p=>!cursor||p.createdAt<Number(time)||p.createdAt===Number(time)&&p.id>last)
+        .sort((a,b)=>b.createdAt-a.createdAt||(a.id<b.id?-1:a.id>b.id?1:0));
+      const items=results.slice(0,10),tail=items[items.length-1];
+      return {code:0,message:'ok',data:{items,...(results.length>10?{nextCursor:tail.createdAt+':'+tail.id+':0'}:{})},requestId:id('req-')};
+    }
     const avatarDb=db.profileAvatars??(db.profileAvatars={});
     const defaultWechatDb=db.defaultWechats??(db.defaultWechats={});
     const payeeQrDb=db.payeeQrs??(db.payeeQrs={});
@@ -199,7 +229,9 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       check(!type||type==='hourly'||type==='escort','请选择组队或护航类型');
       const query=q.get('query')?.trim().toLowerCase()||'';
       check(query.length<=100,'搜索内容过长');
-      const escorts=db.players.filter(p=>p.userId!==s?.userId&&hasQualification(p)&&p.name.toLowerCase().includes(query)
+      const scope=directoryScope();
+      const showOfficial=!scope||scope.includes('official');
+      const escorts=db.players.filter(p=>showOfficial&&p.userId!==s?.userId&&hasQualification(p)&&p.name.toLowerCase().includes(query)
         &&(!requestedId||requestedId===p.id)&&p.qualifications.some(direction=>(!type||type===direction)
           &&qualifiedGames(p,direction).some(id=>!game||game===id))).map(p=>({
             id:p.id,name:p.name,gameIds:[...new Set(p.qualifications.flatMap(direction=>qualifiedGames(p,direction)))],
@@ -215,14 +247,28 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       if(qrCode)payeeQrDb[playerId]={qrCode,updatedAt:clock()};
       else delete payeeQrDb[playerId];
     }
-    if((route==='/v1/account/enrollment'&&method==='GET')||(route==='/v1/account/enrollment/qr'&&method==='POST')){
+    if(route==='/v1/account/club-follows'&&(method==='GET'||method==='POST')){
+      check(!isStaff(s.role),'请使用用户账号操作',403);
+      const follows=db.clubFollows??(db.clubFollows={});
+      const ids=new Set(follows[s.userId]||[]);
+      if(method==='POST'){
+        check(body.expectedUserId===s.userId,'登录账号已变化',409);
+        check(typeof body.following==='boolean','请指定收藏状态');
+        check(catalogClubs.some(c=>c.id===body.clubId),'俱乐部当前未营业',409);
+        if(body.following)ids.add(body.clubId);else ids.delete(body.clubId);
+        follows[s.userId]=Array.from(ids);
+        save(db);
+      }
+      data={userId:s.userId,clubIds:Array.from(ids)};
+    }
+    else if((route==='/v1/account/enrollment'&&method==='GET')||(route==='/v1/account/enrollment/qr'&&method==='POST')){
       check(!isStaff(s.role)&&profile,'请使用用户账号操作',403);
       if(method==='POST'){
         check(body.expectedUserId===s.userId,'登录账号已变化',409);
         check(hasQualification(profile),'仅通过考核的成员可以维护收款码',403);
         writeQr(profile.id,body.qrCode);save(db);
       }
-      data={...(enrollments[s.userId]||{userId:s.userId}),clubs:[{id:'official',name:'君茂电竞',clubNo:'000001'}],qrConfigured:hasQualification(profile)&&!!payeeQrDb[profile.id]};
+      data={...(enrollments[s.userId]||{userId:s.userId}),clubs:catalogClubs,qrConfigured:hasQualification(profile)&&!!payeeQrDb[profile.id]};
     }
     else if(route==='/v1/auth/logout'&&method==='POST'){db.sessions=db.sessions.filter(v=>v.token!==token);save(db);data=null;}
     else if(route==='/v1/auth/contact'&&method==='GET'){check(!isStaff(s.role),'请使用用户账号操作',403);data={userId:s.userId,phone:''};}
@@ -336,6 +382,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         delete avatarDb[userId];delete voices[userId];delete accounts[userId];delete enrollments[userId];
         if(member)delete payeeQrDb[member.id];
         if(db.demoIdentityAdults)delete db.demoIdentityAdults[userId];
+        if(db.clubFollows)delete db.clubFollows[userId];
         db.sessions=db.sessions.filter(session=>session.userId!==userId);
         db.demoClosedAccounts=[...closedAccounts,userId];
         audit(db,s,'删除用户',userId,'撤销用户会话，保留历史订单和账务');

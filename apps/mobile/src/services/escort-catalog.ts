@@ -1,4 +1,31 @@
-import { certifiedInClub, isClubProduct, qualifiedGames, type EscortProfile, type Product, type ServiceType } from '@stellar/core';
+import { certifiedInClub, isClubProduct, qualifiedGames, type CatalogClub, type ClubOffer, type EscortProfile, type Product, type ServiceType } from '@stellar/core';
+
+// Compare like units only. Prefer the hourly service, then show a per-order price for escorts.
+export function memberOffer(profile:EscortProfile,clubs:ReadonlyMap<string,CatalogClub>):ClubOffer|undefined{
+  const ids=profile.memberships?new Set(profile.memberships.map(m=>m.clubId)):['official'];
+  let best:ClubOffer|undefined;
+  for(const id of ids){
+    for(const offer of clubs.get(id)?.offers??[]){
+      const {gameId,serviceType,minPrice}=offer;
+      if(!Number.isSafeInteger(minPrice)||minPrice<=0||!qualifiedGames(profile,serviceType).includes(gameId))continue;
+      if(!certifiedInClub(profile,id,serviceType,gameId,profile.available))continue;
+      if(!best||(best.serviceType==='escort'&&serviceType==='hourly')||
+        (best.serviceType===serviceType&&minPrice<best.minPrice))best=offer;
+    }
+  }
+  return best;
+}
+
+// Match the club, service and game on the same qualification. A member may be taking
+// orders in another club even when their membership here is paused.
+export function scopedMember(member:EscortProfile, clubs:string[]|null, game:string, type:ServiceType):EscortProfile|null {
+  if(!member.memberships)return !clubs||clubs.includes('official') ? member : null;
+  const memberships=member.memberships.filter(m=>(!clubs||clubs.includes(m.clubId))&&m.serviceType===type
+    &&(game==='all'||m.gameId===game));
+  if(!memberships.length)return null;
+  const games=qualifiedGames(member,type).filter(id=>memberships.some(m=>m.gameId===id));
+  return {...member,memberships,available:memberships.some(m=>m.available),qualificationGames:{[type]:games}};
+}
 
 export function escortProducts(profile: EscortProfile, products: Product[], gameId: string, type: ServiceType) {
   const games = qualifiedGames(profile, type);

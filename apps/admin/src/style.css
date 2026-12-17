@@ -34,3 +34,8 @@
 .quick-action-count-row{display:flex;align-items:center;gap:6px;margin-top:4px}
 
 .club-identifier{user-select:all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media (max-width: 460px) {
+  .top-header .breadcrumb > span, .top-header .breadcrumb > .el-icon { display: none; }
+  .top-header .breadcrumb { gap: 6px; }
+  .top-header, .top-header .header-actions { gap: 8px; }
+}

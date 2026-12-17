@@ -5,12 +5,15 @@ import { qualifiedGames, type EscortProfile, type Game, type ServiceType } from 
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import EscortAvatar from './EscortAvatar.vue';
 import { api, useIdentity } from '../store';
-import { escortStatus, memberClubs } from '../services/escort-catalog';
+import { escortStatus, memberClubs, scopedMember } from '../services/escort-catalog';
 import { useButtonKeys } from '../services/button-keys';
 import { copyGesture } from '../services/display';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
-const props = defineProps<{ gameId:string; serviceType:ServiceType; games:Game[] }>();
+const props = defineProps<{
+  gameId:string; serviceType:ServiceType; games:Game[];
+  clubIds:string[]|null; selectedClubs:string[]; following:boolean;
+}>();
 useButtonKeys('.directory-member, .escort-directory .rail-control[role="button"]');
 const identity=useIdentity();
 const copying=copyGesture();
@@ -23,9 +26,12 @@ const anchor=(id:string)=>'escort-card-'+id;
 const instance=getCurrentInstance();
 let moveVersion=0;
 let keyboardRoot:HTMLElement|undefined;
-const visible = computed(() => members.value.filter(member => member.id !== identity.session?.playerId
-  && props.games.some(game => (props.gameId === 'all' || game.id === props.gameId)
-    && qualifiedGames(member,props.serviceType).includes(game.id))));
+const visible = computed(() => members.value.flatMap(profile=>{
+  if(profile.id===identity.session?.playerId)return [];
+  const member=scopedMember(profile,props.clubIds,props.gameId,props.serviceType);
+  return member&&props.games.some(game=>(props.gameId==='all'||game.id===props.gameId)
+    &&qualifiedGames(member,props.serviceType).includes(game.id)) ? [member] : [];
+}));
 function clubNames(member:EscortProfile){
   return memberClubs(member,props.gameId,props.serviceType).join('、');
 }
@@ -37,7 +43,8 @@ async function refresh() {
   const revision=++request;
   loading.value=true; error.value='';
   try {
-    const data=await api.escorts(props.gameId==='all'?undefined:props.gameId,props.serviceType);
+    const data=await api.escorts(props.gameId==='all'?undefined:props.gameId,props.serviceType,
+      undefined,props.selectedClubs.join(',')||undefined,props.following);
     if(revision===request) members.value=data;
   } catch (e) {
     if(revision===request) error.value=e instanceof Error?e.message:'护航者列表暂时无法加载';
@@ -45,7 +52,8 @@ async function refresh() {
     if(revision===request) loading.value=false;
   }
 }
-watch(()=>[props.gameId,props.serviceType,identity.session?.userId,identity.session?.playerId],()=>{
+watch([()=>props.gameId,()=>props.serviceType,()=>props.following,()=>props.clubIds?.join(','),
+    ()=>props.selectedClubs.join(','),()=>identity.session?.userId,()=>identity.session?.playerId],()=>{
   members.value=[]; void refresh();
 },{immediate:true});
 function scrollToCard(index:number) {
@@ -112,7 +120,8 @@ onUnmounted(()=>{
 defineExpose({refresh});
 function detail(member:EscortProfile) {
   const url='/pages/catalog/escort?id='+encodeURIComponent(member.id)+'&game='+encodeURIComponent(props.gameId)+'&type='+props.serviceType;
-  uni.navigateTo({url});
+  const ids=props.clubIds?[...new Set(member.memberships?.map(m=>m.clubId)??['official'])]:[];
+  uni.navigateTo({url:url+(ids.length?'&clubs='+ids.join(','):'')});
 }
 </script>
 
@@ -139,7 +148,7 @@ function detail(member:EscortProfile) {
     </view>
     <view v-else-if="loading && !visible.length" class="directory-state" role="status">正在加载成员…</view>
     <view v-else-if="!visible.length" class="directory-state">当前游戏和招募类型下暂无可选成员</view>
-    <scroll-view v-else class="directory-rail" scroll-x :show-scrollbar="false"
+    <scroll-view v-else class="directory-rail" @touchstart.stop scroll-x :show-scrollbar="false"
       :scroll-into-view="scrollTarget" @scroll="trackScroll">
       <view class="directory-track" :class="{single:visible.length===1}">
         <view v-for="member in visible" :id="anchor(member.id)" :key="member.id" class="directory-member"

@@ -4,7 +4,7 @@ import MemberOnboarding from './MemberOnboarding.vue';
 import type {ApplicationInput,MemberEnrollment} from '@stellar/core';
 import {copyText} from '../services/display';
 import {backToParent} from '../services/navigation';
-import {orderNeedsSupport,showOrderSupport} from '../services/order-platform';
+import {isIosMini,orderNeedsSupport,reservationOnly,showOrderSupport} from '../services/order-platform';
 import { computed, onMounted, onUnmounted, nextTick, ref, watch } from 'vue';
 import {getPlatformLayout,isWeixinMiniProgram} from '../services/platform';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -12,7 +12,9 @@ import CheckoutQuantity from './CheckoutQuantity.vue';
 import { acceptanceMode, accountServiceAvailable, api, useIdentity, httpMode, type ClubWorkspace } from '../store';
 import SmsLogin from './SmsLogin.vue';
 import GameIcon from './GameIcon.vue';
-import ClubCatalog from './ClubCatalog.vue';
+import CatalogPager from './CatalogPager.vue';
+import junmaoIcon from '../static/junmao.png';
+import {createFeedSwipe,homeFilters,homeTabs,homeIndex,type HomeTab} from '../services/home-catalog';
 import CheckoutMemberPicker from './CheckoutMemberPicker.vue';
 import ClubHall from './ClubHall.vue';
 import ClubAccountOverview from './ClubAccountOverview.vue';
@@ -36,9 +38,9 @@ import {assistantOptions} from '../services/assistant-options';
 import {currentWechatLoginChannel,restoreWechatCheckout,takeWechatCallback,WECHAT_UNBOUND} from '../services/wechat-login';
 import {MINI_PROGRAM_NAME,customerServiceQrUrl,isWechatUserAgent,resolveH5CustomerServiceRedirect} from '../services/customer-service';
 import {cashAmount,miniOrderAmount,orderAmount} from '../services/mobile-amounts';
-import { CLUB_NAME, ApiError, CATALOG_TTL_MS, mobileRefreshResources, refreshDelay, canServe, money, statusLabels, serviceLabels, time, orderMembers, participantEarnings, orderSummary, orderUnits, orderCopies, MAX_ORDER_COPIES, validContactPhone, type UserIdentity, type Game, type Player, type Order, type Settlement, type ClubSettings, type ServiceType, type Application, type Product, type WechatCustomerService } from '@stellar/core';
+import { ApiError, CATALOG_TTL_MS, mobileRefreshResources, refreshDelay, canServe, money, statusLabels, serviceLabels, time, orderMembers, participantEarnings, orderSummary, orderUnits, orderCopies, MAX_ORDER_COPIES, validContactPhone, type UserIdentity, type Game, type Player, type Order, type Settlement, type ClubSettings, type ServiceType, type Application, type Product, type WechatCustomerService } from '@stellar/core';
 defineOptions({options:{styleIsolation:'apply-shared'}});
-useButtonKeys('.club-nav-control[role="button"]');
+useButtonKeys('.club-nav [role="button"], .club-bottom-nav [role="button"]');
 const props=defineProps<{personalView?:'orders';initialStatus?:string;flow?:ClubFlow}>();
 const personalView=props.personalView;
 const flow=props.flow;
@@ -48,6 +50,7 @@ const recruitment=useRecruitmentEntry();
 const wechatCallback=httpMode&&!personalView&&!flow&&typeof window!=='undefined'?takeWechatCallback():null;
 const checkoutAfterWechat=restoreWechatCheckout(wechatCallback);
 watch(()=>identity.session?.userId,(id,previous)=>{
+  if(previous&&id!==previous){catalogFeed.value='recommended';filters.value=homeFilters();}
   if(!id&&previous){resetAccountView();if(accountServiceAvailable&&!personalView&&!flow)void load();}
   else if(id&&id!==previous){
     if(previous&&flow)resetAccountView();
@@ -70,8 +73,14 @@ function listenWebViewport(add:boolean){
 const viewportStyle=computed(()=>platformLayout.value?{height:platformLayout.value.windowHeight+'px','--club-viewport-height':platformLayout.value.windowHeight+'px'}:webViewport.value?{height:webViewport.value.height+'px',width:webViewport.value.width+'px',top:webViewport.value.top+'px',left:webViewport.value.left+'px','--club-viewport-height':webViewport.value.height+'px'}:{});
 const appStyle=computed(()=>platformLayout.value?{'--club-safe-bottom':platformLayout.value.safeBottom+'px'}:{});
 const topbarStyle=computed(()=>platformLayout.value?{height:platformLayout.value.navHeight+'px',paddingTop:platformLayout.value.topPadding+'px',paddingRight:platformLayout.value.rightPadding+'px',paddingBottom:'8px'}:{});
-const tab=ref<'home'|'me'>('home'),selectedGame=ref('all');
-const serviceType=ref<ServiceType>('hourly'),search=ref(''),statusFilter=ref('all');
+const homeNavStyle=computed(()=>{
+  const layout=platformLayout.value;
+  if(!layout)return {};
+  return {height:Math.max(layout.navHeight,layout.status+44)+'px',paddingTop:layout.status+'px',paddingRight:layout.rightPadding+'px'};
+});
+const tab=ref<'home'|'me'>('home'),statusFilter=ref('all');
+const catalogFeed=ref<HomeTab>('recommended'),filters=ref(homeFilters());
+const activeIndex=computed(()=>homeIndex(catalogFeed.value));
 const workerView=computed(()=>identity.workspace==='worker');
 const activeMobileView=computed(()=>{
   if(personalView)return 'orders';
@@ -80,9 +89,11 @@ const activeMobileView=computed(()=>{
 });
 const games=ref<Game[]>([]),players=ref<Player[]>([]),orders=ref<Order[]>([]),hall=ref<Order[]>([]),settlements=ref<Settlement[]>([]),settings=ref<ClubSettings|null>(null),applications=ref<Application[]>([]);
 const products=ref<Product[]>([]),selectedProduct=ref<Product|null>(null);
+const iosCatalog=isIosMini()&&!personalView&&!flow;
+const hideProducts=computed(()=>reservationOnly(settings.value,iosCatalog));
 const selectedEscort=ref<EscortProfile|null>(null);
 const memberPicker=ref<InstanceType<typeof CheckoutMemberPicker>>();
-const catalogComponent=ref<InstanceType<typeof ClubCatalog>>();
+const catalogComponent=ref<InstanceType<typeof CatalogPager>>();
 const userIdentity=ref<UserIdentity|null>(null);
 const hallScope=ref<HallScope>('public');
 const loading=ref(true),refreshing=ref(false),busy=ref(false),error=ref('');
@@ -101,7 +112,7 @@ const flowTitles:Record<Sheet,string>={'identity-required':'下单资格',checko
   refund:'申请售后',finish:'提交完成',help:'联系客服',assistants:'添加副手',onboarding:'申请入驻'};
 const pageTitle=computed(()=>recruitFlow?(sheet.value==='checkout'?'确认招募':identity.session?'招募资格':'登录后招募'):
   flow&&flow.kind!=='recruit-entry'?flowTitles[sheet.value??flow.kind]:personalView?
-  (workerView.value?'我的接单':'我的订单'):tab.value==='me'?'我的':settings.value?.name||CLUB_NAME);
+  (workerView.value?'我的接单':'我的订单'):'');
 const contentScrollTop=ref(0);
 let lastContentScrollTop=0;
 function trackContentScroll(event:{detail:{scrollTop:number}}){lastContentScrollTop=event.detail.scrollTop;}
@@ -122,7 +133,6 @@ const receiving=computed(()=>receivingOrders(me.value));
 const canOpenWorkerView=computed(()=>canReceiveOrders.value||orders.value.some(order=>
   matchesPersonalOrderScope(order,'assigned',identity.session?.userId,me.value?.id)));
 watch(canOpenWorkerView,allowed=>{if(!allowed)identity.workspace='buyer';});
-const displayProducts=computed(()=>products.value.filter(p=>p.active&&p.serviceType===serviceType.value&&(selectedGame.value==='all'||p.gameId===selectedGame.value)&&[p.title,p.sellerName,gameName(p.gameId),p.description].join(' ').toLowerCase().includes(search.value.toLowerCase())));
 const displayHall=computed(()=>receivableHallOrders(hallScope.value==='public'?hall.value:orders.value,hallScope.value,me.value,identity.session?.userId));
 const roleOrders=computed(()=>orders.value.filter(order=>
   matchesPersonalOrderScope(order,workerView.value?'assigned':'created',identity.session?.userId,me.value?.id)));
@@ -236,12 +246,29 @@ const icpBeian=computed(()=>{
   if(typeof window==='undefined'||window.location.hostname!=='www.veteranclub.icu')return '';
   return (import.meta.env.VITE_ICP_BEIAN||'').trim();
 });
-const canPullRefresh=computed(()=>!personalView&&!flow&&tab.value==='home'&&accountServiceAvailable);
+const pullSection=computed(()=>{
+  if(!accountServiceAvailable||personalView||flow||tab.value!=='home')return null;
+  return workerView.value?hallScope.value:catalogFeed.value;
+});
 const pullRefreshing=ref(false);
-async function refreshHome(){
-  if(!canPullRefresh.value||pullRefreshing.value)return;
+let pullRevision=0;
+watch(pullSection,(section,previous)=>{
+  // 切换栏目时收起旧栏目的刷新指示，迟到的请求不能重置新栏目的列表。
+  pullRevision++;
+  pullRefreshing.value=false;
+  if(section&&previous&&workerView.value)resetContentScroll();
+});
+async function refreshSection(){
+  if(!pullSection.value||pullRefreshing.value)return;
+  const revision=++pullRevision;
   pullRefreshing.value=true;
-  try{await Promise.all([load(true,true,true),catalogComponent.value?.refreshEscorts()]);}finally{pullRefreshing.value=false;}
+  try{
+    await load(true,true,true);
+    await nextTick();
+    if(revision===pullRevision&&activeMobileView.value==='home')await catalogComponent.value?.refresh();
+  }finally{
+    if(revision===pullRevision)pullRefreshing.value=false;
+  }
 }
 function load(silent=false,visibleOnly=false,forceCatalog=false):Promise<void>{
   if(loadInFlight){
@@ -272,17 +299,30 @@ async function loadOnce(silent:boolean,visibleOnly:boolean,forceCatalog:boolean)
   const refreshCatalog=forceCatalog||!catalogLoadedAt||!silent||Date.now()-catalogLoadedAt>=CATALOG_TTL_MS;
   try{
     if(!identity.session&&!silent)await identity.restore();
+    // The visibility rule must be refreshed independently of the five-minute game cache.
+    const checkVisibility=iosCatalog&&activeMobileView.value==='home';
+    const visibility=checkVisibility?api.settings().then(value=>{
+      settings.value=value;
+      if(hideProducts.value)products.value=[];
+      return value;
+    },cause=>{
+      settings.value=null;
+      products.value=[];
+      throw cause;
+    }):null;
     if(!identity.session){
       if(flow?.kind==='help'){
         if(!flowReady){sheet.value='help';flowReady=true;void loadCustomerService();}
         error.value='';
         return;
       }
-      if(guestHome.value&&refreshCatalog){
-        const [latestGames,latestSettings,latestProducts]=await Promise.all([api.games(),api.settings(),api.products()]);
+      if(guestHome.value&&(refreshCatalog||checkVisibility)){
+        const [latestGames,latestSettings]=await Promise.all([
+          refreshCatalog?api.games():games.value,visibility??api.settings()]);
         if(!identity.session){
-          games.value=latestGames;settings.value=latestSettings;products.value=latestProducts;
-          catalogLoadedAt=Date.now();error.value='';
+          games.value=latestGames;settings.value=latestSettings;
+          if(refreshCatalog)catalogLoadedAt=Date.now();
+          error.value='';
         }
       }
       return;
@@ -293,16 +333,19 @@ async function loadOnce(silent:boolean,visibleOnly:boolean,forceCatalog:boolean)
     const resources=mobileRefreshResources(activeMobileView.value,sheet.value,canReceiveOrders.value,!visibleOnly);
     const updates:Promise<()=>void>[]=[];
     const request=<T,>(promise:Promise<T>,apply:(value:T)=>void)=>updates.push(promise.then(value=>()=>apply(value)));
-    if(refreshCatalog){request(api.games(),value=>games.value=value);request(api.settings(),value=>settings.value=value);}
+    if(refreshCatalog)request(api.games(),value=>games.value=value);
+    if(refreshCatalog&&!visibility)request(api.settings(),value=>settings.value=value);
     if(resources.includes('players'))request(api.players(),value=>players.value=value);
     if(resources.includes('orders'))request(api.orders(),value=>orders.value=value);
     if(resources.includes('wallet'))request(api.wallet(),value=>settlements.value=value.settlements);
     if(resources.includes('applications'))request(api.applications(),value=>applications.value=value);
-    if(resources.includes('products'))request(api.products(),value=>products.value=value);
+    if(visibility)request(visibility,()=>{});
+    if(recruitFlow&&flow?.id&&resources.includes('products'))request(api.products('public',flow.id),value=>products.value=value);
     if(!userIdentity.value||tab.value==='me')request(readAccountIdentity(userId),value=>userIdentity.value=value);
     const apply=await Promise.all(updates);
     if(identity.session!==requestSession)return;
     apply.forEach(update=>update());if(refreshCatalog)catalogLoadedAt=Date.now();
+    if(silent&&!forceCatalog&&!hideProducts.value&&activeMobileView.value==='home')catalogComponent.value?.refreshFirst();
     if(canReceiveOrders.value&&(!visibleOnly||activeMobileView.value==='hall')){
       const available=await api.orders({scope:'hall'});
       if(identity.session!==requestSession)return;hall.value=available;
@@ -545,7 +588,20 @@ async function submitApplication(input:ApplicationInput){
   });
 }
 
-function navigate(next:'home'|'me'){tab.value=next;resetContentScroll();}
+const feedSwipe=createFeedSwipe(
+  ()=>activeMobileView.value==='home'&&!pullRefreshing.value?catalogFeed.value:null,
+  switchFeed,
+);
+function switchFeed(next:HomeTab){
+  if(next===catalogFeed.value)return;
+  stopVoice();
+  catalogFeed.value=next;
+  if(next==='clubs'||next==='following'&&identity.session)void catalogComponent.value?.refreshClubs();
+}
+function navigate(next:'home'|'me'){
+  if(next==='home'&&activeMobileView.value==='home')catalogComponent.value?.scrollToTop();
+  tab.value=next;resetContentScroll();
+}
 function selectWorkspace(next:ClubWorkspace){
   if(next==='worker'&&!canOpenWorkerView.value)return;
   identity.workspace=next;
@@ -602,15 +658,14 @@ function showPage(){
   appVisible=true;
   resizePage();
   now.value=Date.now();
-  if(mounted){void load(true,true);refreshDisplayedProfile();}
+  if(mounted){void load(true,true);refreshDisplayedProfile();void catalogComponent.value?.refreshClubs();}
   startTimers();
 }
 function hidePage(){
   stopVoice();
   appVisible=false;stopTimers();
 }
-function sharePage(){return {title:(settings.value?.name||CLUB_NAME)+' · 好游戏，一起出发',path:'/pages/index/index'};}
-defineExpose({handleBack,showPage,hidePage,resizePage,sharePage});
+defineExpose({handleBack,showPage,hidePage,resizePage});
 onMounted(async()=>{
   listenWebViewport(true);mounted=true;startTimers();
   if(checkoutAfterWechat){
@@ -649,27 +704,39 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
         </scroll-view>
       </template>
       <template v-else>
-        <view class="club-nav" :style="topbarStyle">
-          <button v-if="personalView||flow" hover-class="club-pressed" class="club-nav-control" aria-label="返回上一页" @tap="leaveScreen">
+        <view v-if="activeMobileView==='home'" class="club-nav catalog-toolbar" :style="homeNavStyle"
+          @touchstart="feedSwipe.start" @touchmove="feedSwipe.move" @touchend="feedSwipe.end" @touchcancel="feedSwipe.cancel">
+          <view class="catalog-tabs" role="group" aria-label="首页内容">
+            <button v-for="item in homeTabs" :key="item.id" class="catalog-tab" :class="{current:catalogFeed===item.id}"
+              role="button" tabindex="0" :aria-pressed="catalogFeed===item.id" hover-class="club-pressed"
+              @tap="switchFeed(item.id)">{{item.label}}</button>
+            <view class="catalog-tab-line" aria-hidden="true" :style="{transform:'translateX('+activeIndex*100+'%)'}"/>
+          </view>
+          <button v-if="guestHome" class="catalog-account" hover-class="club-pressed" role="button" tabindex="0" @tap="navigate('me')">登录</button>
+        </view>
+        <view v-else-if="personalView||flow" class="club-nav" :style="topbarStyle">
+          <button hover-class="club-pressed" class="club-nav-control" aria-label="返回上一页" @tap="leaveScreen">
             <uni-icons type="arrow-left" :size="21" color="#eef0f6"/>
           </button>
-          <view v-else class="club-nav-spacer"/>
           <view class="club-nav-title">{{pageTitle}}</view>
           <button v-if="personalView" hover-class="club-pressed" class="club-nav-control club-refresh" role="button" tabindex="0"
             aria-label="刷新订单" :aria-busy="refreshing" :disabled="refreshing" @tap="load(true)">
             <uni-icons type="refresh" :size="20" color="#a2aaba"/>
           </button>
-          <button v-else-if="canPullRefresh" hover-class="club-pressed" class="club-nav-control club-refresh" role="button" tabindex="0"
-            :aria-label="workerView?'刷新接单大厅':'刷新首页'" :aria-busy="loading||pullRefreshing" :disabled="loading||pullRefreshing"
-            @tap="refreshHome">
-            <uni-icons type="refresh" :size="20" color="#a2aaba"/>
-          </button>
           <view v-else class="club-nav-spacer"/>
         </view>
 
-        <scroll-view :key="activeMobileView" class="page-scroll club-scroll" scroll-y :scroll-top="contentScrollTop" :show-scrollbar="false"
-          :refresher-enabled="canPullRefresh" :refresher-triggered="canPullRefresh&&pullRefreshing"
-          refresher-background="#191d26" refresher-default-style="white" @refresherrefresh="refreshHome" @scroll="trackContentScroll">
+        <view v-else-if="platformLayout" aria-hidden="true" class="club-capsule-clearance" :style="{height:platformLayout.navHeight+'px'}"/>
+
+        <view v-if="activeMobileView==='home'&&!loading&&(!iosCatalog||settings)" class="catalog-area">
+          <CatalogPager ref="catalogComponent" :feed="catalogFeed" :filters="filters" :games="games"
+            :guest="guestHome" :icp-beian="icpBeian" :reservation-only="hideProducts" :error="error"
+            :refreshable="!!pullSection" :refreshing="pullRefreshing" @refresh="refreshSection" @retry="load()"
+            @feed="switchFeed" @filters="filters=$event" @account="navigate('me')" @book="book"/>
+        </view>
+        <scroll-view v-else :key="activeMobileView" class="page-scroll club-scroll" scroll-y :scroll-top="contentScrollTop" :show-scrollbar="false"
+          :refresher-enabled="!!pullSection" :refresher-triggered="pullRefreshing"
+          refresher-background="#191d26" refresher-default-style="white" @refresherrefresh="refreshSection" @scroll="trackContentScroll">
           <view v-if="error" class="error-box">{{error}}<button hover-class="club-pressed" @tap="load()">重新加载</button></view>
           <view v-if="loading" class="loading"><view class="loading-ring"/>正在加载…</view>
           <view v-else-if="flow" class="club-flow" :class="'club-flow-'+(sheet||flow.kind)">
@@ -933,9 +1000,6 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
             @identity="openRealName" @security="openAccountSecurity" @edit-profile="openAccountProfile" @help="contactCustomerService" @logout="logout"/>
           <ClubHall v-else-if="workerView&&identity.session" :scope="hallScope" :orders="displayHall" :memberships="me?.memberships" :receiving="receiving" :busy="busy"
             :unavailable-reason="receivingBlockReason(me)||undefined" @select-scope="hallScope=$event" @accept="action('accept',$event)"/>
-          <ClubCatalog v-else ref="catalogComponent" :guest="guestHome" @account="navigate('me')" :service-type="serviceType" :game-id="selectedGame" :search="search" :games="games"
-            :products="displayProducts" :icp-beian="icpBeian" @service="serviceType=$event" @game="selectedGame=$event"
-            @search="search=$event" @book="book"/>
           </view>
         </scroll-view>
 
@@ -945,12 +1009,15 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
         </view>
         <view v-if="!personalView&&!flow" class="club-bottom-nav">
           <button v-for="item in tabs" :key="item.id" hover-class="club-pressed" :class="{active:tab===item.id}"
-            :aria-pressed="tab===item.id" @tap="navigate(item.id)">
-            <view class="nav-icon">
-              <uni-icons :type="item.icon" :color="tab===item.id?'#d9fd88':'#9299aa'" :size="23"/>
-              <view v-if="item.id==='me'&&activeCount" class="nav-badge" :aria-label="activeCount+'个进行中订单'">{{activeCount>99?'99+':activeCount}}</view>
-            </view>
-            <text>{{item.label}}</text>
+            role="button" tabindex="0" :aria-label="item.label" :aria-pressed="tab===item.id" @tap="navigate(item.id)">
+            <image v-if="item.id==='home'&&tab==='home'" class="club-home-logo" :src="junmaoIcon" mode="aspectFill" aria-hidden="true"/>
+            <template v-else>
+              <view class="nav-icon">
+                <uni-icons :type="item.icon" :color="tab===item.id?'#d9fd88':'#9299aa'" :size="23"/>
+                <view v-if="item.id==='me'&&activeCount" class="nav-badge" :aria-label="activeCount+'个进行中订单'">{{activeCount>99?'99+':activeCount}}</view>
+              </view>
+              <text>{{item.label}}</text>
+            </template>
           </button>
         </view>
       </template>

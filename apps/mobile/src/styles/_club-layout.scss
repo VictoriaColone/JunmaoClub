@@ -14,6 +14,80 @@
   background: var(--club-bg);
 }
 
+.club-capsule-clearance { flex: none; }
+.catalog-area { flex: 1; height: 0; min-height: 0; overflow: hidden; }
+.club-nav.catalog-toolbar {
+  height: calc(52px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 16px 0;
+}
+.catalog-tabs {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  width: 244px;
+  max-width: 100%;
+  min-width: 0;
+  margin-left: -8px;
+}
+.catalog-toolbar .catalog-tab,
+.catalog-toolbar .catalog-account {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  flex: 1 1 0;
+  margin: 0;
+  padding: 0 2px;
+  line-height: 1.35;
+  color: var(--club-secondary);
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.catalog-toolbar .catalog-account {
+  flex: none;
+  min-width: 44px;
+  margin-left: auto;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--club-primary);
+}
+.catalog-toolbar .catalog-tab.current {
+  font-weight: 750;
+  font-size: 20px;
+  color: var(--club-text);
+}
+.catalog-tab-line {
+  position: absolute;
+  width: 25%;
+  height: 3px;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  transition: transform 245ms ease-out;
+}
+.catalog-tab-line::before {
+  content: '';
+  position: absolute;
+  width: 22px;
+  height: 3px;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 3px;
+  background: var(--club-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog-tab-line {transition: none;}
+}
+@media (max-width: 350px) {
+  .catalog-toolbar .catalog-tab {font-size: 15px;}
+  .catalog-toolbar .catalog-tab.current {font-size: 17px;}
+}
+@media (max-width: 365px) {
+  .is-weixin .catalog-toolbar .catalog-account {min-width:34px;font-size:13px;}
+}
 .club-nav-title {
   flex: 1;
   min-width: 0;
@@ -69,6 +143,16 @@
 .club-bottom-nav > .active {
   color: var(--club-primary);
   font-weight: 620;
+}
+
+.club-home-logo {
+  display: block;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--club-primary);
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--club-bg);
 }
 
 .club-page-content {

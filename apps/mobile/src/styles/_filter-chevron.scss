@@ -1,0 +1,21 @@
+// Two rounded strokes stay aligned in the web view and WeChat, independent of the font.
+.filter-chevron {
+  position:relative;
+  display:inline-block;
+  flex:none;
+  width:12px;
+  height:12px;
+  pointer-events:none;
+}
+.filter-chevron::before,.filter-chevron::after {
+  content:'';
+  position:absolute;
+  top:5px;
+  width:7px;
+  height:2px;
+  background:currentColor;
+  border-radius:2px;
+}
+.filter-chevron::before {left:0;transform:rotate(42deg);}
+.filter-chevron::after {right:0;transform:rotate(-42deg);}
+.filter-chevron.is-open {transform:rotate(180deg);}

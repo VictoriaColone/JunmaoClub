@@ -18,7 +18,12 @@ import static cn.normanclub.business.Rows.map;
 public class CatalogService {
     private final CatalogMapper db;private final OrderMapper orders;private final AuditService audit;private final JsonMapper json;private final Clock clock;private final PresenceUpdates updates;
     private final MemberEnrollmentService enrollment;
-    public CatalogService(MemberEnrollmentService enrollment,CatalogMapper db,OrderMapper orders,AuditService audit,JsonMapper json,Clock clock,PresenceUpdates updates){this.enrollment=enrollment;this.db=db;this.orders=orders;this.audit=audit;this.json=json;this.clock=clock;this.updates=updates;}
+    private final HomeRankingService rankings;
+    public CatalogService(MemberEnrollmentService enrollment,CatalogMapper db,OrderMapper orders,AuditService audit,
+                          JsonMapper json,Clock clock,PresenceUpdates updates,HomeRankingService rankings){
+        this.enrollment=enrollment;this.db=db;this.orders=orders;this.audit=audit;
+        this.json=json;this.clock=clock;this.updates=updates;this.rankings=rankings;
+    }
     public org.springframework.web.servlet.mvc.method.annotation.SseEmitter presence(Actor actor){return updates.subscribe(actor);}
     public void statusChanged(){updates.changed();}
     public static final List<Map<String,Object>> GAMES=List.of(
@@ -33,6 +38,43 @@ public class CatalogService {
         return p!=null&&p.approved&&db.qualifications(p.id).stream()
             .anyMatch(q->q.serviceType.equals(type)&&q.gameId.equals(game));
     }
+    @Transactional(readOnly=true)
+    public List<CatalogMapper.ClubCard> publicClubs() {
+        var cards=rankings.layout("clubs").arrange(db.clubCards(),club->club.id);
+        // Match the member detail page's public catalog, including the historical copy filter.
+        record ServiceKey(String gameId,String serviceType) {}
+        var prices=products().stream().collect(Collectors.groupingBy(p->p.clubId,
+            Collectors.toMap(p->new ServiceKey(p.gameId,p.serviceType),p->p.price,Math::min,LinkedHashMap::new)));
+        for(var card:cards){
+            var entries=prices.get(card.id);
+            card.offers=entries==null?List.of():entries.entrySet().stream()
+                .map(e->new CatalogMapper.ClubOffer(e.getKey().gameId(),e.getKey().serviceType(),e.getValue())).toList();
+        }
+        return cards;
+    }
+
+    public Map<String,Object> clubFollows(Actor actor) {
+        actor.user();
+        return map("userId",actor.id(),"clubIds",db.followedClubs(actor.id()));
+    }
+
+    @Transactional
+    public Map<String,Object> setClubFollow(Actor actor,Map<String,Object> body) {
+        actor.user();
+        require(actor.id().equals(body.get("expectedUserId")),409,"登录账号已变化");
+        require(body.get("following") instanceof Boolean,400,"请指定收藏状态");
+        String club = Inputs.identifier(body.get("clubId") instanceof String id ? id : null);
+        require(club.length()<=48,400,"俱乐部标识过长");
+        // Serialize changes with account closure and other sessions for this user.
+        require(db.lockFollower(actor.id())!=null,403,"账号已停用");
+        if (Boolean.TRUE.equals(body.get("following"))) {
+            db.followClub(actor.id(),activeClub(club).id,clock.millis());
+        } else {
+            db.unfollowClub(actor.id(),club);
+        }
+        return clubFollows(actor);
+    }
+
     public CatalogMapper.ClubOption activeClub(String id) {
         // Official status is fixed by a database constraint. Do not serialize every checkout on one row.
         var club=Actor.OFFICIAL.equals(id)?db.officialClub():db.lockActiveClub(Inputs.identifier(id));
@@ -68,20 +110,41 @@ public class CatalogService {
         return escorts(visitor,game,type,query,null);
     }
     public List<Map<String,Object>> escorts(Actor visitor,String game,String type,String query,String club){
+        return escorts(visitor,game,type,query,club,false);
+    }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> escorts(Actor visitor,String game,String type,String query,String club,boolean following){
         String search=query==null||query.isBlank()?null:Inputs.like(query.toLowerCase(Locale.ROOT));
-        return publicProfiles(visitor,null,game,type,search,club==null?null:Inputs.identifier(club));
+        return publicProfiles(visitor,null,game,type,search,directoryClubs(club),follower(visitor,following));
+    }
+    private static String follower(Actor visitor,boolean following) {
+        if(!following)return null;
+        require(visitor!=null,401,"请先登录");
+        visitor.user();
+        return visitor.id();
+    }
+    private static List<String> directoryClubs(String club){
+        if(club==null)return null;
+        String[] ids=club.split(",",-1);
+        var clubs=Arrays.stream(ids).map(Inputs::identifier).distinct().toList();
+        require(clubs.stream().allMatch(value->value.length()<=48),400,"俱乐部标识过长");
+        return clubs;
     }
     @Transactional(readOnly=true) public Map<String,Object> escort(Actor visitor,String id){
-        var profiles=publicProfiles(visitor,Inputs.identifier(id),null,null,null,null);
+        var profiles=publicProfiles(visitor,Inputs.identifier(id),null,null,null,null,null);
         require(!profiles.isEmpty(),404,"该护航者资料暂不可用");
         return profiles.getFirst();
     }
-    private List<Map<String,Object>> publicProfiles(Actor visitor,String id,String game,String type,String search,String club){
+    private List<Map<String,Object>> publicProfiles(Actor visitor,String id,String game,String type,String search,List<String> clubs,String follower){
         if(game!=null)game(game);
         if(type!=null)type(type);
-        var publicProfiles=db.escorts(visitor==null||visitor.staff()?null:visitor.id(),id,game,type,search,club);
+        var layout=id==null?rankings.layout("members"):null;
+        var publicProfiles=db.escorts(visitor==null||visitor.staff()?null:visitor.id(),id,game,type,search,clubs,follower,
+                layout==null?null:layout.ids());
         if(publicProfiles.isEmpty())return List.of();
-        var qualifications=db.allQualifications(club,true).stream().collect(Collectors.groupingBy(v->v.playerId));
+        if(layout!=null)publicProfiles=layout.arrange(publicProfiles,p->p.id);
+        var qualifications=db.directoryQualifications(publicProfiles.stream().map(p->p.id).toList(),clubs,follower)
+                .stream().collect(Collectors.groupingBy(v->v.playerId));
         Set<String> busy=new HashSet<>(orders.busyPlayers());
         return publicProfiles.stream().map(p->{
             var entries=qualifications.getOrDefault(p.id,List.of());
@@ -115,8 +178,57 @@ public class CatalogService {
                 409,"该护航者当前无法接受此游戏和服务类型的邀请");
         return player;
     }
-    public List<Product> products(){
-        return db.publicProducts().stream().filter(p -> ServiceText.allowed(p.title) && ServiceText.allowed(p.description)).map(this::displayProduct).toList();
+    public List<Product> products(){return products(null);}
+    public List<Product> products(String productId){
+        return db.publicProducts(productId==null?null:Inputs.identifier(productId)).stream()
+                .filter(this::publishable).map(this::displayProduct).toList();
+    }
+    private boolean publishable(Product p){
+        return ServiceText.allowed(p.title) && ServiceText.allowed(p.description);
+    }
+
+    private static final int PAGE_SIZE=10;
+    @Transactional(readOnly=true)
+    public Map<String,Object> productPage(Actor visitor,String game,String type,String query,String club,boolean following,String cursor){
+        type(type);
+        if(game!=null)game(game);
+        var clubs=directoryClubs(club);
+        var user=follower(visitor,following);
+        var term=query==null?"":query.strip().toLowerCase(Locale.ROOT);
+        var search=term.isEmpty()?null:Inputs.like(term);
+        var matchingGames=GAMES.stream().filter(g->g.get("name").toString().contains(term))
+                .map(g->g.get("id").toString()).toList();
+        var layout=rankings.layout("products");
+        var pins=layout.ids();
+        long time=0;
+        String id=null;
+        if(cursor!=null){
+            require(cursor.matches("[0-9]{1,18}:[a-zA-Z0-9_-]{1,48}:[0-9]{1,10}"),400,"商品分页标识无效");
+            String[] parts=cursor.split(":");
+            require(layout.revision()==Long.parseLong(parts[2]),409,"商品列表已更新，请下拉刷新");
+            time=Long.parseLong(parts[0]);
+            id=parts[1];
+        }
+        var items=new ArrayList<Product>();
+        // Look ahead for a visible product. Historical copy rejected by the content
+        // check must not truncate a page or cause a false end of the catalog.
+        while(true){
+            var batch=db.productPage(type,game,clubs,user,search,matchingGames,time,id,PAGE_SIZE+1,pins);
+            for(var product:batch){
+                if(!publishable(product))continue;
+                if(items.size()==PAGE_SIZE){
+                    // Pins precede natural rows in the first query. With at most five pins
+                    // on a ten-item page, the last item is always a natural cursor anchor.
+                    var last=items.getLast();
+                    return map("items",cursor==null?layout.arrange(items,p->p.id):items,
+                            "nextCursor",last.createdAt+":"+last.id+":"+layout.revision());
+                }
+                items.add(displayProduct(product));
+            }
+            if(batch.size()<=PAGE_SIZE)return map("items",cursor==null?layout.arrange(items,p->p.id):items);
+            time=batch.getLast().createdAt;
+            id=batch.getLast().id;
+        }
     }
     private Product displayProduct(Product product) {
         product.checkoutEnabled=Actor.OFFICIAL.equals(product.clubId);

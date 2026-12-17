@@ -46,5 +46,5 @@ onBeforeUnmount(stop);
 </template>
 <style scoped lang="scss">
 @use "../../../../shared/voice";
-.intro-voice { max-width:310px; }
+.intro-voice { --voice-accent:var(--el-color-primary-dark-2); --voice-muted:#837a9b; }
 </style>

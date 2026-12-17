@@ -55,7 +55,7 @@ useButtonKeys('.escort-avatar[role="button"]');
 </template>
 
 <style scoped>
-.escort-avatar { display:flex; flex:none; align-items:center; justify-content:center; width:var(--escort-avatar-size,48px); height:var(--escort-avatar-size,48px); overflow:hidden; border-radius:14px; background:var(--club-purple-bg); color:var(--club-purple); font-size:var(--escort-avatar-font,21px); font-weight:700; }
+.escort-avatar { display:flex; flex:none; align-items:center; justify-content:center; width:var(--escort-avatar-size,48px); height:var(--escort-avatar-height,var(--escort-avatar-size,48px)); overflow:hidden; border-radius:14px; background:var(--escort-avatar-bg,var(--club-purple-bg)); color:var(--club-purple); font-size:var(--escort-avatar-font,21px); font-weight:700; }
 .escort-avatar image { display:block; width:100%; height:100%; }
 .escort-avatar[role=button]{cursor:zoom-in}
 .escort-avatar:focus-visible {outline:2px solid var(--club-primary);outline-offset:2px}

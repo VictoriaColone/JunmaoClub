@@ -1422,6 +1422,181 @@ class ServerIntegrationTest {
     private static final Map<String,String> GUEST=Map.of("Origin","http://127.0.0.1:4180",
         "X-Session-Audience","staff","X-Client-Type","h5");
 
+    @Test void homeRankingsAreOfficialOnlyAndKeepFilteredPagesStable() throws Exception {
+        String base="/v1/admin/home-ranking/",products=base+"products",members=base+"members",directory=base+"clubs";
+        var login=request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of());
+        var admin=cookieHeaders(login,true);
+        var finance=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of()),true);
+        var member=qualified("escort");
+        String key=unique(),path="/v1/catalog/products?serviceType=hourly&query="+key;
+        String username="rank_"+unique();
+        clubs.register(map("username",username,"ownerName","主理人","password",PASSWORD,"name","排序测试"+key));
+        String club=authDb.staffByUsername(username).clubId;
+        clubs.change(operator,club,map("status","active","platformBps",500));
+        var empty=Collections.nCopies(5,null);
+        assertEquals(401,request("GET",products,null,Map.of()).statusCode());
+        for(var denied:List.of(finance,bearer(member))){
+            assertEquals(403,request("GET",directory,null,denied).statusCode());
+            assertEquals(403,request("GET",members+"/options",null,denied).statusCode());
+            assertEquals(403,request("PATCH",products,map("slots",empty,"expectedRevision",0),denied).statusCode());
+        }
+        assertEquals(400,request("GET",base+"invalid",null,admin).statusCode());
+        var state=data(request("GET",products,null,admin));
+        assertEquals(5,state.required("slots").size());
+        int rev=state.required("revision").asInt();
+        long now=clock.millis();
+        try {
+            for(int i=1;i<=14;i++){
+                Product p=new Product();
+                p.id=key+String.format(Locale.ROOT,"%02d",i);
+                p.sellerName="君茂电竞";p.serviceType="hourly";p.gameId="delta";p.price=100;
+                p.active=i!=13;p.title="排序商品";p.description=key;p.createdAt=now;
+                profiles.insertProduct(p);
+            }
+            assertEquals(13,data(request("GET",products+"/options?query="+key,null,admin)).size());
+            for(var invalid:List.of(List.of(key+"01"),Arrays.asList(null,key+"01",null,key+"01",null),
+                    Arrays.asList(null,key+"13",null,null,null)))
+                assertEquals(400,request("PATCH",products,map("expectedRevision",rev,"slots",invalid),admin).statusCode());
+            var save=map("expectedRevision",rev,"slots",Arrays.asList(null,null,key+"14",null,key+"11"));
+            assertEquals(403,request("PATCH",products,save,cookieHeaders(login,false)).statusCode());
+            var saved=data(request("PATCH",products,save,admin));
+            assertEquals(key+"14",saved.at("/slots/2/id").asText());
+            assertEquals(409,request("PATCH",products,save,admin).statusCode());
+            var first=data(request("GET",path,null,Map.of()));
+            assertEquals(10,first.required("items").size());
+            assertEquals(key+"01",first.at("/items/0/id").asText());
+            assertEquals(key+"14",first.at("/items/2/id").asText());
+            assertEquals(key+"11",first.at("/items/4/id").asText());
+            assertEquals(key+"08",first.at("/items/9/id").asText());
+            assertEquals(0,data(request("GET",path+"&clubId="+club,null,Map.of())).required("items").size());
+            String next=path+"&cursor="+first.required("nextCursor").asText();
+            var rest=data(request("GET",next,null,Map.of()));
+            assertEquals(List.of(key+"09",key+"10",key+"12"),rest.required("items").valueStream().map(i->i.path("id").asText()).toList());
+            jdbc.update("UPDATE product SET active=FALSE WHERE id=?",key+"14");
+            assertEquals(key+"03",data(request("GET",path,null,Map.of())).at("/items/2/id").asText());
+            assertFalse(data(request("GET",products,null,admin)).at("/slots/2/active").asBoolean());
+            data(request("PATCH",products,map("expectedRevision",rev+1,"slots",empty),admin));
+            assertEquals(409,request("GET",next,null,Map.of()).statusCode());
+
+            assertEquals(club,data(request("GET",directory+"/options?query="+key,null,admin)).at("/0/id").asText());
+            var mid=member.actor.playerId();
+            assertEquals(mid,data(request("GET",members+"/options?query="+member.phone,null,admin)).at("/0/id").asText());
+            for(String route:List.of(directory,members)){
+                int revision=data(request("GET",route,null,admin)).required("revision").asInt();
+                data(request("PATCH",route,map("expectedRevision",revision,"slots",
+                    Arrays.asList(route.equals(directory)?club:mid,null,null,null,null)),admin));
+            }
+            for(int i=0;i<4;i++){
+                Product product=new Product();
+                product.id=unique();product.clubId=club;product.sellerName="排序测试"+key;
+                product.serviceType="hourly";product.gameId="delta";product.price=500-i*100;
+                product.active=i!=2;product.title=i==3?"代练":"测试服务";product.description=key;product.createdAt=now;
+                profiles.insertProduct(product);
+            }
+            var card=data(request("GET","/v1/catalog/clubs",null,Map.of())).get(0);
+            assertEquals(club,card.required("id").asText());
+            assertEquals(0,card.required("memberCount").asInt());
+            var offers=card.required("offers");
+            assertEquals(1,offers.size());
+            assertEquals(3,offers.get(0).size());
+            assertEquals("delta",offers.at("/0/gameId").asText());
+            assertEquals("hourly",offers.at("/0/serviceType").asText());
+            assertEquals(400,offers.at("/0/minPrice").asInt());
+            assertEquals(mid,data(request("GET","/v1/catalog/escorts",null,Map.of())).at("/0/id").asText());
+            assertEquals(mid,data(request("GET","/v1/catalog/escorts?serviceType=escort",null,Map.of())).at("/0/id").asText());
+            clubs.change(operator,club,map("status","paused"));
+            assertFalse(data(request("GET","/v1/catalog/clubs",null,Map.of())).valueStream().anyMatch(c->club.equals(c.path("id").asText())));
+        } finally {
+            jdbc.update("DELETE FROM product WHERE description=?",key);
+            jdbc.update("UPDATE home_ranking SET first_id=NULL,third_id=NULL,fifth_id=NULL,revision=revision+1");
+        }
+    }
+
+    @Test void productCursorIsStableAcrossNewArrivalsAndHiddenRows() throws Exception {
+        var buyer=rawUser();
+        var key=unique();
+        var path="/v1/catalog/products?serviceType=hourly&gameId=delta&query="+key;
+        var now=clock.millis();
+        try {
+            for(int i=1;i<=15;i++){
+                Product product=new Product();
+                product.id=key+String.format(Locale.ROOT,"%02d",i);
+                product.sellerName="君茂电竞";
+                product.serviceType="hourly";product.gameId="delta";product.price=100;
+                product.active=i!=3;
+                product.title=i==5?"代打":"分页商品";
+                product.description=key;product.createdAt=now;
+                profiles.insertProduct(product);
+            }
+            var first=data(request("GET",path,null,Map.of()));
+            assertEquals(10,first.required("items").size());
+            assertEquals(key+"12",first.at("/items/9/id").asText());
+            var cursor=first.required("nextCursor").asText();
+            assertEquals(400,request("GET",path+"&cursor=invalid",null,Map.of()).statusCode());
+            assertEquals(10,data(request("GET",path+"&clubId=one,two,three,official",null,Map.of())).required("items").size());
+            assertEquals(401,request("GET",path+"&following=true",null,Map.of()).statusCode());
+            assertEquals(0,data(request("GET",path+"&following=true",null,bearer(buyer))).required("items").size());
+            catalog.setClubFollow(buyer.actor,map("clubId","official","following",true,"expectedUserId",buyer.actor.id()));
+            jdbc.update("UPDATE product SET active=TRUE,created_at=? WHERE id=?",now+1,key+"03");
+            jdbc.update("UPDATE product SET active=FALSE WHERE id=?",key+"12");
+            var second=data(request("GET",path+"&following=true&clubId=official,other&cursor="+cursor,null,bearer(buyer)));
+            assertEquals(3,second.required("items").size());
+            assertEquals(key+"13",second.at("/items/0/id").asText());
+            assertFalse(second.has("nextCursor"));
+            assertEquals(0,data(request("GET",path+"&clubId=other",null,Map.of())).required("items").size());
+            var single=data(request("GET","/v1/products?productId="+key+"15",null,Map.of()));
+            assertEquals(1,single.size());
+            assertEquals(key+"15",single.at("/0/id").asText());
+        } finally {
+            jdbc.update("DELETE FROM product WHERE description=?",key);
+        }
+    }
+
+    @Test void clubFollowsAreSharedAcrossClientsAndPrivateToTheBuyer() throws Exception {
+        var buyer=rawUser();
+        var other=rawUser();
+        var path="/v1/account/club-follows";
+        var login=auth.passwordLogin(buyer.phone,PASSWORD,"192.0.2.42",false);
+        var web=Map.of("Cookie","norman-user-session="+login.token(),"X-CSRF-Token",login.csrf(),
+            "Origin","http://127.0.0.1:4180","X-Client-Type","h5");
+        var username="fans_"+unique();
+        clubs.register(map("username",username,"ownerName","主理人","password",PASSWORD,"name","关注测试"+unique()));
+        var club=authDb.staffByUsername(username).clubId;
+        var follow=map("clubId",club,"following",true,"expectedUserId",buyer.actor.id());
+        var unfollow=map("clubId",club,"following",false,"expectedUserId",buyer.actor.id());
+        assertEquals(401,request("GET",path,null,Map.of()).statusCode());
+        String members="/v1/catalog/escorts?following=true";
+        assertEquals(401,request("GET",members,null,Map.of()).statusCode());
+        assertEquals(200,request("GET",members+"&clubId=a,b,c,d",null,bearer(buyer)).statusCode());
+        assertEquals(400,request("GET",members+"&clubId=a,,b",null,bearer(buyer)).statusCode());
+        assertEquals(403,assertThrows(ApiException.class,()->catalog.clubFollows(operator)).status);
+        assertEquals(409,request("POST",path,follow,bearer(other)).statusCode());
+        assertEquals(409,request("POST",path,follow,bearer(buyer)).statusCode());
+        assertEquals(400,request("POST",path,map("clubId",club,"expectedUserId",buyer.actor.id()),bearer(buyer)).statusCode());
+        clubs.change(operator,club,map("status","active","platformBps",500));
+        var directory=data(request("GET","/v1/catalog/clubs",null,Map.of()));
+        assertTrue(directory.valueStream().anyMatch(c->club.equals(c.path("id").asText())));
+        assertFalse(directory.has("userId"));
+        for (var item:directory) assertEquals(Set.of("id","clubNo","name","memberCount","favoriteCount","offers"),Set.copyOf(item.propertyNames()));
+        for(int i=0;i<2;i++)assertEquals(200,request("POST",path,follow,bearer(buyer)).statusCode());
+        var card=data(request("GET","/v1/catalog/clubs",null,Map.of())).valueStream()
+            .filter(c->club.equals(c.path("id").asText())).findFirst().orElseThrow();
+        assertEquals(1,card.required("favoriteCount").asInt());
+        assertTrue(card.required("offers").isEmpty());
+        assertEquals(List.of(club),data(request("GET",path,null,web)).path("clubIds").valueStream().map(JsonNode::asText).toList());
+        assertEquals(0,data(request("GET",path,null,bearer(other))).required("clubIds").size());
+        clubs.change(operator,club,map("status","paused"));
+        assertEquals(0,data(request("GET",path,null,web)).required("clubIds").size());
+        assertFalse(data(request("GET","/v1/catalog/clubs",null,Map.of())).valueStream().anyMatch(c->club.equals(c.path("id").asText())));
+        clubs.change(operator,club,map("status","active"));
+        assertEquals(club,data(request("GET",path,null,web)).at("/clubIds/0").asText());
+        for(int i=0;i<2;i++)assertEquals(200,request("POST",path,unfollow,web).statusCode());
+        assertEquals(0,data(request("GET",path,null,bearer(buyer))).required("clubIds").size());
+        assertEquals(200,request("POST",path,follow,web).statusCode());
+        closure.deleteUser(operator,buyer.actor.id(),map("confirm",true));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM club_follow WHERE user_id=?",Integer.class,buyer.actor.id()));
+    }
+
     @Test void clubApplicationBelongsToGuestStaffPortalOnly() throws Exception {
         var oldUser=user();
         assertEquals(403,request("POST",APPLY_CLUB,Map.of(),bearer(oldUser)).statusCode());
@@ -1608,6 +1783,8 @@ class ServerIntegrationTest {
         var platform=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of()),true);
         var financeHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of()),true);
         assertEquals(403,request("GET","/v1/admin/switches",null,partner).statusCode());
+        assertEquals(403,request("GET","/v1/admin/home-ranking/products",null,partner).statusCode());
+        assertEquals(403,request("PATCH","/v1/admin/home-ranking/clubs",map("expectedRevision",0,"slots",Collections.nCopies(5,null)),partner).statusCode());
         assertEquals(403,request("PATCH","/v1/admin/switches",map("miniIosOrderingEnabled",false,"expectedRevision",0),partner).statusCode());
         String reports="/v1/admin/clubs/reports/",scope="?clubId="+id;
         for(String route:List.of("players","orders","revenue")){
@@ -1744,6 +1921,15 @@ class ServerIntegrationTest {
         assertEquals(2000,profiles.certificate(player,"official","escort","delta").commissionBps);
         assertEquals(1600,profiles.certificate(player,id,"escort","delta").commissionBps);
         var buyer=user();
+        var directoryPath="/v1/catalog/escorts?gameId=delta&serviceType=escort&following=true";
+        assertEquals(0,data(request("GET",directoryPath,null,bearer(buyer))).size());
+        catalog.setClubFollow(buyer.actor,map("clubId",id,"following",true,"expectedUserId",buyer.actor.id()));
+        var directory=data(request("GET",directoryPath+"&clubId=official%2C"+id,null,bearer(buyer)));
+        assertEquals(1,directory.size());
+        assertEquals(player,directory.at("/0/id").asText());
+        assertEquals(1,directory.at("/0/memberships").size());
+        assertEquals(id,directory.at("/0/memberships/0/clubId").asText());
+        assertEquals(0,data(request("GET",directoryPath+"&clubId=official",null,bearer(buyer))).size());
         var input=map("productId",item.id,"serviceType","escort","gameId","delta","region","国服","quantity",1,"contactPhone",buyer.phone);
         var invite=new HashMap<>(input);invite.put("playerId",other.actor.playerId());
         assertThrows(ApiException.class,()->orders.create(webActor(buyer.actor),invite,unique()));

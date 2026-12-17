@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import VoicePlayer from '../../components/VoicePlayer.vue';
+import ReservationNotice from '../../components/ReservationNotice.vue';
+import MiniSharePreview from '../../components/MiniSharePreview.vue';
+import {enableSharing,isTimelinePreview,shareHome,shareMember,shareTimeline} from '../../services/mini-share';
+import {isIosMini,reservationOnly,visibleProducts} from '../../services/order-platform';
 import {copyText} from '../../services/display';
 import {stopVoice} from '../../services/voice';
 import {backToParent} from '../../services/navigation';
 import { computed, ref, watch } from 'vue';
-import { onHide, onLoad, onResize, onShow, onUnload } from '@dcloudio/uni-app';
+import { onHide, onLoad, onResize, onShareAppMessage, onShareTimeline, onShow, onUnload } from '@dcloudio/uni-app';
 import { qualifiedGames, type EscortProfile, type Game, type Product, type ServiceType } from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import EscortAvatar from '../../components/EscortAvatar.vue';
 import { accountServiceAvailable, api, useIdentity } from '../../store';
 import { accountHeaderStyle, accountPageStyle, getPlatformLayout } from '../../services/platform';
-import { canRecruitMember, escortProducts, escortStatus } from '../../services/escort-catalog';
+import { canRecruitMember, escortProducts, escortStatus, scopedMember } from '../../services/escort-catalog';
 import { orderAmount } from '../../services/mobile-amounts';
 import { useRecruitmentEntry } from '../../services/recruitment-entry';
 import { useButtonKeys } from '../../services/button-keys';
@@ -20,8 +24,14 @@ const identity=useIdentity();
 const recruitment=useRecruitmentEntry();
 const layout=ref(getPlatformLayout());
 const id=ref(''), gameId=ref('all'), type=ref<ServiceType>('hourly');
+const clubIds=ref<string[]|null>(null);
 const member=ref<EscortProfile|null>(null), products=ref<Product[]>([]), games=ref<Game[]>([]);
 const selected=ref(''), loading=ref(true), error=ref(''), navigating=ref(false);
+const preview=isTimelinePreview();
+const hideProducts=ref(false);
+const share=computed(()=>member.value?shareMember(member.value.id,gameId.value,type.value):null);
+onShareAppMessage(()=>share.value?.friend??shareHome());
+onShareTimeline(()=>share.value?.timeline??shareTimeline());
 let revision=0, visible=false;
 const options=computed(()=>member.value ? escortProducts(member.value,products.value,gameId.value,type.value) : []);
 const bookable=computed(()=>member.value&&choice.value&&choice.value.checkoutEnabled!==false&&canRecruitMember(member.value,choice.value,identity.session?.playerId));
@@ -33,7 +43,10 @@ const qualifiedGameNames=computed(()=>{
   return games.value.filter(game=>supported.includes(game.id)).map(game=>game.name).join(' · ');
 });
 onLoad(query=>{
+  enableSharing();
+  if(query?.from==='timeline'&&!preview){uni.reLaunch({url:'/pages/index/index'});return;}
   const key=String(query?.id||''), game=String(query?.game||'all');
+  if(query?.clubs)clubIds.value=String(query.clubs).split(',').filter(value=>/^[A-Za-z0-9_-]{1,48}$/.test(value));
   if(/^[A-Za-z0-9_-]{1,48}$/.test(key) && /^[A-Za-z0-9_-]{1,24}$/.test(game) && ['hourly','escort'].includes(String(query?.type))){
     id.value=key; gameId.value=game; type.value=query!.type as ServiceType;
   }
@@ -45,8 +58,14 @@ async function load() {
     if(!id.value) throw new Error('护航者资料链接无效');
     if(accountServiceAvailable && !identity.session) await identity.restore();
     if(request!==revision) return;
-    const [profile,catalog,allGames]=await Promise.all([api.escort(id.value),api.products(),api.games()]);
+    const ios=isIosMini();
+    const current=ios?api.settings():null;
+    const [publicProfile,catalog,allGames,settings]=await Promise.all([api.escort(id.value),
+      visibleProducts(current,()=>api.products()),api.games(),current]);
     if(request!==revision) return;
+    hideProducts.value=reservationOnly(settings,ios);
+    const profile=scopedMember(publicProfile,clubIds.value,gameId.value,type.value);
+    if(!profile)throw new Error('该成员当前没有符合条件的服务');
     const qualified=qualifiedGames(profile,type.value);
     const matchesGame=allGames.some(game=>qualified.includes(game.id)&&(gameId.value==='all'||game.id===gameId.value));
     if(profile.id!==id.value || profile.id===identity.session?.playerId || !matchesGame) throw new Error('该护航者当前无可查看的公开资料');
@@ -56,7 +75,7 @@ async function load() {
   finally{if(request===revision) loading.value=false;}
 }
 watch(()=>identity.session?.userId,()=>{selected.value='';if(visible) void load();});
-onShow(()=>{visible=true;navigating.value=false;void load();});
+onShow(()=>{if(!preview){visible=true;navigating.value=false;void load();}});
 function hide(){visible=false;revision++;}
 onHide(()=>{stopVoice();hide();});onUnload(hide);
 onResize(()=>{layout.value=getPlatformLayout();});
@@ -71,7 +90,8 @@ async function book() {
 </script>
 
 <template>
-  <view class="account-subpage escort-detail" :style="accountPageStyle(layout)">
+  <MiniSharePreview v-if="preview" :member-id="id"/>
+  <view v-else class="account-subpage escort-detail" :style="accountPageStyle(layout)">
     <view class="account-subpage-nav" :style="accountHeaderStyle(layout)">
       <button class="account-subpage-back" hover-class="club-pressed" role="button" tabindex="0" aria-label="返回上一页" @tap="back"><UniIcons type="arrow-left" :size="22" color="currentColor"/></button>
       <view class="account-subpage-title">护航者详情</view>
@@ -95,7 +115,8 @@ async function book() {
             </view>
             <view class="bio">{{member.bio || '暂未填写公开简介'}}</view>
           </view>
-          <view class="escort-card">
+          <ReservationNotice v-if="hideProducts"/>
+          <view v-else class="escort-card">
             <view class="section-title">{{options.length>1?'选择招募服务':'招募服务'}}</view>
             <view v-if="options.length" role="group" aria-label="招募服务">
               <button v-for="item in options" :key="item.id" role="button" tabindex="0" hover-class="club-pressed"
@@ -110,7 +131,7 @@ async function book() {
         </template>
       </view>
     </scroll-view>
-    <view v-if="member&&!error&&!loading" class="escort-footer">
+    <view v-if="member&&!error&&!loading&&!hideProducts" class="escort-footer">
       <text v-if="member.available && options.length" class="footer-note">付款后由该成员确认接单</text>
       <button class="invite" hover-class="club-pressed" role="button" tabindex="0" :disabled="!bookable||navigating" @tap="book">
         {{!member.available?'该成员已暂停接单':!options.length?'暂无可招募服务':!choice?'请先选择服务':choice.checkoutEnabled===false?'暂未开放':!bookable?'该成员暂不可选':'发起招募'}}

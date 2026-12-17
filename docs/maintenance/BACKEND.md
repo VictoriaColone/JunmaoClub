@@ -10,10 +10,19 @@
 |---|---|
 | 产品版本 | **1.0.1**，前后端共用起始版本 |
 | 发布状态 | **未冻结正式发布快照**；公网部署已通过入口与健康检查 |
-| 核对日期 / 初始源码基线 | 2026-12-16（公网代码 `a742054`，部署记录见下），Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地与公网均为 **V33** |
+| 核对日期 / 初始源码基线 | 2026-12-17，Asia/Shanghai / `33695dc` |
+| 数据库结构 | 本地源码 **V36**，最近部署记录 **V34** |
 | 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-17 · 1.0.1 小程序虚拟支付自动提现（已部署并启用）
+
+- [定时任务](../../server/src/main/java/cn/normanclub/payment/VirtualWithdrawalRunner.java)独立使用 `virtualWithdrawalScheduler`，要求生产虚拟支付、定时任务和 `WECHAT_VIRTUAL_AUTO_WITHDRAW_ENABLED=true` 均开启。新增配置默认关闭。无需新增 HTTP 权限或接口。使用原小程序 AppID、AppSecret 和现网 XPay AppKey，不读取普通微信支付商户凭证。
+- 北京时间每天 08:00 按微信返回的[可提现余额](https://developers.weixin.qq.com/miniprogram/dev/server/API/VirtualPayment/api_query_biz_balance.html)全额[创建提现单](https://developers.weixin.qq.com/miniprogram/dev/server/API/VirtualPayment/api_create_withdraw_order.html)。只认 `env=0`、成功响应、币种 CNY 和精确到分的元字符串。收款去向沿用微信配置。余额为零记录空账日。查询中断、服务重启可在 08 点这一小时内补查，其他时段不补发提现。
+- 同一应用、支付项目、上海自然日只预留一笔，先提交数据库再向微信发起请求。已预留的记录即使超时也只按原单号[查单](https://developers.weixin.qq.com/miniprogram/dev/server/API/VirtualPayment/api_query_withdraw_order.html)。每五分钟检查到期记录，核对单号、微信单号、金额和状态。只有微信返回状态 2 才记录成功。状态 3 记录失败。回执缺失或不匹配保留待核对状态，排查时按原单号查微信提现记录，禁止删行后重发。
+- 该任务不改订单、金币、成员收益、成员提现、售后和结算解冻。普通微信支付商户的自动提现沿用原配置。暂停时将新增配置置为 false 并重启，期间也会暂停本任务查单，恢复后按原单续查。
+- 北京时间 14:10 上线服务端 `20261217-xpay-eaeb5504`。发布包基于 `1d1965e` 及本次服务端工作区改动构建，SHA-256 为 `eaeb5504fa2eb5a504b0646c088b5926ad20348ec2595fdd1d053bb304fdd0a1`。新服务配置为 `99-zs-xpay-withdraw.conf`，旧包、配置和切换记录在生产机 `/opt/junmao-production/ops-20261217-xpay-eaeb5504`。本次未更换网页或小程序版本。
+- 启动日志、独立调度线程、健康检查和公网配置、游戏、支付渠道均已核对。微信现网可提现余额只读查询成功，启用时未补提。首次排期为 2026-12-18 08:00，到时以 `wechat_virtual_withdrawal` 的当日记录和微信查单结果验收。上线检查未验证真实资金到账。
 
 ## 2026-12-16 · 1.0.1 完整部署与支付兼容核验
 
@@ -273,7 +282,15 @@ flowchart LR
 |---|---|---|
 | `GET /v1/players` | 已登录；可选 `gameId` | 员工看档案列表；用户看已认证成员和本人；返回 `qualificationGames`、`available`、从占单计算的 `busy` 等 |
 | `GET /v1/players/events` | 仅用户；SSE | 推送 `presence`/`heartbeat` 失效通知，让前端重读成员状态；不是聊天、订单完整推送或在线心跳系统 |
-| `GET /v1/products` | 已登录；`scope` 仅支持 `public`，可省略 | 返回营业中俱乐部的在售商品，含所属俱乐部与 checkoutEnabled |
+| `GET /v1/admin/home-ranking/{kind}` | 仅官方管理员 | 返回列表修订号和五个位置。列表可选 `products,clubs,members`，空位返回 null，已失效条目标为不可用 |
+| `GET /v1/admin/home-ranking/{kind}/options` | 仅官方管理员，可选 `query` | 查询各营业中俱乐部的可展示候选，按名称或编号搜索，最多返回 80 项 |
+| `PATCH /v1/admin/home-ranking/{kind}` | 仅官方管理员，后台会话和 CSRF | 提交 `expectedRevision` 及长度为 5 的 `slots` 数组，每项为内部 ID 或 null。拒绝重复、跨类型和失效目标，版本冲突返回 409 |
+| `GET /v1/catalog/clubs` | 匿名可读 | 营业中俱乐部的内部 ID、六位编号、名称、收藏人数 `favoriteCount`、去重成员人数 `memberCount` 和按游戏、服务类型分组的 `offers`。先应用俱乐部广告位，空位按官方优先和名称补齐。入驻申请选项仍为原有三个字段 |
+| `GET /v1/account/club-follows` | 用户本人 | 返回会话用户 ID 和当前收藏的营业中俱乐部 ID 列表 |
+| `POST /v1/account/club-follows` | 用户本人，`expectedUserId,clubId,following` | 按指定布尔状态收藏或取消，返回更新后列表。同一设置可重试，账号变化或收藏未营业俱乐部返回 409 |
+| `GET /v1/catalog/products` | 必填 `serviceType`，可选 `gameId,query,clubId,following,cursor` | 每页最多 10 件在售商品。选择俱乐部和收藏范围先取交集，再搜索、排序和分页。「招募」匿名可读，`following=true` 仅用户本人可读 |
+| `GET /v1/catalog/escorts` | 可选 `gameId,serviceType,query,clubId,following` | 在同一条考核资格内匹配筛选条件，再取至多 200 名成员，仅读取本批成员在该范围内的公开资格 |
+| `GET /v1/products` | 匿名可读，`scope` 仅支持 `public`，可省略 | 兼容原数组返回值。确认招募可传 `productId` 精确读取一件在售商品 |
 | `GET /v1/applications` | 已登录 | 用户看本人的各店申请、员工仅看本店申请；返回审核进度和反馈 |
 | `GET /v1/account/enrollment` | 用户本人 | 返回 `clubs,userId,memberNickname,memberPhone,qrConfigured`，clubs 仅列出营业中的俱乐部，不返回收款图片 |
 | `POST /v1/account/enrollment/qr` | 已通过考核并有接单资格的本人，`expectedUserId,qrCode` | 上传或替换微信收款码，传空串移除 |
@@ -496,6 +513,26 @@ SSE 在实例内发送刷新信号，事务提交后每 300ms 合并，10 秒心
 `GET /v1/auth/contact`：仅普通用户登录态，返回`{userId,phone}`，不接受目标用户ID，不提供员工代查。通过`login_identity`的本人phone身份解密注册号码，没有身份则返回空字符串。沿用API默认`Cache-Control: no-store`；登录/会话响应继续不携带完整手机号。订单的contactPhone依旧必须显式有效，用户可使用其他联系电话，不会因此修改登录身份。短信验证码登录/注册是当前正式登录方案；已有发送SDK、限流、验证码与注册实现，当时线上短信发送仍待配置，后续 PNVS 配置见 2026-12-05 记录。
 
 ## 1.0.1 开发记录（未正式发布）
+
+### 2026-12-17 推荐与大神的公开卡片（1.0.1 本地）
+
+- [公开目录](../../server/src/main/java/cn/normanclub/business/CatalogService.java)按俱乐部聚合有效收藏账号和已通过资格的不同成员。公开响应不返回收藏人身份、联系方式或抽佣比例。成员目录无游戏、类型筛选时仍按陪玩广告位排列。
+- 复用成员详情的公开商品查询，最多读取最近 500 件营业中俱乐部在售商品，再应用历史文案限制。按俱乐部、游戏和服务类型取最低单价，`offers` 只返回 `gameId,serviceType,minPrice`，金额为分。整批查询，避免逐卡查询价格。起价仅供浏览，提交订单仍校验具体商品。
+- [接口契约](../../server/openapi.json)已同步。离线 H2 验证重复收藏、非营业俱乐部、下架及文案受限商品、价格分组与广告位顺序。服务端 266 项中 264 项通过，两项依赖独立 Redis 的测试未运行。现网尚未切换。
+
+### 2026-12-17 广告位管理、分页和俱乐部收藏（1.0.1 本地 V35、V36）
+
+- 「收藏」继续使用 `club-follows` 和 `following`，客户端名称调整不影响原有关系。
+- [广告位管理](../../server/src/main/java/cn/normanclub/business/HomeRankingService.java)按列表独立保存，带修订号和操作记录。三类列表先按营业、上架、成员资格、用户可见性和筛选条件取有效结果，再按指定位置插入，空位自动补齐。条目不足时连续显示。排序不授予新的下单或接单权限。
+- 商品首页查询优先取匹配的指定商品，续页排除全部指定商品。游标包含自然顺序的末项时间、ID 和商品列表修订号。仅商品排位变化使旧游标返回 409，客户端保留筛选后重新请求第一页。
+
+- 商品和成员目录的 `clubId` 可传逗号分隔的多个内部 ID。收藏仅使用当前会话用户查询。收藏写入锁定本人账号并检查当前营业状态，注销和后台删除账号清除该账号的收藏。
+- 自动位置按创建时间降序、商品 ID 升序浏览。首屏省略游标，后续沿用原筛选条件和上页 `nextCursor`，末页省略该字段。搜索覆盖标题、简介、俱乐部名和编号以及游戏名。旧商品文案检查在返回前执行，跳过被屏蔽商品后继续补足当前页。
+- [接口契约](../../server/openapi.json)已更新。本地 266 项服务端测试通过，含跨端收藏、账号隔离、停业恢复、资格筛选、同时间商品、上架与下架、指定位置、跨页去重、权限和修订冲突。先迁移 V35、V36，再启用服务和配套前端。
+
+### 2026-12-17 小程序虚拟支付提现
+
+- 现网 XPay 客户端新增平台余额、创建和查询提现单三种签名请求，服务端独立调度，详见本手册开头。离线 H2、Redis 共 263 项测试通过，含 13 项提现与渠道专项测试。覆盖上海时区、跨实例竞争、请求超时、重启、零余额、单位、签名、状态约束及回执不符。自动化验证使用模拟渠道，未触发真实提现。
 
 ### 2026-12-16 俱乐部订单金额与收益字段
 

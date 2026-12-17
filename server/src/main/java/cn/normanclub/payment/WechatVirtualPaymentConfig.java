@@ -12,6 +12,7 @@ class WechatVirtualPaymentConfig {
     private static final String PREFIX = "club.wechat-virtual.";
     final boolean enabled;
     final boolean checkoutEnabled;
+    final boolean autoWithdrawalEnabled;
     final String appId;
     final String appSecret;
     final String offerId;
@@ -21,6 +22,8 @@ class WechatVirtualPaymentConfig {
         enabled = env.getProperty(PREFIX + "enabled", Boolean.class, false);
         checkoutEnabled = enabled && club.jobsEnabled
             && env.getProperty(PREFIX + "checkout-enabled", Boolean.class, true);
+        autoWithdrawalEnabled = enabled && club.jobsEnabled
+            && env.getProperty(PREFIX + "auto-withdraw-enabled", Boolean.class, false);
         if (!enabled) {
             appId = appSecret = offerId = appKey = "";
             return;

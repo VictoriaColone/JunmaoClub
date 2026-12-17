@@ -32,10 +32,20 @@ public class ClubController {
         return ApiResponse.ok(payload,r);
     }
     @GetMapping("/catalog/games") ApiResponse<?> games(HttpServletRequest r){return ApiResponse.ok(CatalogService.GAMES,r);}
+    @GetMapping("/catalog/clubs") ApiResponse<?> clubs(HttpServletRequest r){return ApiResponse.ok(catalog.publicClubs(),r);}
+    @GetMapping("/account/club-follows")
+    ApiResponse<?> clubFollows(@AuthenticationPrincipal Actor actor,HttpServletRequest request) {
+        return ApiResponse.ok(catalog.clubFollows(actor),request);
+    }
+    @PostMapping("/account/club-follows")
+    ApiResponse<?> setClubFollow(@AuthenticationPrincipal Actor actor,@RequestBody Map<String,Object> body,HttpServletRequest request) {
+        return ApiResponse.ok(catalog.setClubFollow(actor,body),request);
+    }
     @GetMapping("/catalog/escorts") ApiResponse<?> escorts(@AuthenticationPrincipal Actor a,
             @RequestParam(required=false) String gameId,@RequestParam(required=false) String serviceType,
-            @RequestParam(required=false) String query,@RequestParam(required=false) String clubId,HttpServletRequest r){
-        return ApiResponse.ok(catalog.escorts(a,gameId,serviceType,query,clubId),r);
+            @RequestParam(required=false) String query,@RequestParam(required=false) String clubId,
+            @RequestParam(defaultValue="false") boolean following,HttpServletRequest r){
+        return ApiResponse.ok(catalog.escorts(a,gameId,serviceType,query,clubId,following),r);
     }
     @GetMapping("/catalog/escorts/{id}") ApiResponse<?> escort(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){
         return ApiResponse.ok(catalog.escort(a,id),r);
@@ -69,9 +79,16 @@ public class ClubController {
     }
     @GetMapping("/players") ApiResponse<?> players(@AuthenticationPrincipal Actor a,@RequestParam(required=false)String gameId,HttpServletRequest r){return ApiResponse.ok(catalog.profiles(a,gameId),r);}
     @GetMapping(value="/players/events",produces="text/event-stream") org.springframework.web.servlet.mvc.method.annotation.SseEmitter presence(@AuthenticationPrincipal Actor a,jakarta.servlet.http.HttpServletResponse response){response.setHeader("X-Accel-Buffering","no");return catalog.presence(a);}
-    @GetMapping("/products") ApiResponse<?> products(@RequestParam(defaultValue="public")String scope,HttpServletRequest r){
+    @GetMapping("/catalog/products") ApiResponse<?> productPage(@AuthenticationPrincipal Actor actor,
+            @RequestParam String serviceType,@RequestParam(required=false)String gameId,
+            @RequestParam(required=false)String query,@RequestParam(required=false)String clubId,
+            @RequestParam(defaultValue="false")boolean following,@RequestParam(required=false)String cursor,HttpServletRequest r){
+        return ApiResponse.ok(catalog.productPage(actor,gameId,serviceType,query,clubId,following,cursor),r);
+    }
+    @GetMapping("/products") ApiResponse<?> products(@RequestParam(defaultValue="public")String scope,
+            @RequestParam(required=false)String productId,HttpServletRequest r){
         require("public".equals(scope),400,"只支持查询平台商品");
-        return ApiResponse.ok(catalog.products(),r);
+        return ApiResponse.ok(catalog.products(productId),r);
     }
     @GetMapping("/applications") ApiResponse<?> applications(@AuthenticationPrincipal Actor a,HttpServletRequest r){return ApiResponse.ok(catalog.applications(a),r);}
     @PostMapping("/applications") ApiResponse<?> apply(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(catalog.apply(a,body),r);}

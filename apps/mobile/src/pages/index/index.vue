@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import {onShareAppMessage} from '@dcloudio/uni-app';
+import {onLoad,onShareAppMessage,onShareTimeline} from '@dcloudio/uni-app';
+import MiniSharePreview from '../../components/MiniSharePreview.vue';
 import ClientPage from '../../components/ClientPage.vue';
 import {useClientPage} from '../../services/client-page';
+import {enableSharing,isTimelinePreview,shareTimeline} from '../../services/mini-share';
 const {clientPage,sharePage}=useClientPage();
+const preview=isTimelinePreview();
+onLoad(enableSharing);
 onShareAppMessage(sharePage);
+onShareTimeline(shareTimeline);
 </script>
 
-<template><ClientPage ref="clientPage"/></template>
+<template>
+  <MiniSharePreview v-if="preview"/>
+  <ClientPage v-else ref="clientPage"/>
+</template>

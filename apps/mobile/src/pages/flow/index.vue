@@ -5,7 +5,7 @@ import ClientPage from '../../components/ClientPage.vue';
 import {useClientPage} from '../../services/client-page';
 import {isRecruitmentFlow,readClubFlow,type ClubFlow} from '../../services/club-flow';
 import {api} from '../../store';
-import {isIosMini,orderNeedsSupport,showOrderSupport} from '../../services/order-platform';
+import {isIosMini,orderCheckFailed,orderNeedsSupport,showOrderSupport} from '../../services/order-platform';
 import {backToParent} from '../../services/navigation';
 
 const flow=shallowRef<ClubFlow|null>(null);
@@ -23,7 +23,7 @@ onLoad(async options=>{
       }
     }catch{
       if(!disposed){
-        uni.showToast({title:'暂时无法读取下单设置，请重试',icon:'none'});
+        uni.showToast({title:orderCheckFailed,icon:'none'});
         backToParent();
       }
       return;
@@ -38,5 +38,5 @@ onShareAppMessage(sharePage);
 
 <template>
   <ClientPage v-if="flow" ref="clientPage" :flow="flow"/>
-  <view v-else class="account-subpage-feedback" role="status">正在确认下单状态…</view>
+  <view v-else class="account-subpage-feedback" role="status">正在加载…</view>
 </template>

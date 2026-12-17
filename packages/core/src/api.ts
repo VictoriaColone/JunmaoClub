@@ -1,6 +1,7 @@
 import { createMockTransport, ApiError } from './mock';
 import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import { isClubProduct } from './types';
+import type {CatalogClub,ClubFollows,CatalogQuery,ProductPage,HomeRanking,HomeRankingKind,RankingOption} from './types';
 import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,OperatingClub,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
 import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
@@ -76,8 +77,13 @@ export class ClubApi {
   }
   async logout(){await this.request('POST','/v1/auth/logout');this.session=null;}
   games(){return this.request<Game[]>('GET','/v1/catalog/games');}
-  escorts(gameId?:string,serviceType?:ServiceType,query?:string,clubId?:string){
-    const params=Object.entries({gameId,serviceType,query,clubId}).filter(([,value])=>value)
+  catalogClubs(){return this.request<CatalogClub[]>('GET','/v1/catalog/clubs');}
+  clubFollows(){return this.request<ClubFollows>('GET','/v1/account/club-follows');}
+  setClubFollow(expectedUserId:string,clubId:string,following:boolean){
+    return this.request<ClubFollows>('POST','/v1/account/club-follows',{expectedUserId,clubId,following});
+  }
+  escorts(gameId?:string,serviceType?:ServiceType,query?:string,clubId?:string,following=false){
+    const params=Object.entries({gameId,serviceType,query,clubId,following:following?'true':undefined}).filter(([,value])=>value)
       .map(([key,value])=>key+'='+encodeURIComponent(value!)).join('&');
     return this.request<EscortProfile[]>('GET','/v1/catalog/escorts'+(params?'?'+params:''));
   }
@@ -104,6 +110,15 @@ export class ClubApi {
     return this.request<ClubReport>('GET',path+'?'+params.toString());
   }
   platformSwitches(){return this.request<PlatformSwitches>('GET','/v1/admin/switches');}
+  homeRanking(kind:HomeRankingKind){
+    return this.request<HomeRanking>('GET','/v1/admin/home-ranking/'+kind);
+  }
+  homeRankingOptions(kind:HomeRankingKind,query=''){
+    return this.request<RankingOption[]>('GET','/v1/admin/home-ranking/'+kind+'/options?query='+encodeURIComponent(query.trim()));
+  }
+  saveHomeRanking(kind:HomeRankingKind,expectedRevision:number,slots:Array<string|null>){
+    return this.request<HomeRanking>('PATCH','/v1/admin/home-ranking/'+kind,{expectedRevision,slots});
+  }
   setMiniIosOrdering(miniIosOrderingEnabled:boolean,expectedRevision:number){
     return this.request<PlatformSwitches>('PATCH','/v1/admin/switches',{miniIosOrderingEnabled,expectedRevision});
   }
@@ -125,8 +140,14 @@ export class ClubApi {
   order(id:string){return this.request<Order>('GET',`/v1/orders/${id}`);}
   createOrder(input:OrderInput){return this.createIdempotent<Order>('/v1/orders',input);}
   act(id:string,action:string,body?:unknown){return this.request<Order>('POST',`/v1/orders/${id}/${action}`,body);}
-  async products(scope:'public'='public'){
-    const products=await this.request<Product[]>('GET',`/v1/products?scope=${scope}`);
+  async productPage(input:CatalogQuery,cursor?:string){
+    const params=Object.entries({...input,cursor}).filter(([,value])=>value)
+      .map(([key,value])=>key+'='+encodeURIComponent(String(value))).join('&');
+    const page=await this.request<ProductPage>('GET','/v1/catalog/products?'+params);
+    return {...page,items:page.items.filter(isClubProduct).map(currentClubProduct)};
+  }
+  async products(scope:'public'='public',productId?:string){
+    const products=await this.request<Product[]>('GET',`/v1/products?scope=${scope}`+(productId?'&productId='+encodeURIComponent(productId):''));
     return products.filter(isClubProduct).map(currentClubProduct);
   }
   grab(input:{gameId?:string;serviceType:ServiceType}){return this.request<Order>('POST','/v1/orders/grab',input);}

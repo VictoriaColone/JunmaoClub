@@ -94,6 +94,23 @@ public class WechatVirtualSandboxClient {
         return postXpay(QUERY_ORDER_EXPORT_PATH,body,appId,appSecret,appKey);
     }
 
+    // XPay settlement funds use the mini-program credentials, never a user's login or a Pay v3 merchant.
+    JsonNode queryBizBalance(String appId,String appSecret,String appKey){
+        return postXpay("/xpay/query_biz_balance",json.createObjectNode().put("env",PRODUCTION),appId,appSecret,appKey);
+    }
+
+    JsonNode createWithdrawal(String appId,String appSecret,String appKey,String number,long amountFen){
+        if(amountFen<=0)throw new IllegalArgumentException("提现金额必须为正");
+        var body=json.createObjectNode().put("env",PRODUCTION).put("withdraw_no",number)
+            .put("withdraw_amount",java.math.BigDecimal.valueOf(amountFen,2).toPlainString());
+        return postXpay("/xpay/create_withdraw_order",body,appId,appSecret,appKey);
+    }
+
+    JsonNode queryWithdrawal(String appId,String appSecret,String appKey,String number){
+        var body=json.createObjectNode().put("env",PRODUCTION).put("withdraw_no",number);
+        return postXpay("/xpay/query_withdraw_order",body,appId,appSecret,appKey);
+    }
+
     byte[] downloadOrderExport(URI target){
         var request=HttpRequest.newBuilder(target).timeout(REQUEST_TIMEOUT).GET().build();
         var response=http.sendAsync(request,info->new BoundedOrderExport());

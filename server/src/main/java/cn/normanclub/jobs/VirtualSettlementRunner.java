@@ -57,4 +57,9 @@ class VirtualSettlementScheduling {
     ThreadPoolTaskScheduler virtualSettlementScheduler(ThreadPoolTaskSchedulerBuilder builder){
         return builder.poolSize(1).threadNamePrefix("virtual-settlement-").build();
     }
+
+    @Bean("virtualWithdrawalScheduler")
+    ThreadPoolTaskScheduler virtualWithdrawalScheduler(ThreadPoolTaskSchedulerBuilder builder){
+        return builder.poolSize(1).threadNamePrefix("virtual-withdrawal-").build();
+    }
 }

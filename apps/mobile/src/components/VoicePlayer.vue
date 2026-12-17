@@ -8,7 +8,7 @@ defineOptions({options:{styleIsolation:'apply-shared'}});
 const props=defineProps<{compact?:boolean;url?:string;duration?:number;pcm?:string}>();
 const key='voice-'+Math.random().toString(36).slice(2);
 const active=computed(()=>playing.value===key);
-const bars=computed(()=>props.compact?voiceBars.slice(0,10):voiceBars);
+const bars=computed(()=>props.compact?voiceBars.slice(0,9):voiceBars);
 const length=computed(()=>durationSeconds(props.duration));
 const played=computed(()=>active.value?playedBars(voiceSeconds.value,props.duration,bars.value.length):0);
 function stop(){if(active.value)stopVoice();}

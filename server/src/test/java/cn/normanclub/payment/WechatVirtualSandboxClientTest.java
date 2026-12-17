@@ -164,6 +164,32 @@ class WechatVirtualSandboxClientTest {
         assertEquals("fixture-refund", cancelBody.path("order_id").asText());
     }
 
+    @Test void signsPlatformWithdrawalsInYuanWithoutAnOpenIdOrUserSignature() throws Exception {
+        HttpClient http = mock(HttpClient.class);
+        var token = response(200, "{\"access_token\":\"token\",\"expires_in\":7200}");
+        var ack = response(200, "{\"errcode\":0}");
+        when(http.<byte[]>send(any(HttpRequest.class),any())).thenReturn(token, ack, ack, ack);
+        var client = new WechatVirtualSandboxClient(Clock.fixed(NOW,ZoneOffset.UTC),json,http);
+        client.queryBizBalance(APP_ID, APP_SECRET, APP_KEY);
+        client.createWithdrawal(APP_ID, APP_SECRET, APP_KEY, "JM20261217", 105);
+        client.queryWithdrawal(APP_ID, APP_SECRET, APP_KEY, "JM20261217");
+        var requests=ArgumentCaptor.forClass(HttpRequest.class);
+        verify(http,times(4)).send(requests.capture(),any());
+        String[] paths={"/xpay/query_biz_balance","/xpay/create_withdraw_order","/xpay/query_withdraw_order"};
+        for(int i=0;i<paths.length;i++){
+            var request=requests.getAllValues().get(i+1);
+            String body=readBody(request);
+            var payload=json.readTree(body);
+            assertEquals("POST",request.method());
+            assertEquals("https://api.weixin.qq.com"+paths[i]+"?access_token=token&pay_sig="
+                +WechatVirtualSandboxClient.hmac(APP_KEY,paths[i]+"&"+body),request.uri().toString());
+            assertEquals(0,payload.path("env").intValue());
+            assertEquals(i==0?1:i==1?3:2,payload.size());
+            if(i>0)assertEquals("JM20261217",payload.path("withdraw_no").asText());
+            if(i==1)assertEquals("1.05",payload.path("withdraw_amount").stringValue());
+        }
+    }
+
     @Test void matchesWechatPublishedSignatureExamples() {
         String body = "{\"openid\": \"xxx\", \"user_ip\": \"127.0.0.1\", \"env\": 0}";
         assertEquals("c37809f27c6d7fd1837ad2500a04512b66b34fd793a39a385fade56dca89a4b5",

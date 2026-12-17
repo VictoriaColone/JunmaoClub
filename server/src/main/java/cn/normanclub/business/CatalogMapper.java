@@ -12,6 +12,39 @@ public interface CatalogMapper {
     }
     @Select("SELECT id,club_no,name FROM operating_club WHERE status='active' ORDER BY CASE WHEN id='official' THEN 0 ELSE 1 END, name")
     List<ClubOption> activeClubs();
+    class ClubCard extends ClubOption {
+        public int favoriteCount, memberCount;
+        public List<ClubOffer> offers;
+    }
+    record ClubOffer(String gameId,String serviceType,int minPrice) {}
+    // Count people separately from qualifications and products. A multi-game member counts once.
+    @Select("""
+        SELECT c.id,c.club_no,c.name,COALESCE(f.n,0) AS favorite_count,COALESCE(m.n,0) AS member_count
+        FROM operating_club c
+        LEFT JOIN (SELECT f.club_id,COUNT(*) AS n FROM club_follow f
+                   JOIN club_user u ON u.id=f.user_id AND u.disabled=FALSE AND u.closed_at IS NULL
+                   GROUP BY f.club_id) f ON f.club_id=c.id
+        LEFT JOIN (SELECT q.club_id,COUNT(DISTINCT q.player_id) AS n FROM service_qualification q
+                   JOIN service_profile p ON p.id=q.player_id AND p.approved=TRUE
+                   JOIN club_user u ON u.id=p.user_id AND u.disabled=FALSE AND u.closed_at IS NULL
+                   GROUP BY q.club_id) m ON m.club_id=c.id
+        WHERE c.status='active' ORDER BY CASE WHEN c.id='official' THEN 0 ELSE 1 END,c.name,c.id
+        """)
+    List<ClubCard> clubCards();
+    @Select("SELECT id FROM club_user WHERE id=#{user} AND disabled=FALSE AND closed_at IS NULL FOR UPDATE")
+    String lockFollower(String user);
+    @Select("""
+        SELECT f.club_id FROM club_follow f JOIN operating_club c ON c.id=f.club_id
+        WHERE f.user_id=#{user} AND c.status='active' ORDER BY f.created_at DESC, f.club_id
+        """)
+    List<String> followedClubs(String user);
+    @Insert("""
+        INSERT INTO club_follow(user_id,club_id,created_at) VALUES(#{user},#{club},#{now})
+        ON DUPLICATE KEY UPDATE club_id=#{club}
+        """)
+    void followClub(String user,String club,long now);
+    @Delete("DELETE FROM club_follow WHERE user_id=#{user} AND club_id=#{club}")
+    void unfollowClub(String user,String club);
     @Select("SELECT id,club_no,name FROM operating_club WHERE id='official' AND status='active'")
     ClubOption officialClub();
     @Select("SELECT id,club_no,name,platform_bps FROM operating_club WHERE id=#{id} AND status='active' FOR UPDATE")
@@ -58,6 +91,15 @@ public interface CatalogMapper {
 
     class EscortAvatar { public byte[] escortJpeg; }
 
+    String DIRECTORY_CLUBS="""
+        <if test="clubs != null">
+            AND q.club_id IN <foreach collection="clubs" item="club" open="(" separator="," close=")">#{club}</foreach>
+        </if>
+        <if test="follower != null">
+            AND EXISTS (SELECT 1 FROM club_follow f WHERE f.user_id=#{follower} AND f.club_id=q.club_id)
+        </if>
+        """;
+
     @Select("""
         <script>
         SELECT p.*, (a.escort_jpeg IS NOT NULL) AS has_avatar, v.duration_ms AS voice_duration_ms
@@ -69,13 +111,17 @@ public interface CatalogMapper {
         <if test="id != null">AND p.id=#{id}</if>
         <if test="search != null">AND LOWER(p.name) LIKE #{search} ESCAPE '!'</if>
         AND EXISTS (SELECT 1 FROM service_qualification q JOIN operating_club c ON c.id=q.club_id AND c.status='active' WHERE q.player_id=p.id
-            <if test="club != null">AND q.club_id=#{club}</if>
+            """+DIRECTORY_CLUBS+"""
             <if test="game != null">AND q.game_id=#{game}</if>
             <if test="type != null">AND q.service_type=#{type}</if>)
-        ORDER BY p.available DESC,p.created_at DESC,p.id LIMIT 200
+        ORDER BY
+        <if test="pins != null and pins.size() > 0">
+          CASE WHEN p.id IN <foreach collection="pins" item="pin" open="(" separator="," close=")">#{pin}</foreach> THEN 0 ELSE 1 END,
+        </if>
+        p.available DESC,p.created_at DESC,p.id LIMIT 200
         </script>
         """)
-    List<EscortSummary> escorts(String viewerId, String id, String game, String type, String search, String club);
+    List<EscortSummary> escorts(String viewerId,String id,String game,String type,String search,List<String> clubs,String follower,List<String> pins);
 
     @Select("""
         SELECT a.escort_jpeg FROM account_avatar a
@@ -103,13 +149,53 @@ public interface CatalogMapper {
     @Select(CERTS+" WHERE q.player_id=#{id}") List<Qualification> qualifications(String id);
     @Select(CERTS+" WHERE (#{club} IS NULL OR q.club_id=#{club}) AND (#{publicOnly}=FALSE OR c.status='active')")
     List<Qualification> allQualifications(String club, boolean publicOnly);
+    @Select("<script>"+CERTS+"""
+        WHERE c.status='active' AND q.player_id IN
+        <foreach collection="players" item="player" open="(" separator="," close=")">#{player}</foreach>
+        """+DIRECTORY_CLUBS+"</script>")
+    List<Qualification> directoryQualifications(List<String> players,List<String> clubs,String follower);
     @Select(CERTS+" WHERE q.player_id=#{id} AND q.club_id=#{club} AND q.service_type=#{type} AND q.game_id=#{game}")
     Qualification certificate(String id,String club,String type,String game);
     @Insert("INSERT INTO service_qualification(club_id,player_id,service_type,game_id,granted_at) VALUES(#{clubId},#{playerId},#{serviceType},#{gameId},#{grantedAt})") void grant(Qualification q);
     @Delete("DELETE FROM service_qualification WHERE player_id=#{id}") void revoke(String id);
     @Select("SELECT * FROM product WHERE id=#{id} AND seller_type='club'") Product product(String id);
     @Select("SELECT * FROM product WHERE id=#{id} AND seller_type='club' FOR UPDATE") Product lockProduct(String id);
-    @Select("SELECT p.*,c.club_no FROM product p JOIN operating_club c ON c.id=p.club_id WHERE p.seller_type='club' AND p.active=TRUE AND c.status='active' ORDER BY p.created_at DESC,p.id LIMIT 500") List<Product> publicProducts();
+    String PUBLIC_PRODUCTS="""
+        SELECT q.*,c.club_no FROM product q JOIN operating_club c ON c.id=q.club_id
+        WHERE q.seller_type='club' AND q.active=TRUE AND c.status='active'
+        """;
+    @Select("<script>"+PUBLIC_PRODUCTS+"""
+        <if test="productId != null">AND q.id=#{productId}</if>
+        ORDER BY q.created_at DESC,q.id LIMIT 500
+        </script>
+        """)
+    List<Product> publicProducts(String productId);
+
+    @Select("<script>"+PUBLIC_PRODUCTS+DIRECTORY_CLUBS+"""
+        AND q.service_type=#{type}
+        <if test="game != null">AND q.game_id=#{game}</if>
+        <if test="search != null">
+            AND (LOWER(q.title) LIKE #{search} ESCAPE '!' OR LOWER(q.description) LIKE #{search} ESCAPE '!'
+                OR LOWER(c.name) LIKE #{search} ESCAPE '!' OR c.club_no LIKE #{search} ESCAPE '!'
+                <if test="matchingGames.size() > 0">
+                    OR q.game_id IN <foreach collection="matchingGames" item="g" open="(" separator="," close=")">#{g}</foreach>
+                </if>)
+        </if>
+        <if test="afterId != null">
+            AND (q.created_at &lt; #{afterTime} OR (q.created_at=#{afterTime} AND q.id &gt; #{afterId}))
+            <if test="pins.size() > 0">
+                AND q.id NOT IN <foreach collection="pins" item="pin" open="(" separator="," close=")">#{pin}</foreach>
+            </if>
+        </if>
+        ORDER BY
+        <if test="afterId == null and pins.size() > 0">
+            CASE WHEN q.id IN <foreach collection="pins" item="pin" open="(" separator="," close=")">#{pin}</foreach> THEN 0 ELSE 1 END,
+        </if>
+        q.created_at DESC,q.id LIMIT #{fetchSize}
+        </script>
+        """)
+    List<Product> productPage(String type,String game,List<String> clubs,String follower,String search,
+                              List<String> matchingGames,long afterTime,String afterId,int fetchSize,List<String> pins);
     @Select("SELECT * FROM product WHERE seller_type='club' AND club_id=#{clubId} ORDER BY created_at DESC,id") List<Product> adminProducts(String clubId);
     @Update("UPDATE product SET title=#{title},description=#{description},price=#{price},active=#{active} WHERE id=#{id} AND seller_type='club'") void updateProduct(Product product);
     @Insert("INSERT INTO product(club_id,id,seller_type,seller_name,game_id,service_type,title,description,price,task,active,created_at) VALUES(#{clubId},#{id},'club',#{sellerName},#{gameId},#{serviceType},#{title},#{description},#{price},#{task},#{active},#{createdAt})") void insertProduct(Product p);

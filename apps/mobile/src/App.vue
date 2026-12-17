@@ -2,12 +2,13 @@
 import { defineComponent } from 'vue';
 // #ifdef MP-WEIXIN
 import { httpMode, useIdentity } from './store';
+import { isTimelinePreview } from './services/mini-share';
 // #endif
 
 export default defineComponent({
   // #ifdef MP-WEIXIN
   onShow() {
-    if (httpMode) useIdentity().refreshWechatRefundSession();
+    if (httpMode&&!isTimelinePreview()) useIdentity().refreshWechatRefundSession();
   },
   // #endif
 });

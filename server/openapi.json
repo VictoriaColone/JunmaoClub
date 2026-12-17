@@ -215,6 +215,67 @@
         }
       }
     },
+    "/v1/admin/home-ranking/{kind}": {
+      "parameters": [{ "$ref": "#/components/parameters/HomeRankingKind" }],
+      "get": {
+        "summary": "读取首页列表的五个广告位",
+        "security": [{ "StaffCookie": [] }],
+        "responses": {
+          "200": { "description": "当前排位和修订号", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HomeRankingResponse" } } } },
+          "400": { "description": "无效列表" },
+          "401": { "description": "需要登录" },
+          "403": { "description": "仅限官方管理员" }
+        }
+      },
+      "patch": {
+        "summary": "保存首页列表的五个广告位",
+        "description": "一次保存一个列表，从第 1 位到第 5 位依次提交候选 ID。null 表示自动补位，非空 ID 必须有效且不重复。",
+        "security": [{ "StaffCookie": [] }],
+        "parameters": [
+          { "name": "X-Session-Audience", "in": "header", "schema": { "type": "string", "const": "staff" } },
+          { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["expectedRevision","slots"],
+            "properties": {
+              "expectedRevision": { "type": "integer", "minimum": 0 },
+              "slots": { "type": "array", "minItems": 5, "maxItems": 5, "items": { "type": ["string","null"], "pattern": "^[a-zA-Z0-9_-]{1,48}$" } }
+            }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "更新后的排位和修订号", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HomeRankingResponse" } } } },
+          "400": { "description": "列表、位置数量或候选 ID 无效" },
+          "401": { "description": "需要登录" },
+          "403": { "description": "仅限官方管理员并校验 CSRF" },
+          "409": { "description": "修订号过期，请重新读取" }
+        }
+      }
+    },
+    "/v1/admin/home-ranking/{kind}/options": {
+      "get": {
+        "summary": "搜索可展示的商品卡、俱乐部或陪玩",
+        "security": [{ "StaffCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HomeRankingKind" },
+          { "name": "query", "in": "query", "schema": { "type": "string", "maxLength": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "候选列表",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Envelope" },
+              { "type": "object", "properties": { "data": { "type": "array", "maxItems": 80, "items": { "$ref": "#/components/schemas/RankingOption" } } } }
+            ] } } }
+          },
+          "400": { "description": "列表或关键词无效" },
+          "401": { "description": "需要登录" },
+          "403": { "description": "仅限官方管理员" }
+        }
+      }
+    },
     "/v1/admin/switches": {
       "get": {
         "summary": "官方管理员读取平台开关",
@@ -2009,6 +2070,64 @@
         "security": []
       }
     },
+    "/v1/catalog/clubs": {
+      "get": {
+        "summary": "首页营业中俱乐部目录",
+        "description": "按官方首页广告位配置和默认顺序返回。推荐列表按批展示，招募和收藏的筛选器一次展示至多三家，支持跨页多选。",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "俱乐部公开信息、收藏人数、成员人数及按游戏和服务类型分组的在售起价",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Envelope" },
+                    { "type": "object", "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogClub" } } } }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/club-follows": {
+      "get": {
+        "summary": "本人收藏的营业中俱乐部",
+        "responses": {
+          "200": { "description": "当前收藏", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClubFollowResponse" } } } },
+          "401": { "description": "请先登录" },
+          "403": { "description": "仅限用户账号" }
+        }
+      },
+      "post": {
+        "summary": "收藏或取消收藏俱乐部，重复设置相同状态不会反转",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["expectedUserId", "clubId", "following"],
+                "properties": {
+                  "expectedUserId": { "type": "string", "description": "用于校验当前登录账号" },
+                  "clubId": { "type": "string", "maxLength": 48, "description": "目录返回的内部关联键" },
+                  "following": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "更新后的收藏", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClubFollowResponse" } } } },
+          "400": { "description": "参数无效" },
+          "401": { "description": "请先登录" },
+          "403": { "description": "仅限正常用户账号" },
+          "409": { "description": "登录账号变化或俱乐部未营业" }
+        }
+      }
+    },
     "/v1/catalog/games": {
       "get": {
         "summary": "游戏目录",
@@ -2192,6 +2311,52 @@
         ]
       }
     },
+    "/v1/catalog/products": {
+      "get": {
+        "summary": "按俱乐部和服务条件分页浏览在售商品",
+        "description": "每页最多 10 件。先筛选，前五位采用有效的广告位配置，其他商品按创建时间倒序、商品 ID 升序补齐。修改查询条件时从第一页重新查询。仅 following=true 要求用户登录。",
+        "security": [{}, { "UserCookie": [] }, { "BearerAuth": [] }],
+        "parameters": [
+          { "name": "serviceType", "in": "query", "required": true, "schema": { "type": "string", "enum": ["hourly", "escort"] } },
+          { "name": "gameId", "in": "query", "schema": { "type": "string", "enum": ["delta", "valorant", "lol"] } },
+          { "name": "query", "in": "query", "description": "搜索商品标题、说明、游戏名、俱乐部名称或六位编号", "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "clubId", "in": "query", "description": "俱乐部内部关联键，以逗号分隔", "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}(,[A-Za-z0-9_-]{1,48})*$" } },
+          { "name": "following", "in": "query", "description": "限定本人已收藏的营业中俱乐部", "schema": { "type": "boolean", "default": false } },
+          { "name": "cursor", "in": "query", "description": "上一页返回的 nextCursor，首屏省略", "schema": { "type": "string", "maxLength": 78 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "在售商品列表，最后一页不返回 nextCursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Envelope" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": ["items"],
+                          "properties": {
+                            "items": { "type": "array", "maxItems": 10, "items": { "$ref": "#/components/schemas/AdminProduct" } },
+                            "nextCursor": { "type": "string", "maxLength": 78 }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": { "description": "筛选条件或游标无效" },
+          "401": { "description": "查看本人收藏时需登录" },
+          "409": { "description": "商品排序已更新，请丢弃旧游标重新读取第一页" },
+          "403": { "description": "仅用户账号可查看收藏" }
+        }
+      }
+    },
     "/v1/products": {
       "get": {
         "summary": "查询营业中俱乐部的在售商品",
@@ -2280,17 +2445,8 @@
               "default": "user"
             }
           },
-          {
-            "name": "scope",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "public"
-              ],
-              "default": "public"
-            }
-          }
+          { "name": "scope", "in": "query", "schema": { "type": "string", "enum": ["public"], "default": "public" } },
+          { "name": "productId", "in": "query", "description": "确认招募时仅取指定的在售商品", "schema": { "type": "string", "maxLength": 48 } }
         ],
         "security": []
       }
@@ -10534,6 +10690,8 @@
               }
             }
           },
+          "401": { "description": "查看本人收藏时需登录" },
+          "403": { "description": "仅用户账号可查看收藏" },
           "400": {
             "description": "参数无效"
           }
@@ -10585,9 +10743,15 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 48,
-              "description": "俱乐部内部关联键，官方为 official。展示使用六位字符串 clubNo。"
+              "pattern": "^[A-Za-z0-9_-]{1,48}(,[A-Za-z0-9_-]{1,48})*$",
+              "description": "俱乐部内部关联键，用逗号分隔。官方为 official。"
             }
+          },
+          {
+            "name": "following",
+            "in": "query",
+            "description": "仅查询本人收藏的营业中俱乐部，可与 clubId 组合使用。",
+            "schema": { "type": "boolean", "default": false }
           }
         ]
       }
@@ -11133,6 +11297,12 @@
     }
   },
   "components": {
+    "parameters": {
+      "HomeRankingKind": {
+        "name": "kind", "in": "path", "required": true,
+        "schema": { "type": "string", "enum": ["products","clubs","members"] }
+      }
+    },
     "securitySchemes": {
       "UserCookie": {
         "type": "apiKey",
@@ -11155,6 +11325,50 @@
         "type": "string",
         "pattern": "^[0-9]{6}$",
         "description": "公开的六位俱乐部 ID。君茂电竞为 000001。自动分配跳过六位相同数字。"
+      },
+      "ClubFollowResponse": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Envelope" },
+          {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": ["userId", "clubIds"],
+                "properties": {
+                  "userId": { "type": "string" },
+                  "clubIds": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "CatalogClub": {
+        "allOf": [
+          { "$ref": "#/components/schemas/ClubOption" },
+          {
+            "type": "object",
+            "properties": {
+              "favoriteCount": { "type": "integer", "minimum": 0, "description": "有效账号的收藏人数" },
+              "memberCount": { "type": "integer", "minimum": 0, "description": "在该俱乐部有资格的有效成员去重数，包含暂停接单的成员" },
+              "offers": {
+                "type": "array",
+                "description": "与成员详情使用同一公开商品目录，按游戏和服务类型分组。无匹配商品时为空数组。",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "gameId": { "type": "string" },
+                    "serviceType": { "type": "string", "enum": ["hourly", "escort"] },
+                    "minPrice": { "type": "integer", "minimum": 1, "description": "最低单价，单位为分。组队按小时，护航按份。" }
+                  },
+                  "required": ["gameId", "serviceType", "minPrice"]
+                }
+              }
+            },
+            "required": ["favoriteCount", "memberCount", "offers"]
+          }
+        ]
       },
       "ClubOption": {
         "type": "object",
@@ -11200,6 +11414,30 @@
             "type": "boolean"
           }
         }
+      },
+      "RankingOption": {
+        "type": "object",
+        "required": ["id","name","detail","active"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 48 },
+          "name": { "type": "string" },
+          "detail": { "type": "string" },
+          "active": { "type": "boolean", "description": "原目标已不可用时返回 false，公开列表自动补位" }
+        }
+      },
+      "HomeRankingResponse": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Envelope" },
+          { "type": "object", "properties": {
+            "data": {
+              "type": "object", "required": ["revision","slots"],
+              "properties": {
+                "revision": { "type": "integer", "minimum": 0 },
+                "slots": { "type": "array", "minItems": 5, "maxItems": 5, "items": { "oneOf": [{ "$ref": "#/components/schemas/RankingOption" }, { "type": "null" }] } }
+              }
+            }
+          } }
+        ]
       },
       "PlatformSwitches": {
         "type": "object",

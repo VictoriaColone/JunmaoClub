@@ -5,6 +5,10 @@ import {checkMobileControls} from './check-control-styles.mjs';
 const root=path.resolve('apps/mobile/dist/build/mp-weixin');
 function files(dir){return readdirSync(dir).flatMap(name=>{const p=path.join(dir,name);return statSync(p).isDirectory()?files(p):[p];});}
 const all=files(root);
+const internalOrderCopy=/下单开关|下单设置|正在确认下单状态|开关管理|平台开关|(?:iOS|苹果)\s*(?:小程序|用户)?\s*(?:下单|开关|商品不可见)/i;
+for(const file of all.filter(p=>/\.(?:wxml|js|json)$/.test(p))){
+  assert.ok(!internalOrderCopy.test(readFileSync(file,'utf8')),path.relative(root,file)+' 不应展示内部下单配置文案');
+}
 const project=JSON.parse(readFileSync(path.join(root,'project.config.json'),'utf8'));
 const app=JSON.parse(readFileSync(path.join(root,'app.json'),'utf8'));
 assert.equal(project.compileType,'miniprogram');
@@ -39,6 +43,19 @@ for(const json of all.filter(p=>p.endsWith('.json'))){
   }
 }
 const js=all.filter(p=>p.endsWith('.js')).map(p=>readFileSync(p,'utf8')).join('\n');
+for(const page of [entry,'pages/catalog/escort']){
+  const source=readFileSync(path.join(root,page+'.js'),'utf8');
+  assert.ok(source.includes('onShareAppMessage')&&source.includes('onShareTimeline'),page+' 缺少朋友或朋友圈分享入口');
+}
+assert.ok(existsSync(path.join(root,'static/junmao.png')),'缺少分享封面');
+for(const name of ['ClientPage','CatalogPager','ClubCatalog','HomeDirectory']){
+  const markup=readFileSync(path.join(root,'components',name+'.wxml'),'utf8');
+  assert.ok(!markup.includes('open-type="share"'),'首页只保留微信菜单分享');
+}
+const pager=readFileSync(path.join(root,'components/CatalogPager.wxml'),'utf8');
+assert.ok(pager.includes('<swiper ')&&pager.includes('<swiper-item ')&&pager.includes('bindchange=')
+  &&pager.includes('bindrefresherrefresh=')&&pager.includes('bindscrolltolower='),'首页四个栏目应支持跟手滑动、下拉刷新和上拉加载');
+assert.ok(js.includes('openOfficialAccountProfile')&&js.includes('gh_6f722840e5c5'),'预约需要打开服务号主页');
 if(process.argv.includes('--check-api')){
   const apiBase=process.env.VITE_API_BASE_URL;
   assert.equal(process.env.VITE_API_MODE,'http','公网预览须使用 HTTP 模式');

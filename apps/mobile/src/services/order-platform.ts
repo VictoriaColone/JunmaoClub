@@ -18,10 +18,22 @@ export function isIosMini(){
   try{return isAppleDevice(uni.getSystemInfoSync());}catch{return false;}
 }
 
+export const orderCheckFailed='暂时无法下单，请稍后重试';
+
+export function reservationOnly(settings:OrderSettings|null,iosMini=isIosMini()){
+  return iosMini&&settings?.miniIosOrderingEnabled!==true;
+}
+
+export async function visibleProducts<T>(visibility:Promise<OrderSettings>|null,list:()=>Promise<T[]>){
+  if(visibility&&reservationOnly(await visibility,true))return [];
+  return list();
+}
+
 // Only iOS needs a live policy read. Older servers retain the former support-only behavior.
 export async function orderNeedsSupport(read:()=>Promise<OrderSettings>,iosMini=isIosMini()){
   if(!iosMini)return false;
-  return (await read()).miniIosOrderingEnabled!==true;
+  try{return reservationOnly(await read(),true);}
+  catch{throw new Error(orderCheckFailed);}
 }
 
 export function showOrderSupport(){

@@ -1,27 +1,29 @@
 <script setup lang="ts">
 import {Iphone} from '@element-plus/icons-vue';
+import {computed} from 'vue';
 import type {PlatformSwitches} from '@stellar/core';
 
-defineProps<{state:PlatformSwitches|null;saving:boolean;error:boolean}>();
-defineEmits<{change:[enabled:boolean]}>();
+const props=defineProps<{state:PlatformSwitches|null;saving:boolean;error:boolean}>();
+defineEmits<{change:[hidden:boolean]}>();
+const hidden=computed(()=>props.state?.miniIosOrderingEnabled===false);
 </script>
 
 <template>
   <section class="panel switch-panel" aria-labelledby="order-switch-title">
-    <h2 id="order-switch-title">小程序下单</h2>
+    <h2 id="order-switch-title">商品展示</h2>
     <div class="switch-body">
       <div class="switch-icon" aria-hidden="true"><el-icon><Iphone/></el-icon></div>
-      <div class="switch-name">允许 iOS 用户下单</div>
+      <div class="switch-name">iOS小程序商品不可见</div>
       <div class="switch-action" :aria-busy="saving">
-        <span role="status" :class="{active:state?.miniIosOrderingEnabled}">
-          {{saving?'保存中…':state?(state.miniIosOrderingEnabled?'已开启':'已关闭'):error?'读取失败':'读取中…'}}
+        <span role="status" :class="{active:hidden}">
+          {{saving?'保存中…':state?(hidden?'已隐藏':'展示中'):error?'读取失败':'读取中…'}}
         </span>
-        <el-switch size="large" aria-label="允许 iOS 用户下单" :disabled="!state||saving" :loading="saving"
-          :model-value="state?.miniIosOrderingEnabled===true" @change="$emit('change',$event===true)"/>
+        <el-switch size="large" aria-label="iOS小程序商品不可见" :disabled="!state||saving" :loading="saving"
+          :model-value="hidden" @change="$emit('change',$event===true)"/>
       </div>
-      <p>开启后，iPhone 和 iPad 用户可在小程序用金币下单。关闭后，发起新招募时会提示「请联系客服下单」。</p>
+      <p>开启后，iPhone 和 iPad 的小程序首页隐藏商品，用户可点击「预约」前往君茂竞技服务号。关闭后恢复商品展示和下单。</p>
     </div>
-    <div class="switch-scope">仅影响小程序新订单。已创建的订单、安卓和 H5 不受影响。</div>
+    <div class="switch-scope">隐藏期间暂停 iOS 小程序新招募。已创建的订单、接单大厅、安卓和 H5 不受影响。</div>
   </section>
 </template>
 
