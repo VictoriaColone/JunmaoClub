@@ -65,6 +65,9 @@ public interface CatalogMapper {
     @Insert("INSERT INTO member_enrollment(player_id,nickname_key,phone_cipher) VALUES(#{id},#{key},#{phone})")
     void enroll(String id, String key, String phone);
 
+    @Update("UPDATE service_profile SET name=#{name},gender=#{gender} WHERE id=#{id}")
+    void setInitialMemberProfile(String id,String name,String gender);
+
     @Update("UPDATE member_enrollment SET phone_cipher=#{phone} WHERE player_id=#{id} AND phone_cipher IS NULL")
     void completeEnrollmentPhone(String id, String phone);
 
@@ -110,7 +113,10 @@ public interface CatalogMapper {
         LEFT JOIN member_voice v ON v.player_id=p.id
         WHERE p.approved=TRUE AND u.disabled=FALSE
         <if test="gender != null">AND p.gender=#{gender}</if>
-        <if test="viewerId != null">AND p.user_id != #{viewerId}</if>
+        <!-- Public details and a club's member directory include the viewer. Recruitment lists do not. -->
+        <if test="viewerId != null and id == null and (clubs == null or clubs.size() != 1 or type != null or follower != null)">
+          AND p.user_id != #{viewerId}
+        </if>
         <if test="id != null">AND p.id=#{id}</if>
         <if test="search != null">AND LOWER(p.name) LIKE #{search} ESCAPE '!'</if>
         AND EXISTS (SELECT 1 FROM service_qualification q JOIN operating_club c ON c.id=q.club_id AND c.status='active' WHERE q.player_id=p.id

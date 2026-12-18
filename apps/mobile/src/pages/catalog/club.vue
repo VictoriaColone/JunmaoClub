@@ -9,7 +9,7 @@ import GameIcon from '../../components/GameIcon.vue';
 import ReservationNotice from '../../components/ReservationNotice.vue';
 import junmaoIcon from '../../static/junmao.png';
 import {accountHeaderStyle,accountPageStyle,getPlatformLayout} from '../../services/platform';
-import {bannerSrc,catalogKey,memberLink} from '../../services/club-page';
+import {catalogKey,loadBannerImage,memberLink} from '../../services/club-page';
 import {isIosMini,reservationOnly} from '../../services/order-platform';
 import {backToParent} from '../../services/navigation';
 import {useButtonKeys} from '../../services/button-keys';
@@ -35,9 +35,8 @@ const gender=ref<'all'|'male'|'female'>('all');
 const game=ref('all'),games=ref<Game[]>([]),type=ref<ServiceType>('hourly');
 const members=ref<InstanceType<typeof HomeDirectory>>(),catalog=ref<InstanceType<typeof ClubCatalog>>();
 const loading=ref(true),error=ref(''),pulling=ref(false),hidden=ref(isIosMini()),visible=ref(false);
-const banners=ref<ClubBanner[]>([]),position=ref(0),paused=ref(false);
-const slides=computed(()=>banners.value.filter(b=>b.kind==='activity'||b.playerId&&b.playerId!==identity.session?.playerId)
-  .map(b=>({...b,src:bannerSrc(import.meta.env.VITE_API_BASE_URL||'/api',id.value,b.id,'cover')})));
+type Slide=ClubBanner & {src:string;failed:boolean};
+const slides=ref<Slide[]>([]),position=ref(0),paused=ref(false),bannerError=ref(false);
 const invalid=computed(()=>!id.value||!club.value&&!!clubs.value);
 let revision=0,first=true;
 onLoad(query=>{
@@ -52,7 +51,21 @@ function chooseService(){
 }
 watch([club,game],chooseService);
 watch([tab,game,gender],()=>stopVoice());
-watch(slides,()=>{if(position.value>=slides.value.length)position.value=0;});
+async function loadCover(item:Slide){
+  item.failed=false;
+  item.src='';
+  try{item.src=await loadBannerImage(import.meta.env.VITE_API_BASE_URL||'/api',id.value,item.id,'cover');}
+  catch{item.failed=true;}
+}
+function showBanners(rows:ClubBanner[]|null){
+  bannerError.value=rows===null;
+  if(!rows)return;
+  // Published IDs change on replacement. Reuse ready images when returning from a detail page.
+  const previous=new Map(slides.value.map(item=>[item.id,item]));
+  slides.value=rows.map(row=>previous.get(row.id)??{...row,src:'',failed:false});
+  if(position.value>=slides.value.length)position.value=0;
+  for(const item of slides.value)if(!item.src||item.failed)void loadCover(item);
+}
 async function load(refresh=false){
   if(!id.value){loading.value=false;return;}
   const ticket=++revision;
@@ -62,13 +75,13 @@ async function load(refresh=false){
     if(ticket!==revision)return;
     const [list,settings,promos]=await Promise.all([
       api.games(),isIosMini()?api.settings():null,
-      api.clubBanners(id.value).catch(()=>[] as ClubBanner[]),
+      api.clubBanners(id.value).catch(()=>null),
       refresh?directory.refreshClubs():null
     ]);
     if(ticket!==revision)return;
     games.value=list;
     hidden.value=reservationOnly(settings);
-    banners.value=promos;
+    showBanners(promos);
     if(refresh&&club.value){
       if(tab.value==='members')await (pulling.value?members.value?.refreshMembers():members.value?.refreshFirst());
       else await catalog.value?.refresh();
@@ -85,7 +98,9 @@ onHide(hide);onUnload(hide);
 onResize(()=>layout.value=getPlatformLayout());
 function refresh(){if(pulling.value)return;pulling.value=true;void load(true);}
 function more(){if(tab.value==='members')members.value?.loadMore();else void catalog.value?.loadMore();}
-function openSlide(b:ClubBanner){
+function openSlide(b:Slide){
+  if(b.failed){void loadCover(b);return;}
+  if(!b.src)return;
   if(b.kind==='activity')uni.navigateTo({url:'/pages/catalog/activity?club='+id.value+'&id='+b.id});
   else if(b.playerId)uni.navigateTo({url:memberLink(b.playerId,id.value)});
 }
@@ -96,7 +111,6 @@ function step(event:KeyboardEvent){
   paused.value=true;
   position.value=(position.value+delta+slides.value.length)%slides.value.length;
 }
-function failedSlide(key:string){banners.value=banners.value.filter(b=>b.id!==key);}
 async function book(product:Product){
   if(hidden.value||!product.active||(product.clubId||'official')!==id.value)return;
   try{await recruitment.enter(product.id);}
@@ -126,8 +140,9 @@ async function book(product:Product){
             :interval="5200" :duration="300" :circular="slides.length>1" @change="position=$event.detail.current">
             <swiper-item v-for="(item,i) in slides" :key="item.id">
               <button class="club-control slide" hover-class="club-card-pressed" role="button" :tabindex="position===i?0:-1"
-                :aria-label="item.kind==='activity'?'查看活动详情':'查看成员资料'" @tap="openSlide(item)">
-                <image class="poster" :src="item.src" mode="aspectFill" @error="failedSlide(item.id)"/>
+                :aria-label="item.failed?'重试加载图片':item.kind==='activity'?'查看活动详情':'查看成员资料'" @tap="openSlide(item)">
+                <text v-if="item.failed" class="banner-retry">图片加载失败，点击重试</text>
+                <image v-else-if="item.src" class="poster" :src="item.src" mode="aspectFill" @error="item.failed=true"/>
               </button>
             </swiper-item>
           </swiper>
@@ -135,6 +150,8 @@ async function book(product:Product){
             <view v-for="(item,i) in slides" :key="item.id" class="dot" :class="{current:position===i}"/>
           </view>
         </view>
+        <button v-else-if="bannerError" class="club-control banner-retry" hover-class="club-pressed"
+          role="button" tabindex="0" @tap="refresh">轮播加载失败，点击重试</button>
         <view class="club-header">
           <view class="emblem" aria-hidden="true">
             <image v-if="club.id==='official'" class="poster" :src="junmaoIcon" mode="aspectFill"/>
@@ -194,6 +211,7 @@ async function book(product:Product){
 .promos {position:relative;overflow:hidden;margin-bottom:18px;border-radius:14px;background:var(--club-surface);}
 .carousel {width:100%;height:clamp(72px,22.8vw,112px);}
 .slide,.poster {display:block;width:100%;height:100%;border-radius:0;}
+.banner-retry {color:var(--club-secondary);font-size:13px;}
 .slide-dots {position:absolute;left:0;right:0;bottom:7px;display:flex;align-items:center;justify-content:center;gap:5px;pointer-events:none;}
 .dot {width:5px;height:5px;border-radius:50%;background:white;opacity:.5;transform:scale(.8);box-shadow:0 1px 3px rgba(0,0,0,.5);transition:opacity 180ms ease,transform 180ms ease;}
 .dot.current {opacity:1;transform:scale(1);}

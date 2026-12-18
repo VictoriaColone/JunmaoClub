@@ -1,5 +1,6 @@
 import {inject,type InjectionKey} from 'vue';
 import {apiRequestUrl,type EscortProfile,type Product,type ServiceType} from '@stellar/core';
+import {isWeixinMiniProgram} from './platform';
 
 export const catalogKey=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(id)?id:'';
 
@@ -10,6 +11,25 @@ export function bannerSrc(base:string,club:string,id:string,part:'cover'|'activi
   if(url.startsWith('/')&&typeof location!=='undefined')return new URL(url,location.origin).href;
   // #endif
   return url;
+}
+
+// Native <image> requests cannot send the mini-program headers required for
+// cross-site media. Use a temporary file so six covers never enter setData as base64.
+export async function loadBannerImage(base:string,club:string,id:string,part:'cover'|'activity'):Promise<string>{
+  const url=bannerSrc(base,club,id,part);
+  if(!url)throw new Error('俱乐部图片地址无效');
+  if(!isWeixinMiniProgram)return url;
+  return new Promise((resolve,reject)=>{
+    uni.downloadFile({
+      url,timeout:12000,
+      header:{'X-Client-Type':'mini-program','X-Session-Audience':'user',Accept:'image/jpeg'},
+      success(res){
+        if(res.statusCode===200&&res.tempFilePath)resolve(res.tempFilePath);
+        else reject(new Error('俱乐部图片加载失败'));
+      },
+      fail:reject
+    });
+  });
 }
 
 export function memberLink(id:string,clubId?:string,game='all',type:ServiceType|'auto'='auto'){

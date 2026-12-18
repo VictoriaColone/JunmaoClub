@@ -171,6 +171,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     for(const player of db.players){
       if(closedAccounts.includes(player.userId))continue;
       accounts[player.userId]??=player.name;
+      if(hasQualification(player))player.gender??='male';
       if(hasQualification(player)||db.applications.some(a=>a.userId===player.userId))
         enrollments[player.userId]??={userId:player.userId,memberNickname:player.name,memberPhone:'13800000000'};
     }
@@ -234,7 +235,8 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const showOfficial=!scope||scope.includes('official');
       const gender=q.get('gender');
       check(!gender||gender==='male'||gender==='female','请选择有效性别');
-      const escorts=db.players.filter(p=>showOfficial&&(!gender||gender===p.gender)&&p.userId!==s?.userId&&hasQualification(p)&&p.name.toLowerCase().includes(query)
+      const includeSelf=!!requestedId||(scope?.length===1&&!type&&q.get('following')!=='true');
+      const escorts=db.players.filter(p=>showOfficial&&(!gender||gender===p.gender)&&(includeSelf||p.userId!==s?.userId)&&hasQualification(p)&&p.name.toLowerCase().includes(query)
         &&(!requestedId||requestedId===p.id)&&p.qualifications.some(direction=>(!type||type===direction)
           &&qualifiedGames(p,direction).some(id=>!game||game===id))).map(p=>({
             id:p.id,name:p.name,gender:p.gender||'unknown',following:!!s?.playerId&&!!db.userFollows?.[s.playerId]?.includes(p.id),gameIds:[...new Set(p.qualifications.flatMap(direction=>qualifiedGames(p,direction)))],
@@ -521,6 +523,8 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       check(!('qrCode' in body),'请通过考核后在钱包上传收款码');
       const prior=enrollments[s.userId];
       if(!prior){
+        const gender=body.gender===undefined?'male':body.gender;
+        check(gender==='male'||gender==='female','请选择有效性别');
         const name=String(body.memberNickname||'').trim(),phone=String(body.memberPhone||'').trim();
         check(name.length>0&&name.length<=32,'请填写入驻昵称');
         check(/^1[3-9][0-9]{9}$/.test(phone),'请填写正确的入驻手机号');
@@ -528,7 +532,9 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         check(!Object.values(enrollments).some(e=>key(e.memberNickname||'')===key(name)),'入驻昵称已被占用',409);
         enrollments[s.userId]={userId:s.userId,memberNickname:name,memberPhone:phone};
         profile.name=name;
+        profile.gender=gender;
       }else{
+        check(body.gender===undefined||body.gender===profile.gender,'后续申请沿用公开资料中的性别',409);
         check(body.memberNickname===undefined||prior.memberNickname===body.memberNickname,'入驻昵称提交后不可修改',409);
         check(body.memberPhone===undefined||prior.memberPhone===body.memberPhone,'后续申请请复用入驻手机号',409);
       }

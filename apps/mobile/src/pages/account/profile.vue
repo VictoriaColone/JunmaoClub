@@ -5,6 +5,7 @@ import {backToParent} from '../../services/navigation';
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue';
 import {onHide, onLoad, onResize, onShow} from '@dcloudio/uni-app';
 import {ApiError, type AccountProfile, type MemberGender, type AccountProfileInput} from '@stellar/core';
+import MemberGenderPicker from '../../components/MemberGenderPicker.vue';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import ProfileAvatarField from '../../components/ProfileAvatarField.vue';
 import {accountServiceAvailable, api, useIdentity} from '../../store';
@@ -25,7 +26,6 @@ const voiceDraft=ref<string|null>(null),recording=ref(false);
 const locked=computed(()=>recording.value||loading.value||saving.value||selecting.value!==null);
 const initial=computed(()=>Array.from(nickname.value.trim())[0]||'✳');
 const gender=ref<MemberGender>('unknown');
-const genderOptions=[{id:'unknown',label:'未设置'},{id:'male',label:'男'},{id:'female',label:'女'}] as const;
 const bioLength=computed(()=>Array.from(bio.value.trim()).length);
 const dirty=computed(()=>{
   const old=details.value;
@@ -405,10 +405,8 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
             <view class="profile-title" role="heading" aria-level="2">护航公开资料</view>
             <view class="account-subpage-group profile-card">
               <view v-if="details.escort.name" class="profile-label" @longpress.stop="copyText(details.escort.name)">入驻昵称 · {{details.escort.name}}</view>
-              <view class="profile-label">公开性别</view>
-              <view class="profile-genders" role="group" aria-label="公开性别">
-                <button v-for="opt in genderOptions" :key="opt.id" role="button" tabindex="0" hover-class="club-pressed"
-                  :class="{chosen:gender===opt.id}" :disabled="locked" :aria-pressed="gender===opt.id" @tap="gender=opt.id">{{opt.label}}</button>
+              <view class="profile-gender">
+                <MemberGenderPicker v-model="gender" allow-private :disabled="locked"/>
               </view>
               <ProfileAvatarField label="护航头像" :initial="details.escort.name?.slice(0,1)||initial" :value="escortAvatar" :disabled="locked" :processing="selecting==='escort'" @choose="choose('escort')" @remove="escortAvatar=''"/>
               <view class="profile-label">个人简介</view>
@@ -420,11 +418,13 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
             </view>
           </template>
           <view v-if="error" class="profile-error" role="alert">{{error}}</view>
-          <button class="profile-save" role="button" :tabindex="locked||!dirty?-1:0" :disabled="locked||!dirty"
-            :aria-disabled="locked||!dirty" :aria-busy="saving" hover-class="club-pressed" @tap="save">{{saving?'正在保存…':'保存资料'}}</button>
         </template>
       </view>
     </scroll-view>
+    <view v-if="details&&!loading&&!loadFailed&&(dirty||saving)" class="profile-actions">
+      <button class="profile-save" role="button" :tabindex="locked?-1:0" :disabled="locked"
+        :aria-disabled="locked" :aria-busy="saving" hover-class="club-pressed" @tap="save">{{saving?'正在保存…':'保存资料'}}</button>
+    </view>
     <!-- #ifdef MP-WEIXIN -->
     <canvas :canvas-id="avatarCanvasId" class="avatar-processing" aria-hidden="true"/>
     <!-- #endif -->
@@ -436,9 +436,7 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
 .profile-card { padding:16px; }
 .profile-title { margin:0 0 10px; font-size:16px; font-weight:650; }
 .profile-card + .profile-title { margin-top:22px; }
-.profile-genders { display:flex;gap:8px;margin:8px 0 18px; }
-.profile-genders button { flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0;background:var(--club-bg);color:var(--club-secondary);border:1px solid var(--club-border);border-radius:10px;font-size:14px; }
-.profile-genders button.chosen { background:var(--club-green-bg);color:var(--club-primary);border-color:var(--club-primary); }
+.profile-gender { border-top:1px solid var(--club-border); }
 .profile-label { border-top:1px solid var(--club-border); padding-top:14px; margin-bottom:8px; color:var(--club-text); font-size:14px; font-weight:600; }
 .profile-note { margin-top:6px; color:var(--club-secondary); font-size:12px; line-height:1.6; }
 .profile-input,.profile-textarea { display:block; width:100%; padding:10px 12px; border:1px solid var(--club-border); border-radius:8px; background:var(--club-bg); color:var(--club-text); font-size:16px; line-height:1.5; }
@@ -447,7 +445,8 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
 .profile-count { margin-top:6px; text-align:right; color:var(--club-secondary); font-size:12px; }
 .profile-error { margin-top:8px; color:var(--club-danger); font-size:13px; line-height:1.6; }
 .profile-save,.profile-secondary,.profile-bind-btn { display:flex; align-items:center; justify-content:center; min-height:46px; padding:10px 16px; border-radius:10px; font-size:15px; font-weight:650; line-height:1.4; }
-.profile-save { width:100%; margin-top:20px; background:var(--club-primary); color:var(--club-bg); }
+.profile-actions { flex:none;padding:10px 18px calc(10px + var(--club-safe-bottom, env(safe-area-inset-bottom, 0px)));border-top:1px solid var(--club-border); }
+.profile-save { width:100%; margin:0; background:var(--club-primary); color:var(--club-bg); }
 .profile-bind-btn { width:100%; margin-top:10px; background:var(--club-green-bg); color:var(--club-primary); border:1px solid rgba(217,253,136,.35); }
 .bind-sms-box { padding:0 0 14px; }
 .profile-sms-row { display:flex; align-items:center; gap:8px; margin-top:8px; }

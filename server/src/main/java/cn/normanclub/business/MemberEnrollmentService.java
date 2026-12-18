@@ -47,6 +47,8 @@ public class MemberEnrollmentService {
     void register(Actor actor, Rows.Profile profile, Inputs input) {
         var prior = catalog.enrollment(profile.id);
         if (prior == null) {
+            String gender = input.has("gender") ? input.text("gender",1,8) : "male";
+            require(gender.equals("male") || gender.equals("female"),400,"请选择有效性别");
             String name = input.optional("memberNickname",32).strip();
             ServiceText.check(name);
             require(!name.isBlank() && name.codePoints().noneMatch(Character::isISOControl),400,"请填写入驻昵称");
@@ -58,8 +60,10 @@ public class MemberEnrollmentService {
                 throw new ApiException(409,"入驻昵称已被占用");
             }
             profile.name = name;
-            catalog.updateProfile(profile);
+            profile.gender = gender;
+            catalog.setInitialMemberProfile(profile.id,name,gender);
         } else {
+            require(!input.has("gender") || input.text("gender",1,8).equals(profile.gender),409,"后续申请沿用公开资料中的性别");
             require(!input.has("memberNickname") || profile.name.equals(input.text("memberNickname",1,60)),409,"入驻昵称提交后不可修改");
             if (prior.phoneCipher == null) catalog.completeEnrollmentPhone(profile.id, encryptedPhone(input));
             else require(!input.has("memberPhone") || crypto.decrypt(prior.phoneCipher).equals(input.optional("memberPhone",11)),

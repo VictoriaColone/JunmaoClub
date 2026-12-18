@@ -2930,6 +2930,11 @@
                     "type": "string",
                     "pattern": "^1[3-9][0-9]{9}$",
                     "description": "首次申请或历史资料缺少手机号时必填。"
+                  },
+                  "gender": {
+                    "type": "string",
+                    "enum": ["male", "female"],
+                    "description": "首次入驻的公开性别，未传默认 male。后续申请省略此字段，沿用公开资料，传入不同值会返回 409。"
                   }
                 },
                 "required": [
@@ -10912,6 +10917,7 @@
     "/v1/catalog/escorts": {
       "get": {
         "summary": "按考核游戏和服务类型查询公开护航者",
+        "description": "单个俱乐部的达人列表（不指定服务类型且未限定收藏）包含本人。全站列表和按服务类型筛选的招募候选人排除本人。性别筛选仅匹配公开为男或女的成员。",
         "responses": {
           "200": {
             "description": "成功",
@@ -11008,6 +11014,7 @@
     "/v1/catalog/escorts/{id}": {
       "get": {
         "summary": "读取单个公开护航者资料",
+        "description": "可查看本人的公开资料，包括从俱乐部成员广告进入。禁止关注自己或招募自己。",
         "responses": {
           "200": {
             "description": "成功",

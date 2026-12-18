@@ -28,6 +28,7 @@ const layout=ref(getPlatformLayout());
 const id=ref(''), gameId=ref('all'), type=ref<ServiceType>('hourly');
 const clubIds=ref<string[]|null>(null);
 const member=ref<EscortProfile|null>(null), products=ref<Product[]>([]), games=ref<Game[]>([]);
+const ownProfile=computed(()=>!!member.value&&member.value.id===identity.session?.playerId);
 const selected=ref(''), loading=ref(true), error=ref(''), navigating=ref(false);
 const preview=isTimelinePreview();
 const autoType=ref(false);
@@ -75,7 +76,7 @@ async function load() {
     if(!profile)throw new Error('该成员当前没有符合条件的服务');
     const qualified=qualifiedGames(profile,type.value);
     const matchesGame=allGames.some(game=>qualified.includes(game.id)&&(gameId.value==='all'||game.id===gameId.value));
-    if(profile.id!==id.value || profile.id===identity.session?.playerId || !matchesGame) throw new Error('该护航者当前无可查看的公开资料');
+    if(profile.id!==id.value || !matchesGame) throw new Error('该护航者当前无可查看的公开资料');
     member.value=profile; products.value=catalog; games.value=allGames;
     if(!options.value.some(p=>p.id===selected.value)) selected.value='';
   }catch(cause){if(request===revision) error.value=cause instanceof Error?cause.message:'资料暂时无法加载';}
@@ -115,7 +116,7 @@ async function book() {
                 <view class="profile-name" @longpress.stop="copyText(member.name)">{{member.name}}</view>
                 <text class="profile-status" :class="{ready:member.available}">{{escortStatus(member)}}</text>
               </view>
-              <MemberFollow :profile-id="member.id" :name="member.name" :following="member.following"
+              <MemberFollow v-if="!ownProfile" :profile-id="member.id" :name="member.name" :following="member.following"
                 @change="updateFollow"/>
             </view>
             <view v-if="qualifiedGameNames" class="profile-qualification">{{type==='hourly'?'组队服务':'护航服务'}} · {{qualifiedGameNames}}</view>
@@ -124,8 +125,8 @@ async function book() {
             </view>
             <view class="bio">{{member.bio || '暂未填写公开简介'}}</view>
           </view>
-          <ReservationNotice v-if="hideProducts"/>
-          <view v-else class="escort-card">
+          <ReservationNotice v-if="hideProducts&&!ownProfile"/>
+          <view v-else-if="!ownProfile" class="escort-card">
             <view class="section-title">{{options.length>1?'选择招募服务':'招募服务'}}</view>
             <view v-if="options.length" role="group" aria-label="招募服务">
               <button v-for="item in options" :key="item.id" role="button" tabindex="0" hover-class="club-pressed"
@@ -140,7 +141,7 @@ async function book() {
         </template>
       </view>
     </scroll-view>
-    <view v-if="member&&!error&&!loading&&!hideProducts" class="escort-footer">
+    <view v-if="member&&!ownProfile&&!error&&!loading&&!hideProducts" class="escort-footer">
       <text v-if="member.available && options.length" class="footer-note">付款后由该成员确认接单</text>
       <button class="invite" hover-class="club-pressed" role="button" tabindex="0" :disabled="!bookable||navigating" @tap="book">
         {{!member.available?'该成员已暂停接单':!options.length?'暂无可招募服务':!choice?'请先选择服务':choice.checkoutEnabled===false?'暂未开放':!bookable?'该成员暂不可选':'发起招募'}}

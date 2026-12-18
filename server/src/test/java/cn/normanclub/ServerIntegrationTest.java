@@ -1642,6 +1642,33 @@ class ServerIntegrationTest {
         assertEquals(0,data(request("GET",route,null,bearer(member))).required("following").asInt());
     }
 
+    @Test void firstApplicationGenderPersistsAcrossClubsAndSelfIsVisibleOnlyForBrowsing() throws Exception {
+        var member=user();
+        String id=member.actor.playerId(),path="/v1/catalog/escorts";
+        var input=map("clubId","000001","clubName","君茂电竞","memberNickname","成员"+member.phone,
+                "memberPhone",member.phone,"serviceType","hourly","gameIds",List.of("delta"),"gender","invalid");
+        assertEquals(400,assertThrows(ApiException.class,()->catalog.apply(member.actor,input)).status);
+        input.put("gender","female");
+        String application=(String)catalog.apply(member.actor,input).get("id");
+        catalog.review(operator,application,map("status","assessment"));
+        catalog.review(operator,application,map("status","approved","score",88));
+        var headers=bearer(member);
+        assertEquals("female",data(request("GET",path+"/"+id,null,headers)).required("gender").asText());
+        String scope=path+"?clubId=official&gameId=delta";
+        assertTrue(data(request("GET",scope+"&gender=female",null,headers)).valueStream().anyMatch(p->id.equals(p.path("id").asText())));
+        for(String url:List.of(path,scope+"&gender=male",scope+"&serviceType=hourly")){
+            assertFalse(data(request("GET",url,null,headers)).valueStream().anyMatch(p->id.equals(p.path("id").asText())));
+        }
+        var more=map("clubId","000001","clubName","君茂电竞","serviceType","escort","gameIds",List.of("delta"),"gender","male");
+        assertEquals(409,assertThrows(ApiException.class,()->catalog.apply(member.actor,more)).status);
+        more.remove("gender");
+        catalog.apply(member.actor,more);
+        assertEquals("female",data(request("GET",path+"/"+id,null,headers)).required("gender").asText());
+        assertEquals(200,request("PATCH","/v1/account/profile",map("expectedUserId",member.actor.id(),"escort",map("gender","male")),headers).statusCode());
+        assertTrue(data(request("GET",scope+"&gender=male",null,headers)).valueStream().anyMatch(p->id.equals(p.path("id").asText())));
+        assertFalse(data(request("GET",scope+"&gender=female",null,headers)).valueStream().anyMatch(p->id.equals(p.path("id").asText())));
+    }
+
     @Autowired ClubBannerService banners;
     @Test void clubBannerScopeSixSlotsAndPublicImages() throws Exception {
         var member=qualified("escort");
@@ -1675,6 +1702,8 @@ class ServerIntegrationTest {
             assertEquals(200,request("POST",admin,ad,headers).statusCode());
             var saved=data(request("GET",path,null,Map.of()));
             assertEquals(member.actor.playerId(),saved.at("/0/playerId").asText());
+            assertEquals(saved,data(request("GET",path,null,bearer(member))));
+            assertEquals("male",data(request("GET","/v1/catalog/escorts/"+member.actor.playerId(),null,bearer(member))).required("gender").asText());
             String first=saved.at("/0/id").asText();
             assertEquals(404,assertThrows(ApiException.class,()->banners.remove(manager,first)).status);
             assertEquals(409,request("POST",admin,ad,headers).statusCode());

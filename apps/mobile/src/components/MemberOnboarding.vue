@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,reactive,ref} from 'vue';
-import type {Application,ApplicationInput,Game,MemberEnrollment,Player} from '@stellar/core';
+import type {Application,ApplicationInput,Game,MemberEnrollment,MemberGender,Player} from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
+import MemberGenderPicker from './MemberGenderPicker.vue';
 import {copyText} from '../services/display';
 import {useButtonKeys} from '../services/button-keys';
 import {matchClub,progressFor,searchChoices,searchKey,services,type SearchChoice,type SearchKey,type Selection} from '../services/member-onboarding';
@@ -18,6 +19,7 @@ const fields=reactive<Selection>({clubId:'',clubName:'',game:'',service:''});
 const active=ref<SearchKey>();
 const searching=ref(false);
 const nickname=ref(''),phone=ref('');
+const gender=ref<'male'|'female'>('male');
 const club=computed(()=>clubs.value.find(c=>c.clubNo===fields.clubId&&c.name===fields.clubName));
 const game=computed(()=>props.games.find(g=>g.name===fields.game.trim()));
 const service=computed(()=>services.find(s=>s.name===fields.service.trim()));
@@ -36,6 +38,11 @@ function open(field:SearchKey){
   searching.value=!(field==='game'?game.value:field==='service'?service.value:club.value);
 }
 function close(){active.value=undefined;}
+function chooseGender(value:MemberGender){
+  if(value==='unknown'||props.busy)return;
+  close();
+  gender.value=value;
+}
 function change(field:SearchKey,event:Event){
   if(props.busy)return;
   const text=(event as CustomEvent<{value:string}>).detail?.value??(event.target as HTMLInputElement|null)?.value??'';
@@ -71,7 +78,7 @@ function submit(){
   if(!name){emit('notify','请填写入驻昵称');return;}
   if(!/^1[3-9][0-9]{9}$/.test(contact)){emit('notify','请填写正确的入驻手机号');return;}
   emit('submit',{expectedUserId:props.enrollment.userId,clubId:club.value.clubNo,clubName:club.value.name,
-    serviceType:service.value.id,gameIds:[game.value.id],...(!props.enrollment.memberNickname?{memberNickname:name}:{}),
+    serviceType:service.value.id,gameIds:[game.value.id],...(!props.enrollment.memberNickname?{memberNickname:name,gender:gender.value}:{}),
     ...(!props.enrollment.memberPhone?{memberPhone:contact}:{})});
 }
 </script>
@@ -127,6 +134,9 @@ function submit(){
             placeholder="请输入手机号" placeholder-class="field-placeholder" @focus="close"/>
         </view>
       </view>
+      <view v-if="!enrollment.memberNickname" class="join-gender">
+        <MemberGenderPicker :model-value="gender" :disabled="busy" @update:model-value="chooseGender"/>
+      </view>
     </view>
     <button class="join-submit" hover-class="club-pressed" :disabled="busy||!!current?.locked" @tap.stop="submit">
       {{busy?'提交中…':current?.locked?current.state:'提交申请'}}
@@ -149,6 +159,7 @@ function submit(){
   font-size:15px;font-weight:650;line-height:1.4;color:#1b2412;background:var(--club-primary);border-radius:var(--club-radius-sm) }
 .join-submit[disabled] { color:var(--club-secondary);background:var(--club-raised);opacity:1 }
 .join-group { margin-top:14px }
+.join-gender { margin:8px 0 -8px; }
 .join-columns { display:flex;gap:10px }
 .join-cell,.choice-info { flex:1;min-width:0 }
 .join-label { margin-bottom:7px;font-size:13px;color:var(--club-secondary);line-height:1.5 }

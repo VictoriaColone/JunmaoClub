@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue';
+import {ref} from 'vue';
 import {onLoad,onResize} from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import {accountHeaderStyle,accountPageStyle,getPlatformLayout} from '../../services/platform';
 import {backToParent} from '../../services/navigation';
-import {bannerSrc,catalogKey} from '../../services/club-page';
+import {catalogKey,loadBannerImage} from '../../services/club-page';
 import {useButtonKeys} from '../../services/button-keys';
 
 useButtonKeys('.activity-view uni-button[role="button"]');
 const layout=ref(getPlatformLayout()),club=ref(''),banner=ref('');
-const attempt=ref(0),loading=ref(true),failed=ref(false);
-const src=computed(()=>bannerSrc(import.meta.env.VITE_API_BASE_URL||'/api',club.value,banner.value,'activity'));
-onLoad(query=>{club.value=catalogKey(query?.club);banner.value=catalogKey(query?.id);});
+const src=ref(''),loading=ref(true),failed=ref(false);
+onLoad(query=>{club.value=catalogKey(query?.club);banner.value=catalogKey(query?.id);void load();});
 onResize(()=>layout.value=getPlatformLayout());
-function retry(){attempt.value++;loading.value=true;failed.value=false;}
+async function load(){
+  loading.value=true;failed.value=false;src.value='';
+  try{src.value=await loadBannerImage(import.meta.env.VITE_API_BASE_URL||'/api',club.value,banner.value,'activity');}
+  catch{failed.value=true;}
+}
 function back(){backToParent(club.value?'/pages/catalog/club?id='+club.value:undefined);}
 </script>
 
@@ -26,12 +29,12 @@ function back(){backToParent(club.value?'/pages/catalog/club?id='+club.value:und
       <view class="account-subpage-title">活动详情</view>
     </view>
     <scroll-view class="account-subpage-scroll" scroll-y>
-      <view v-if="!src||failed" class="state">活动已下架或图片加载失败
-        <button v-if="src" role="button" tabindex="0" hover-class="club-pressed" @tap="retry">重新加载</button>
+      <view v-if="failed" class="state">活动已下架或图片加载失败
+        <button v-if="club&&banner" role="button" tabindex="0" hover-class="club-pressed" @tap="load">重新加载</button>
       </view>
       <template v-else>
         <view v-if="loading" class="state" role="status">正在加载活动…</view>
-        <image :key="attempt" class="activity-art" :src="src" mode="widthFix" aria-label="俱乐部活动长图"
+        <image v-if="src" class="activity-art" :src="src" mode="widthFix" aria-label="俱乐部活动长图"
           @load="loading=false" @error="failed=true"/>
       </template>
     </scroll-view>

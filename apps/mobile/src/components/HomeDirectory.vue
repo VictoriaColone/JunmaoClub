@@ -70,7 +70,8 @@ async function loadMembers(){
     if(token!==request)return;
     const scope=props.clubId?[props.clubId]:null;
     profiles.value=rows.flatMap(member=>{
-      if(member.id===identity.session?.playerId||props.gender&&member.gender!==props.gender)return [];
+      if(!scope&&member.id===identity.session?.playerId)return [];
+      if(props.gender&&member.gender!==props.gender)return [];
       return scope?scopedMember(member,scope,props.gameId||'all')??[]:member;
     });
   }catch{
@@ -184,7 +185,7 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
           <view class="discover-copy">
             <view class="member-name-row">
               <text class="discover-name" @longpress.stop="copying.hold(row.profile.name)">{{row.profile.name}}</text>
-              <view class="card-follow" @tap.stop>
+              <view v-if="row.profile.id!==identity.session?.playerId" class="card-follow" @tap.stop>
                 <MemberFollow compact :profile-id="row.profile.id" :name="row.profile.name" :following="row.profile.following"
                   @change="updateFollow(row.profile.id,$event)"/>
               </view>

@@ -16,6 +16,22 @@ async function fixture(){
   return {user,worker,admin};
 }
 
+test('首次入驻可以选性别，旧客户端默认男，后续申请沿用公开性别',async()=>{
+  for(const gender of [undefined,'female'] as const){
+    const {user,admin}=await fixture();
+    const input={clubId:'000001',clubName:'君茂电竞',serviceType:'hourly' as const,gameIds:['delta'],expectedUserId:'u-boss'};
+    const fresh={...input,memberNickname:'新的队员',memberPhone:'13800000000'};
+    await assert.rejects(user.apply({...fresh,gender:'invalid'} as typeof fresh),/性别/);
+    const application=await user.apply({...fresh,gender});
+    await admin.reviewApplication(application.id,{status:'assessment'});
+    await admin.reviewApplication(application.id,{status:'approved',score:88});
+    const next={...input,serviceType:'escort' as const};
+    await assert.rejects(user.apply({...next,gender:gender?'male':'female'}),/沿用/);
+    await user.apply(next);
+    assert.equal((await user.escort(application.playerId)).gender,gender??'male');
+  }
+});
+
 test('入驻无需经验说明，昵称独立，收款码仅通过考核后在钱包维护',async()=>{
   const {user,worker,admin}=await fixture();
   const existing=(await worker.enrollment()).memberNickname!;

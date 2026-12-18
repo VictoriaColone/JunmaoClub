@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ApiError,ClubApi,MemoryStorage,createMockTransport,type EscortProfile,type Product,type Session} from '../packages/core/src/index';
 import {withUserSession} from '../apps/mobile/src/services/user-action';
 import {bannerFrame} from '../apps/admin/src/banner-image';
-import {bannerSrc,catalogKey,memberDefaultType,memberLink} from '../apps/mobile/src/services/club-page';
+import {bannerSrc,catalogKey,loadBannerImage,memberDefaultType,memberLink} from '../apps/mobile/src/services/club-page';
 
 function actionFixture(userId?:string){
   const events:string[]=[];
@@ -73,6 +73,31 @@ test('轮播图使用已配置的 API 地址，活动与成员跳转仅接收内
   assert.equal(memberDefaultType(member,products,null),'hourly');
 });
 
+test('小程序封面和长图使用带客户端标识的公开下载，不把错误响应当成图片',async()=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'uni');
+  const base='https://example.org/api';
+  let statusCode=200;
+  const urls:string[]=[];
+  Object.defineProperty(globalThis,'uni',{configurable:true,value:{downloadFile(options:any){
+    assert.deepEqual(options.header,{'X-Client-Type':'mini-program','X-Session-Audience':'user',Accept:'image/jpeg'});
+    urls.push(options.url);
+    options.success({statusCode,tempFilePath:'wxfile://tmp/image.jpg'});
+  }}});
+  try{
+    for(const part of ['cover','activity'] as const){
+      assert.equal(await loadBannerImage(base,'official','ad_4',part),'wxfile://tmp/image.jpg');
+      assert.equal(urls.at(-1),base+'/v1/catalog/clubs/official/banners/ad_4/'+part);
+    }
+    statusCode=403;
+    await assert.rejects(loadBannerImage(base,'official','ad_4','cover'),/加载失败/);
+    await assert.rejects(loadBannerImage(base,'official','bad/id','cover'),/地址无效/);
+    assert.equal(urls.length,3);
+  }finally{
+    if(prior)Object.defineProperty(globalThis,'uni',prior);
+    else Reflect.deleteProperty(globalThis,'uni');
+  }
+});
+
 test('关注、回关与收藏独立，达人性别可自选和清除',async()=>{
   const storage=new MemoryStorage();
   const client=()=>new ClubApi(createMockTransport(storage,0));
@@ -100,6 +125,10 @@ test('关注、回关与收藏独立，达人性别可自选和清除',async()=>
   assert.deepEqual(await a.socialCounts(),{userId:fan.userId,following:0,fans:1,favorites:1});
   const listed=async(gender?:'male'|'female')=>(await a.escorts(undefined,undefined,undefined,'official',false,gender)).some(p=>p.id===person.playerId);
   await b.updateAccountProfile({expectedUserId:person.userId,escort:{gender:'female'}});
+  assert.equal((await b.escort(person.playerId!)).gender,'female');
+  assert.ok((await b.escorts(undefined,undefined,undefined,'official',false,'female')).some(p=>p.id===person.playerId));
+  assert.ok(!(await b.escorts(undefined,'hourly',undefined,'official')).some(p=>p.id===person.playerId));
+  assert.ok(!(await b.escorts()).some(p=>p.id===person.playerId));
   assert.equal(await listed('female'),true);
   assert.equal(await listed('male'),false);
   await b.updateAccountProfile({expectedUserId:person.userId,escort:{gender:'unknown'}});

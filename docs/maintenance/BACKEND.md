@@ -11,7 +11,7 @@
 | 产品版本 | **1.0.2**，前后端共用开发版本 |
 | 发布状态 | **未冻结正式发布快照**；公网部署已通过入口与健康检查 |
 | 核对日期 / 初始源码基线 | 2026-12-18，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地源码 **V37**，最近部署记录 **V37** |
+| 数据库结构 | 本地源码 **V38**，最近部署记录 **V37** |
 | 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
@@ -293,12 +293,12 @@ flowchart LR
 | `GET、POST /v1/admin/club-banners` | 当前俱乐部管理员 | 查询配置及可选成员，或用位置 1 至 6 保存一条广告。编辑须带 expectedId，删除用 `DELETE /v1/admin/club-banners/{id}`。官方后台管理自营俱乐部 |
 | `GET、POST /v1/account/social` | 用户本人 | 查询关注数、粉丝数、收藏数，或用 expectedUserId、profileId 和 following 设置关注状态。目标须为公开达人或自己的粉丝。不能关注自己 |
 | `GET /v1/account/social/{kind}` | 用户本人，kind 取 following 或 fans | 用户卡仅含公开档案 ID、昵称、用户头像、是否可查看达人详情及本人是否已关注。每页 12 人，下页传 cursor |
-| `GET /v1/catalog/escorts` | 可选 `gameId,serviceType,query,clubId,following,gender` | 在同一条考核资格内匹配筛选条件，再取至多 200 名成员，仅读取本批成员在该范围内的公开资格 |
+| `GET /v1/catalog/escorts` | 可选 `gameId,serviceType,query,clubId,following,gender` | 在同一条考核资格内匹配筛选条件，再取至多 200 名成员，仅读取本批成员在该范围内的公开资格。浏览单一俱乐部达人列表时包含本人，按服务类型选人时排除本人 |
 | `GET /v1/products` | 匿名可读，`scope` 仅支持 `public`，可省略 | 兼容原数组返回值。确认招募可传 `productId` 精确读取一件在售商品 |
 | `GET /v1/applications` | 已登录 | 用户看本人的各店申请、员工仅看本店申请；返回审核进度和反馈 |
 | `GET /v1/account/enrollment` | 用户本人 | 返回 `clubs,userId,memberNickname,memberPhone,qrConfigured`，clubs 仅列出营业中的俱乐部，不返回收款图片 |
 | `POST /v1/account/enrollment/qr` | 已通过考核并有接单资格的本人，`expectedUserId,qrCode` | 上传或替换微信收款码，传空串移除 |
-| `POST /v1/applications` | 用户，`clubId,clubName,serviceType,gameIds,expectedUserId` | 必选一家俱乐部，编号为六位字符串，名称须匹配。每次一个游戏。首次必填 `memberNickname,memberPhone`。不再接收 `qrCode`，该字段会返回 400。历史 `introduction` 最多 500 字，省略时写空串。同一俱乐部已有同项资格或在审申请时拒绝 |
+| `POST /v1/applications` | 用户，`clubId,clubName,serviceType,gameIds,expectedUserId` | 必选一家俱乐部，编号为六位字符串，名称须匹配。每次一个游戏。首次必填 `memberNickname,memberPhone`，可传 `gender` 为 male 或 female，缺省按 male 处理。不再接收 `qrCode`，该字段会返回 400。历史 `introduction` 最多 500 字，省略时写空串。同一俱乐部已有同项资格或在审申请时拒绝 |
 | `GET /v1/catalog/escorts/{id}/voice` | 公开 | 已获资格且账号可用的成员，返回 WAV，支持 Range |
 | `POST /v1/admin/applications/{id}/review` | 管理员；`status,score?,note?` | 安排考核和考核通过可省略说明；拒绝须提供 2～500 字原因。通过需先进入考核，成绩 60～100，只授予本俱乐部该游戏和类型的资格。新成员由本店管理员在打手管理中开启接单 |
 | `POST /v1/player/availability` | 旧兼容写入口，已禁用 | 已登录调用始终403；用户只可查询，不能自行改变接单状态；管理员使用下行接口 |
@@ -517,6 +517,12 @@ SSE 在实例内发送刷新信号，事务提交后每 300ms 合并，10 秒心
 `GET /v1/auth/contact`：仅普通用户登录态，返回`{userId,phone}`，不接受目标用户ID，不提供员工代查。通过`login_identity`的本人phone身份解密注册号码，没有身份则返回空字符串。沿用API默认`Cache-Control: no-store`；登录/会话响应继续不携带完整手机号。订单的contactPhone依旧必须显式有效，用户可使用其他联系电话，不会因此修改登录身份。短信验证码登录/注册是当前正式登录方案；已有发送SDK、限流、验证码与注册实现，当时线上短信发送仍待配置，后续 PNVS 配置见 2026-12-05 记录。
 
 ## 1.0.2 开发记录（未正式发布）
+
+### 2026-12-18 入驻性别和本人广告详情
+
+- 首次申请在同一事务内写入入驻昵称与公开性别。后续申请沿用既有值，传入不同值返回 409，变更入口仍为个人公开资料。筛选按 `service_profile.gender` 精确查询，未公开只在全部列表可见。
+- 成员详情和单俱乐部达人列表允许浏览本人。用于招募的服务类型查询、全站列表仍排除本人，保留禁止自关注、禁止自选和资格校验。俱乐部广告保留营业状态和目标成员有效性检查，展示与浏览者身份无关。跨站请求校验维持原规则。
+- [OpenAPI](../../server/openapi.json) 同步字段和查询语义。270 项服务端测试通过，覆盖性别默认、修改、复用、本人广告与指定成员隔离。
 
 ### 2026-12-18 俱乐部轮播与用户关注（已部署 V37）
 
