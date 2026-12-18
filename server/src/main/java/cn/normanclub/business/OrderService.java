@@ -63,6 +63,7 @@ public class OrderService {
         Product product=catalog.lockProduct(Inputs.identifier(productId));require(product!=null&&product.active,409,"商品已下架或不存在");
         ServiceText.check(product.title, product.description, in.optional("note",200));
         var club=services.activeClub(product.clubId);
+        require(club.checkoutEnabled,409,"该俱乐部尚未完成合作结算资料配置，暂不可下单");
         require(product.gameId.equals(gameId)&&product.serviceType.equals(type),400,"商品游戏或服务类型不一致");
         boolean escort=type.equals("escort");
         if(escort)require(quantity==1,400,"护航按份计价");else require(copies==1,400,"组队订单只需选择服务时长，不支持购买份数");
@@ -73,7 +74,7 @@ public class OrderService {
         }
         String digits=phone.replaceAll("[^0-9]","");
         require(phone.matches("\\+?[0-9][0-9 -]{5,23}")&&digits.length()>=7&&digits.length()<=15,400,"请填写有效联系电话（手机或座机）");
-        Order o=new Order();o.id=Crypto.id("NC_");o.clubId=club.id;o.clubName=club.name;o.productId=product.id;o.productTitle=Actor.OFFICIAL.equals(club.id)?ClubBrand.catalogTitle(product.title):product.title;o.bossId=a.id();o.bossName=a.name();o.gameId=gameId;o.gameName=(String)game.get("name");o.region=region;o.serviceType=type;o.task="";o.unitPrice=product.price;o.quantity=quantity;o.copies=copies;o.amount=Math.multiplyExact(Math.multiplyExact(o.unitPrice,quantity),copies);o.commissionBps=2000;o.memberCommission=true;o.earnings=CommissionAmounts.net(o.amount,o.commissionBps);o.status="unpaid";o.refundStatus="none";o.note=in.optional("note",200);o.contactPhoneEnc=crypto.encrypt(phone);o.contactWechatEnc=wechat.isEmpty()?null:crypto.encrypt(wechat);o.createdAt=clock.millis();o.expiresAt=o.createdAt+600_000;
+        Order o=new Order();o.id=Crypto.id("NC_");o.clubId=club.id;o.clubName=club.name;o.productId=product.id;o.productTitle=Actor.OFFICIAL.equals(club.id)?ClubBrand.catalogTitle(product.title):product.title;o.bossId=a.id();o.bossName=a.name();o.gameId=gameId;o.gameName=(String)game.get("name");o.region=region;o.serviceType=type;o.task="";o.unitPrice=product.price;o.quantity=quantity;o.copies=copies;o.amount=Math.multiplyExact(Math.multiplyExact(o.unitPrice,quantity),copies);o.commissionBps=club.defaultCommissionBps;o.memberCommission=true;o.earnings=CommissionAmounts.net(o.amount,o.commissionBps);o.status="unpaid";o.refundStatus="none";o.note=in.optional("note",200);o.contactPhoneEnc=crypto.encrypt(phone);o.contactWechatEnc=wechat.isEmpty()?null:crypto.encrypt(wechat);o.createdAt=clock.millis();o.expiresAt=o.createdAt+600_000;
         String account=in.optional("gameAccount",80);
         require(account.codePoints().noneMatch(Character::isISOControl),400,"游戏ID不能包含控制字符");
         o.gameAccountEnc=account.isEmpty()?null:crypto.encrypt(account);
@@ -82,7 +83,9 @@ public class OrderService {
             o.preferredPlayerId=invitee.id;o.preferredPlayerName=invitee.name;
         }
         // activeClub locks partner terms for this checkout. Retries return the original order.
-        o.platformBps=club.platformBps;
+        o.selfOperated=club.selfOperated;
+        o.platformBps=club.selfOperated?null:club.platformBps;
+        require(o.selfOperated||o.platformBps!=null&&o.platformBps<=o.commissionBps,409,"俱乐部结算比例待核对");
         db.insert(o);
         Request record=new Request();record.ownerId=a.id();record.requestKey=requestKey;record.requestHash=hash;record.orderId=o.id;record.createdAt=clock.millis();db.requestInsert(record);
         tasks.enqueue("CLOSE_ORDER",o.id,o.expiresAt);event(o,a.name(),"订单已创建",null);audit.record(a.name(),"创建订单",o.id,o.gameName+" · "+o.amount+" 分");return views.view(o,a);
@@ -140,6 +143,7 @@ public class OrderService {
                     var buyer=users.lockUser(a.id());
                     require(buyer!=null&&!buyer.disabled,403,"当前账号暂不可用");
                 }
+                require(payments.clubSettlement(o.id)==null,409,"该订单的俱乐部报酬已付款，请联系客服人工核对退款");
                 require(o.paidAt!=null&&!o.status.equals("cancelled")&&Set.of("none","rejected").contains(o.refundStatus)&&(o.settlementId==null||wallets.refundable(o)),409,"该订单已提现或正在提现，请联系客服处理退款");Refund r=new Refund();r.id=Crypto.id("RF_");r.orderId=o.id;r.paymentId=o.paymentId;r.amount=in.integer("amount",1,o.amount);
                 var payment=payments.payment(o.paymentId);
                 if (payment!=null && cn.normanclub.payment.WechatVirtualPaymentGateway.CHANNEL.equals(payment.channel)) {
@@ -149,6 +153,7 @@ public class OrderService {
                 r.reason=in.optional("reason",200);if(r.reason.isEmpty())r.reason="用户申请售后";r.status="pending";r.createdAt=clock.millis();payments.insertRefund(r);o.refundId=r.id;o.refundAmount=r.amount;o.refundReason=r.reason;o.refundStatus="pending";event(o,a.name(),"已申请退款",r.reason);}
             case "review-refund" -> {Inputs in=new Inputs(body,"approve","note");a.roles("admin","finance");require(o.refundStatus.equals("pending"),409,"该退款已经处理");Refund r=payments.lockRefund(o.refundId);require(r!=null,409,"退款记录缺失");r.reviewNote=in.optional("note",500);r.reviewedAt=clock.millis();o.refundReviewNote=r.reviewNote.isEmpty()?null:r.reviewNote;
                 if(in.bool("approve")){
+                    require(payments.clubSettlement(o.id)==null,409,"俱乐部报酬已付款，请人工核对退款");
                     r.status="processing";o.refundStatus="processing";
                     tasks.enqueue("REFUND",r.id,clock.millis());
                     event(o,a.name(),"退款审核通过，等待渠道处理",o.refundReviewNote);
@@ -187,8 +192,8 @@ public class OrderService {
         String mode=cn.normanclub.wallet.WalletService.incomeFundMode(payments.payment(order.paymentId));
         if("virtual_pending".equals(mode))tasks.enqueueVirtualSettlement(order.id,order.finishedAt);
         String note=switch(mode){
-            case "virtual_pending" -> "成员报酬已记入钱包，微信虚拟支付结算核验通过后立即解冻可提现";
-            case "real" -> "成员报酬已计入可提现余额";
+            case "virtual_pending" -> "成员报酬已记入本俱乐部钱包，微信虚拟支付到账足额覆盖成员报酬后可提现";
+            case "real" -> "成员报酬已计入本俱乐部可提现余额";
             default -> "模拟报酬已记账，仅供验收";
         };
         event(order,actor,label,note);
@@ -211,6 +216,7 @@ public class OrderService {
         var cert=p==null?null:catalog.certificate(p.id,o.clubId,o.serviceType,o.gameId);
         require(cert!=null&&cert.available,403,"该成员未获得本俱乐部的接单资格或已被禁止接单");
         p.commissionBps=cert.commissionBps;
+        require(o.selfOperated||o.platformBps==null||p.commissionBps>=o.platformBps,409,"该成员抽佣比例低于本订单已锁定的平台抽佣，请联系俱乐部调整后接单");
         require(catalog.activeAccount(p.userId)>0&&!p.userId.equals(o.bossId)&&p.approved,403,"当前账号不可用、资格不匹配或为下单用户本人");
     }
     private void add(Order o,Profile p,int position){Member m=new Member();m.orderId=o.id;m.playerId=p.id;m.name=p.name;m.position=position;m.commissionBps=o.memberCommission?p.commissionBps:null;db.addMember(m);}
@@ -219,11 +225,12 @@ public class OrderService {
         a.user();Inputs in=new Inputs(body,"serviceType","gameId");String type=CatalogService.type(in.text("serviceType",1,12)),game=in.optional("gameId",24);if(!game.isEmpty())CatalogService.game(game);
         Profile p=catalog.profile(a.playerId());
         var allowed=catalog.qualifications(a.playerId()).stream().filter(q->q.available&&type.equals(q.serviceType))
-            .map(q->q.clubId+":"+q.gameId).collect(java.util.stream.Collectors.toSet());
+            .collect(java.util.stream.Collectors.toMap(q->q.clubId+":"+q.gameId,q->q.commissionBps));
         require(p!=null&&!allowed.isEmpty()&&p.approved,409,"请确认已入驻且平台已允许接单");
-        for(Order candidate:pool.orders())if(!candidate.bossId.equals(a.id())&&type.equals(candidate.serviceType)&&(game.isEmpty()||game.equals(candidate.gameId))&&allowed.contains(candidate.clubId+":"+candidate.gameId)){
+        for(Order candidate:pool.orders())if(!candidate.bossId.equals(a.id())&&type.equals(candidate.serviceType)&&(game.isEmpty()||game.equals(candidate.gameId))&&allowed.containsKey(candidate.clubId+":"+candidate.gameId)){
             Order current=db.lock(candidate.id);
             if(current==null||!current.status.equals("waiting")||current.paidAt==null||current.preferredPlayerId!=null||current.playerId!=null||frozen(current))continue;
+            if(!current.selfOperated&&current.platformBps!=null&&allowed.get(current.clubId+":"+current.gameId)<current.platformBps)continue;
             return act(a,current.id,"accept",Map.of());
         }
         throw new ApiException(404,"当前筛选下暂无可接取的公共单");

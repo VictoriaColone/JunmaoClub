@@ -173,13 +173,19 @@ class SecurityPolicyTests(unittest.TestCase):
         self.assertNotIn("$request_uri", conf.split("log_format jm_origin")[1].split(";")[0])
         self.assertEqual(conf.count("limit_conn jm_streams 24;"), 2)
         locations = re.findall(r"    location (?:=|\^~) (/api/v1/\S*) \{(.*?)\n    \}", conf, re.S)
-        self.assertEqual(len(locations), 12)
+        self.assertEqual(len(locations), 14)
         banner = [location for url, location in locations if url == "/api/v1/admin/club-banners"]
         self.assertEqual(len(banner), 1)
         self.assertIn("limit_req zone=jm_ops ", banner[0])
         self.assertIn("client_max_body_size 768k;", banner[0])
         self.assertIn("client_body_buffer_size 768k;", banner[0])
         self.assertIn("proxy_pass http://jm_service/v1/admin/club-banners;", banner[0])
+        for path in ("/api/v1/auth/staff/club-applications", "/api/v1/admin/clubs/"):
+            payout = [location for url, location in locations if url == path]
+            self.assertEqual(len(payout), 1)
+            self.assertIn("client_max_body_size 128k;", payout[0])
+            self.assertIn("client_body_buffer_size 128k;", payout[0])
+            self.assertIn("limit_req zone=jm_ops ", payout[0])
         for url, location in locations:
             self.assertIn("proxy_cache off;", location)
             self.assertIn("proxy_hide_header Cache-Control;", location)

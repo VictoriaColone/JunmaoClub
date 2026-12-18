@@ -9,6 +9,7 @@ import ClubBannerPanel from './components/ClubBannerPanel.vue';
 import HomeRankingPanel from './components/HomeRankingPanel.vue';
 import PlatformSwitchPanel from './components/PlatformSwitchPanel.vue';
 import ClubReports from './components/ClubReports.vue';
+import ClubDefaultCommission from './components/ClubDefaultCommission.vue';
 import StaffLogin from './components/StaffLogin.vue';
 import WalletOverview from './components/WalletOverview.vue';
 import ProductDesk from './components/ProductDesk.vue';
@@ -23,7 +24,8 @@ document.title=workspaceTitle+' · '+CLUB_NAME;
 const platform=computed(()=>officialRoute&&staff.session?.official===true&&staff.session.role==='admin');
 const nav=[{id:'dashboard',label:'概览看板',icon:Grid},{id:'orders',label:'订单管理',icon:Tickets},{id:'products',label:'商品管理',icon:Goods},{id:'banners',label:'俱乐部广告位管理',icon:Picture},{id:'players',label:'打手管理',icon:UserFilled},{id:'users',label:'成员管理',icon:User},{id:'refunds',label:'退款售后',icon:Service},{id:'withdrawals',label:'收益管理',icon:CreditCard},{id:'ranking',label:'广告位管理',icon:Sort},{id:'clubs',label:'俱乐部管理',icon:Grid},{id:'switches',label:'开关管理',icon:Operation}];
 const legacyPages:Record<string,string>={customers:'players',applications:'players',settlements:'orders',settings:'dashboard'};
-const initialPage=location.hash.slice(1)||'dashboard';
+const defaultPage=officialRoute?'users':'dashboard';
+const initialPage=location.hash.slice(1)||defaultPage;
 const page=ref(legacyPages[initialPage]||initialPage);
 const switches=ref<PlatformSwitches|null>(null);
 const savingSwitch=ref(false);
@@ -57,17 +59,20 @@ let refreshTimer:ReturnType<typeof setTimeout>;
 const isAdmin=computed(()=>staff.session?.role==='admin');
 const isViewer=computed(()=>staff.session?.role==='viewer');
 const icpBeian=computed(()=>settings.value?.icpBeian||(import.meta.env.VITE_ICP_BEIAN||'').trim());
-const canFinance=computed(()=>['admin','finance'].includes(staff.session?.role||''));
-const canDispatch=computed(()=>['admin','customer_service'].includes(staff.session?.role||''));
+const canFinance=computed(()=>!officialRoute&&['admin','finance'].includes(staff.session?.role||''));
+const canDispatch=computed(()=>!officialRoute&&['admin','customer_service'].includes(staff.session?.role||''));
 const canBrowseProducts=computed(()=>isAdmin.value||isViewer.value);
-const canBrowseFinance=computed(()=>!!staff.session?.official&&(canFinance.value||isViewer.value));
-const availableNav=computed(()=>nav.filter(n=>(platform.value||!['users','clubs','switches','ranking'].includes(n.id))&&(n.id!=='banners'||isAdmin.value)&&(n.id!=='products'||canBrowseProducts.value)&&(n.id!=='withdrawals'||canBrowseFinance.value||isAdmin.value)));
+const canBrowseFinance=computed(()=>!officialRoute&&(canFinance.value||isViewer.value));
+const platformPages=['users','ranking','clubs','switches','withdrawals'];
+const availableNav=computed(()=>officialRoute
+  ?platform.value?platformPages.map(id=>nav.find(n=>n.id===id)!):[]
+  :nav.filter(n=>!['users','clubs','switches','ranking'].includes(n.id)&&(n.id!=='banners'||isAdmin.value)&&(n.id!=='products'||canBrowseProducts.value)&&(n.id!=='withdrawals'||canBrowseFinance.value||isAdmin.value)));
 const pageLabel=computed(()=>nav.find(n=>n.id===page.value)?.label||'概览看板');
 const pendingRefunds=computed(()=>orders.value.filter(o=>o.refundStatus==='pending'));
 const pendingWithdrawalsCount=ref(0);
 const pendingUnassignedCount=computed(()=>dashboard.value?.unassigned??orders.value.filter(o=>o.status==='waiting'&&!refundFrozen(o)).length);
-const pendingApplicationsCount=computed(()=>isAdmin.value?(dashboard.value?.pendingApplications??pendingApplications.value.length):0);
-const pendingClubsCount=computed(()=>platform.value?(page.value==='clubs'?clubs.value.filter(c=>c.status==='pending').length:dashboard.value?.pendingClubs??0):0);
+const pendingApplicationsCount=computed(()=>isAdmin.value&&!officialRoute?(dashboard.value?.pendingApplications??pendingApplications.value.length):0);
+const pendingClubsCount=computed(()=>platform.value?clubs.value.filter(c=>c.status==='pending').length:0);
 const pendingRefundsCount=computed(()=>canFinance.value?(dashboard.value?.refundPending??pendingRefunds.value.length):0);
 const totalTodoCount=computed(()=>(canDispatch.value?pendingUnassignedCount.value:0)+pendingApplicationsCount.value+pendingClubsCount.value+pendingRefundsCount.value+(canFinance.value&&canBrowseFinance.value?pendingWithdrawalsCount.value:0));
 const clubReviewRequest=ref(0);
@@ -149,19 +154,20 @@ function normalizeAdminHomePath(){
     history.replaceState(null,'',`${home}${location.search}${location.hash}`);
   }
 }
-function navigate(id:string){notification.value?.hide();clubFilter.value='all';normalizeAdminHomePath();mobileSidebarOpen.value=false;page.value=id;location.hash=id;query.value='';gameFilter.value='all';statusFilter.value='all';serviceFilter.value='all';memberFilter.value='all';acceptanceFilter.value='all';currentPage.value=1;}
-function onHash(){const raw=location.hash.slice(1)||'dashboard',id=legacyPages[raw]||raw;if(availableNav.value.some(n=>n.id===id)){if(id!==raw)navigate(id);else page.value=id;}else navigate('dashboard');}
+function navigate(id:string){if(staff.session&&!availableNav.value.some(n=>n.id===id))id=defaultPage;notification.value?.hide();clubFilter.value='all';normalizeAdminHomePath();mobileSidebarOpen.value=false;page.value=id;location.hash=id;query.value='';gameFilter.value='all';statusFilter.value='all';serviceFilter.value='all';memberFilter.value='all';acceptanceFilter.value='all';currentPage.value=1;}
+function onHash(){const raw=location.hash.slice(1)||defaultPage,id=legacyPages[raw]||raw;if(availableNav.value.some(n=>n.id===id)){if(id!==raw)navigate(id);else page.value=id;}else navigate(defaultPage);}
 let catalogLoadedAt=0,refreshAgain=false,refreshVisibleAgain=false,adminMounted=false;
 async function load(silent=false,visibleOnly=false){
   if(refreshing.value){if(!visibleOnly)refreshAgain=true;else refreshVisibleAgain=true;return;}
   refreshing.value=true;if(!silent)loading.value=true;let requestSession:object|null=null;
   try{
     if(!staff.session||(officialRoute&&!platform.value))return;
-    requestSession=staff.session;const resources=adminRefreshResources(page.value,!visibleOnly);
+    requestSession=staff.session;
+    const resources=platform.value?[]:adminRefreshResources(page.value,!visibleOnly);
     if(orderDrawer.value||customerDrawer.value||progressDrawer.value){if(!resources.includes('orders'))resources.push('orders');if(progressDrawer.value){if(!resources.includes('applications'))resources.push('applications');if(!resources.includes('users'))resources.push('users');}}
     const updates:Promise<()=>void>[]=[];
     const request=<T,>(promise:Promise<T>,apply:(value:T)=>void)=>updates.push(promise.then(value=>()=>apply(value)));
-    const refreshCatalog=!catalogLoadedAt||!silent||Date.now()-catalogLoadedAt>=CATALOG_TTL_MS;
+    const refreshCatalog=!officialRoute&&(!catalogLoadedAt||!silent||Date.now()-catalogLoadedAt>=CATALOG_TTL_MS);
     if(refreshCatalog){request(api.games(),value=>games.value=value);request(api.settings(),value=>settings.value=value);}
     if(resources.includes('orders'))request(api.orders({scope:'all'}),value=>orders.value=value);
     const rosterRevision=memberRevision;
@@ -174,7 +180,7 @@ async function load(silent=false,visibleOnly=false){
     if(platform.value&&page.value==='switches'&&!savingSwitch.value)request(api.platformSwitches(),value=>{
       if(!switches.value||value.revision>=switches.value.revision)switches.value=value;
     });
-    if(platform.value&&page.value==='clubs')request(api.adminClubs(),value=>clubs.value=value);
+    if(platform.value)request(api.adminClubs(),value=>clubs.value=value);
     if(platform.value&&page.value==='users')request(api.users(),value=>{if(rosterRevision===memberRevision)registeredUsers.value=value;});
     if(resources.includes('applications'))request(api.applications(),value=>applications.value=value);
     const apply=await Promise.all(updates);if(staff.session!==requestSession)return;
@@ -190,7 +196,7 @@ watch(()=>staff.session,session=>{
   memberDetailsFor.value=null;
   adminProducts.value=[]; productRevision++;
   if(session&&adminMounted){
-    if(!availableNav.value.some(n=>n.id===page.value))navigate('dashboard');
+    if(!availableNav.value.some(n=>n.id===page.value))navigate(defaultPage);
     void load();
   }
 });
@@ -304,9 +310,9 @@ function exportCsv(){
 }
 function openMobile(){window.open(`${import.meta.env.BASE_URL}../mobile/#/pages/index/index`,'_blank');}
 function doSearch(){navigate('orders');query.value=globalSearch.value;globalSearch.value='';}
-onMounted(async()=>{normalizeAdminHomePath();sidebarViewport.addEventListener('change',onSidebarViewportChange);window.addEventListener('keydown',onSidebarKeydown);try{api.settings().then(v=>settings.value=v).catch(()=>{});await staff.restore();if(staff.session)await load();}catch(e){loadError.value=e instanceof Error?e.message:'服务暂时无法连接';}finally{authReady.value=true;}
+onMounted(async()=>{normalizeAdminHomePath();sidebarViewport.addEventListener('change',onSidebarViewportChange);window.addEventListener('keydown',onSidebarKeydown);try{api.settings().then(v=>settings.value=v).catch(()=>{});await staff.restore();if(staff.session){if(!availableNav.value.some(n=>n.id===page.value))navigate(defaultPage);await load();}}catch(e){loadError.value=e instanceof Error?e.message:'服务暂时无法连接';}finally{authReady.value=true;}
   // Preserve the requested tab through login. The session watcher checks the actual role before loading it.
-  if(staff.session&&!availableNav.value.some(n=>n.id===page.value))navigate('dashboard');
+  if(staff.session&&!availableNav.value.some(n=>n.id===page.value))navigate(defaultPage);
   if(staff.session&&location.hash.slice(1)!==page.value)navigate(page.value);
   adminMounted=true;scheduleRefresh();document.addEventListener('visibilitychange',onVisibilityChange);window.addEventListener('hashchange',onHash);window.addEventListener('storage',onStorage);});
 function onStorage(e:StorageEvent){if(e.key==='stellar-club:database:v1')load(true);}
@@ -319,13 +325,12 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
   <div v-else-if="officialRoute&&!platform" class="auth-loading"><p>此账号没有官方管理权限。</p><el-button @click="staff.logout()">切换账号</el-button></div>
   <div v-else class="admin-app" :class="{'sidebar-collapsed':sidebarCollapsed}">
     <button v-if="mobileSidebarOpen" class="sidebar-backdrop" aria-label="关闭菜单遮罩" @click="mobileSidebarOpen=false"/>
-    <aside id="admin-sidebar" class="sidebar" :class="{collapsed:sidebarCollapsed,open:mobileSidebarOpen}"><button class="sidebar-close" aria-label="关闭菜单" @click="mobileSidebarOpen=false"><el-icon><Close/></el-icon></button><div class="brand" :title="staff.session.clubName||CLUB_NAME"><span class="brand-symbol">✳</span><div>{{staff.session.clubName||CLUB_NAME}}<small>{{workspaceTitle}}</small></div></div><div class="nav-caption">运营管理 <span v-if="staff.session.clubNo" class="club-identifier">ID {{staff.session.clubNo}}</span></div><nav><button v-for="n in availableNav" :key="n.id" :aria-label="n.label" :title="n.label" :class="{active:page===n.id}" @click="navigate(n.id)"><el-icon><component :is="n.icon"/></el-icon><span>{{n.label}}</span><span v-if="n.id==='orders'&&canDispatch&&pendingUnassignedCount" class="todo-badge">{{pendingUnassignedCount}}</span><span v-if="n.id==='players'&&pendingApplicationsCount" class="todo-badge">{{pendingApplicationsCount}}</span><span v-if="n.id==='clubs'&&pendingClubsCount" class="todo-badge">{{pendingClubsCount}}</span><span v-if="n.id==='refunds'&&pendingRefundsCount" class="todo-badge">{{pendingRefundsCount}}</span><span v-if="n.id==='withdrawals'&&canFinance&&pendingWithdrawalsCount" class="todo-badge">{{pendingWithdrawalsCount}}</span></button></nav><div class="sidebar-bottom"><div class="staff-card" title="当前管理账号"><div class="staff-avatar">{{staff.session?.name.slice(0,1)||'管'}}</div><div><strong>{{staff.session?.name}}<span>{{staff.session?roleLabels[staff.session.role]:''}}</span></strong></div></div></div></aside>
-    <div class="main-shell"><header class="top-header"><div class="breadcrumb"><button class="sidebar-toggle" :aria-label="sidebarToggleLabel" :title="sidebarToggleLabel" :aria-expanded="sidebarExpanded" aria-controls="admin-sidebar" @click="toggleSidebar"><el-icon><Expand v-if="isCompactViewport||sidebarCollapsed"/><Fold v-else/></el-icon></button><span>{{workspaceTitle}}</span><el-icon><ArrowRight/></el-icon><strong>{{pageLabel}}</strong></div><div class="header-actions"><div class="global-search"><el-icon><Search/></el-icon><input v-model="globalSearch" placeholder="搜索订单号、客户或成员" @keyup.enter="doSearch"/><kbd>↵</kbd></div><span class="environment"><i/> {{acceptanceMode?'内部验收':httpMode?'服务工作台':'模拟环境'}}</span><el-popover ref="notification" placement="bottom-end" :width="320" trigger="click" @show="load(true,true)"><template #reference><button class="notification-button" aria-label="查看待办提醒"><el-icon><Bell/></el-icon><span v-if="totalTodoCount" class="bell-todo-badge">{{totalTodoCount>99?'99+':totalTodoCount}}</span></button></template><div class="notification-panel"><strong>待办事项</strong><div class="notification-list"><button v-if="canDispatch" type="button" class="notification-item" @click="navigate('orders');statusFilter='waiting'"><span>待分配订单</span><span v-if="pendingUnassignedCount" class="todo-badge">{{pendingUnassignedCount}}</span><span v-else class="cell-muted">0</span></button><button v-if="isAdmin" type="button" class="notification-item" @click="navigate('players');memberFilter='onboarding'"><span>待审打手入驻</span><span v-if="pendingApplicationsCount" class="todo-badge">{{pendingApplicationsCount}}</span><span v-else class="cell-muted">0</span></button><button v-if="platform" type="button" class="notification-item" @click="openPendingClubs"><span>待审俱乐部入驻</span><span :class="pendingClubsCount?'todo-badge':'cell-muted'">{{pendingClubsCount}}</span></button><button v-if="canFinance" type="button" class="notification-item" @click="navigate('refunds')"><span>待审核退款</span><span v-if="pendingRefundsCount" class="todo-badge">{{pendingRefundsCount}}</span><span v-else class="cell-muted">0</span></button><button v-if="canFinance&&canBrowseFinance" type="button" class="notification-item" @click="navigate('withdrawals')"><span>待付款提现</span><span v-if="pendingWithdrawalsCount" class="todo-badge">{{pendingWithdrawalsCount}}</span><span v-else class="cell-muted">0</span></button></div></div></el-popover><button class="header-avatar" aria-label="管理账号信息" title="管理账号信息" @click="roleDialog=true">{{staff.session?.name.slice(0,1)||'管'}}</button></div></header>
+    <aside id="admin-sidebar" class="sidebar" :class="{collapsed:sidebarCollapsed,open:mobileSidebarOpen}"><button class="sidebar-close" aria-label="关闭菜单" @click="mobileSidebarOpen=false"><el-icon><Close/></el-icon></button><div class="brand" :title="officialRoute?'君茂后台':staff.session.clubName||CLUB_NAME"><span class="brand-symbol">✳</span><div>{{officialRoute?'君茂后台':staff.session.clubName||CLUB_NAME}}<small>{{workspaceTitle}}</small></div></div><div class="nav-caption">运营管理 <span v-if="!officialRoute&&staff.session.clubNo" class="club-identifier">ID {{staff.session.clubNo}}</span></div><nav><button v-for="n in availableNav" :key="n.id" :aria-label="n.label" :title="n.label" :class="{active:page===n.id}" @click="navigate(n.id)"><el-icon><component :is="n.icon"/></el-icon><span>{{n.label}}</span><span v-if="n.id==='orders'&&canDispatch&&pendingUnassignedCount" class="todo-badge">{{pendingUnassignedCount}}</span><span v-if="n.id==='players'&&pendingApplicationsCount" class="todo-badge">{{pendingApplicationsCount}}</span><span v-if="n.id==='clubs'&&pendingClubsCount" class="todo-badge">{{pendingClubsCount}}</span><span v-if="n.id==='refunds'&&pendingRefundsCount" class="todo-badge">{{pendingRefundsCount}}</span><span v-if="n.id==='withdrawals'&&canFinance&&pendingWithdrawalsCount" class="todo-badge">{{pendingWithdrawalsCount}}</span></button></nav><div class="sidebar-bottom"><div class="staff-card" title="当前管理账号"><div class="staff-avatar">{{staff.session?.name.slice(0,1)||'管'}}</div><div><strong>{{staff.session?.name}}<span>{{staff.session?roleLabels[staff.session.role]:''}}</span></strong></div></div></div></aside>
+    <div class="main-shell"><header class="top-header"><div class="breadcrumb"><button class="sidebar-toggle" :aria-label="sidebarToggleLabel" :title="sidebarToggleLabel" :aria-expanded="sidebarExpanded" aria-controls="admin-sidebar" @click="toggleSidebar"><el-icon><Expand v-if="isCompactViewport||sidebarCollapsed"/><Fold v-else/></el-icon></button><span>{{workspaceTitle}}</span><el-icon><ArrowRight/></el-icon><strong>{{pageLabel}}</strong></div><div class="header-actions"><div v-if="!officialRoute" class="global-search"><el-icon><Search/></el-icon><input v-model="globalSearch" placeholder="搜索订单号、客户或成员" @keyup.enter="doSearch"/><kbd>↵</kbd></div><span class="environment"><i/> {{acceptanceMode?'内部验收':httpMode?'服务工作台':'模拟环境'}}</span><el-popover ref="notification" placement="bottom-end" :width="320" trigger="click" @show="load(true,true)"><template #reference><button class="notification-button" aria-label="查看待办提醒"><el-icon><Bell/></el-icon><span v-if="totalTodoCount" class="bell-todo-badge">{{totalTodoCount>99?'99+':totalTodoCount}}</span></button></template><div class="notification-panel"><strong>待办事项</strong><div class="notification-list"><button v-if="canDispatch" type="button" class="notification-item" @click="navigate('orders');statusFilter='waiting'"><span>待分配订单</span><span v-if="pendingUnassignedCount" class="todo-badge">{{pendingUnassignedCount}}</span><span v-else class="cell-muted">0</span></button><button v-if="isAdmin&&!officialRoute" type="button" class="notification-item" @click="navigate('players');memberFilter='onboarding'"><span>待审打手入驻</span><span v-if="pendingApplicationsCount" class="todo-badge">{{pendingApplicationsCount}}</span><span v-else class="cell-muted">0</span></button><button v-if="platform" type="button" class="notification-item" @click="openPendingClubs"><span>待审俱乐部入驻</span><span :class="pendingClubsCount?'todo-badge':'cell-muted'">{{pendingClubsCount}}</span></button><button v-if="canFinance" type="button" class="notification-item" @click="navigate('refunds')"><span>待审核退款</span><span v-if="pendingRefundsCount" class="todo-badge">{{pendingRefundsCount}}</span><span v-else class="cell-muted">0</span></button><button v-if="canFinance&&canBrowseFinance" type="button" class="notification-item" @click="navigate('withdrawals')"><span>待付款提现</span><span v-if="pendingWithdrawalsCount" class="todo-badge">{{pendingWithdrawalsCount}}</span><span v-else class="cell-muted">0</span></button></div></div></el-popover><button class="header-avatar" aria-label="管理账号信息" title="管理账号信息" @click="roleDialog=true">{{staff.session?.name.slice(0,1)||'管'}}</button></div></header>
     <div v-if="!httpMode" class="demo-bar"><div><span class="demo-badge">DEMO</span> {{acceptanceMode?'内部验收：数据保存在服务器独立测试库，两端共享；收付款均为模拟。':'演示模式：所有收付款均为模拟，数据仅保存在当前浏览器。'}}</div><button @click="openMobile">打开 H5 联动体验 <el-icon><TopRight/></el-icon></button></div>
     <main class="main-content" v-loading="loading">
-      <el-alert v-if="!staff.session.official&&page==='products'" type="info" title="独立收款尚未开通，已上架商品仅供浏览。" :closable="false"/>
       <el-alert v-if="staff.session.clubStatus==='paused'" type="warning" title="俱乐部已暂停营业。请继续处理已有订单及售后。" :closable="false"/><el-alert v-if="isViewer" title="只读浏览账号：当前仅拥有所列页面的查看权限，不支持执行任何编辑、审批或资金操作。" type="info" show-icon :closable="false" style="margin-bottom:16px"/><el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false"><el-button link @click="load()">重新加载</el-button></el-alert>
-      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',banners:'设置本俱乐部主页的轮播图片及跳转内容。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，按俱乐部查看打手、订单和收益。',ranking:'管理小程序和 H5 首页的商品卡、俱乐部和陪玩广告位，每类最多 5 个。',switches:'管理全平台的功能开关，修改后立即生效。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'&&page!=='ranking'&&page!=='banners'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
+      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',banners:'设置本俱乐部主页的轮播图片及跳转内容。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，管理分佣与收款资料。',withdrawals:officialRoute?'核算平台收益与合作俱乐部服务报酬。':'核算俱乐部与陪玩之间的服务报酬。',ranking:'管理小程序和 H5 首页的商品卡、俱乐部和陪玩广告位，每类最多 5 个。',switches:'管理全平台的功能开关，修改后立即生效。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'&&page!=='ranking'&&page!=='banners'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
 
       <template v-if="page==='dashboard' && dashboard">
         <div class="stats-grid"><div class="stat-card revenue-card"><div class="stat-head">今日实收（元）<div class="stat-icon green"><el-icon><CreditCard/></el-icon></div></div><div class="stat-value"><span>¥</span>{{compactMoney(dashboard.todayRevenue)}}</div><div class="stat-foot"><span class="stat-note">已扣除已完成退款</span><span class="tiny-chart">▁▂▁▃▂▅▄▆▅█</span></div></div><div class="stat-card"><div class="stat-head">今日新增订单<div class="stat-icon purple"><el-icon><Tickets/></el-icon></div></div><div class="stat-value">{{dashboard.todayOrders}}<small>笔</small></div><div class="stat-foot"><span class="stat-chip purple-chip">{{dashboard.liveOrders}} 笔服务流转中</span><button @click="navigate('orders')">查看订单 <el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">在线成员<div class="stat-icon blue"><el-icon><UserFilled/></el-icon></div></div><div class="stat-value">{{dashboard.onlinePlayers}}<small>/ {{dashboard.totalPlayers}} 人</small></div><div class="stat-foot"><span class="stat-chip green-chip"><i/> {{dashboard.availablePlayers}} 位可立即接单</span><button @click="navigate('players')"><el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">待处理售后<div class="stat-icon orange"><el-icon><Service/></el-icon></div></div><div class="stat-value">{{dashboard.refundPending}}<small>笔</small></div><div class="stat-foot"><span class="stat-note">及时回应，安心服务</span><button class="orange-link" @click="navigate('refunds')">去处理 <el-icon><ArrowRight/></el-icon></button></div></div></div>
@@ -342,8 +347,8 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
 
       <ProductDesk v-else-if="page==='products'&&canBrowseProducts" :products="adminProducts" :games="games" :readonly="!isAdmin" @saved="productSaved"/>
       <ClubBannerPanel v-else-if="page==='banners'&&isAdmin" @expired="clearWorkspace"/>
-      <WalletOverview v-else-if="page==='withdrawals'&&canBrowseFinance" :show-platform-profit="platform" :pending-withdrawals="pendingWithdrawalsCount" :readonly="!canFinance" @expired="clearWorkspace" @pending-count="pendingWithdrawalsCount=$event" />
-      <ClubReports v-else-if="page==='withdrawals'&&isAdmin" own section="revenue" @expired="clearWorkspace"/>
+      <ClubReports v-else-if="page==='withdrawals'&&platform" show-platform-profit section="revenue" :clubs="clubs" @expired="clearWorkspace"/>
+      <WalletOverview v-else-if="page==='withdrawals'&&canBrowseFinance" :pending-withdrawals="pendingWithdrawalsCount" :readonly="!canFinance" @expired="clearWorkspace" @pending-count="pendingWithdrawalsCount=$event" />
       <HomeRankingPanel v-else-if="page==='ranking'&&platform" @expired="clearWorkspace" />
       <PlatformSwitchPanel v-else-if="page==='switches'&&platform" :state="switches" :saving="savingSwitch" :error="!!loadError" @change="updateMiniIosVisibility"/>
       <ClubDesk v-else-if="page==='clubs'&&platform" :key="clubReviewRequest" v-model:filter="clubFilter" :clubs="clubs" @reload="load(true,true)" @expired="clearWorkspace" />
@@ -362,6 +367,7 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
         </el-table>
       </section>
       <template v-else-if="page==='players'">
+        <ClubDefaultCommission v-if="isAdmin" @expired="clearWorkspace"/>
         <div class="summary-strip">
           <div><span>打手及申请人</span><strong>{{allMembers.length}}</strong></div>
           <div><span>已入驻</span><strong>{{allMembers.filter(member=>member.profile).length}}</strong></div>

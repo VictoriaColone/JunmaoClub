@@ -31,6 +31,20 @@ public class PaymentService {
             return map("channel", channel, "enabled", unavailable == null, "message", unavailable == null ? "可用" : unavailable);
         }).toList();
     }
+    private void verifyInvitee(Order order,Actor actor){
+        services.lockInvitee(order.preferredPlayerId,actor.id(),order.serviceType,order.gameId,order.clubId);
+        if(!order.selfOperated){
+            var cert=catalog.certificate(order.preferredPlayerId,order.clubId,order.serviceType,order.gameId);
+            require(cert!=null&&order.platformBps!=null&&cert.commissionBps>=order.platformBps,409,"指定成员的佣金条件已经变化，请重新下单");
+        }
+    }
+    private void verifyPaymentClub(Order order){
+        var club=services.activeClub(order.clubId);
+        if(!order.selfOperated){
+            require(club.payoutConfigured,409,"该俱乐部合作结算资料尚未配置，暂不可支付");
+            require(order.platformBps!=null&&order.platformBps<=order.commissionBps,409,"订单结算比例待核对，请重新下单");
+        }
+    }
     @Transactional public Map<String,Object> create(Actor actor,String orderId,Map<String,Object> body,String requestKey){
         return create(actor, orderId, body, requestKey, null);
     }
@@ -47,8 +61,7 @@ public class PaymentService {
         require(requestKey!=null&&requestKey.matches("[A-Za-z0-9_-]{8,80}"),400,"需要有效的 Idempotency-Key");
         if (virtualRequested) virtualGateway().serializeRecharge(actor.id());
         Order o=orders.lock(Inputs.identifier(orderId));require(o!=null,404,"订单不存在");require(o.bossId.equals(actor.id()),403,"只能支付自己的订单");
-        require(Actor.OFFICIAL.equals(o.clubId),409,"该俱乐部尚未接通独立收款，暂不可支付");
-        if("unpaid".equals(o.status))services.activeClub(o.clubId);
+        if("unpaid".equals(o.status))verifyPaymentClub(o);
         Payment prior=db.paymentRequest(actor.id(),requestKey);
         if(prior!=null){
             require(prior.orderId.equals(o.id)&&prior.channel.equals(channel),409,"请求号已经用于其他支付");
@@ -66,7 +79,7 @@ public class PaymentService {
         if(o.productId!=null){Product product=catalog.lockProduct(o.productId);require(product!=null&&product.active,409,"商品已下架或不存在");}
         if(o.preferredPlayerId!=null){
             require(o.productId!=null,409,"请使用平台商品重新发起指定招募");
-            services.lockInvitee(o.preferredPlayerId,actor.id(),o.serviceType,o.gameId,o.clubId);
+            verifyInvitee(o,actor);
         }
         Payment active=db.payments(o.id).stream().filter(p->Set.of("creating","pending","unknown").contains(p.status)).findFirst().orElse(null);
         if (virtualRequested && active != null && channel.equals(active.channel)) {
@@ -223,7 +236,9 @@ public class PaymentService {
     private void acceptInTransaction(Payment expected,PaymentGateway.VerifiedPayment payment){verifySource(payment,expected.channel,expected.id);tx.executeWithoutResult(s->acceptVerified(payment));}
     private void markClosed(Payment p){tx.executeWithoutResult(s->{orders.lock(p.orderId);Payment current=db.lockPayment(p.id);if(!Set.of("paid","late_paid","duplicate_paid").contains(current.status)){current.status="closed";current.clientParams=null;current.updatedAt=clock.millis();db.updatePayment(current);}});}
     public boolean processRefund(String id){
-        Refund refund=db.refundRequest(id);if(refund==null||!refund.status.equals("processing"))return true;Payment p=db.payment(refund.paymentId);PaymentGateway gateway=gateway(p.channel);require(gateway.configured(),503,"退款渠道未配置");
+        Refund refund=db.refundRequest(id);if(refund==null||!refund.status.equals("processing"))return true;
+        require(db.clubSettlement(refund.orderId)==null,409,"俱乐部报酬已付款，渠道退款须人工核对");
+        Payment p=db.payment(refund.paymentId);PaymentGateway gateway=gateway(p.channel);require(gateway.configured(),503,"退款渠道未配置");
         if (WechatVirtualPaymentGateway.CHANNEL.equals(p.channel)) return processVirtualRefund(p,refund);
         PaymentGateway.RefundStatus state=gateway.refund(refund,p);if(!"refunded".equals(state.state()))return false;
         settleVerifiedRefund(refund,state);
@@ -241,8 +256,7 @@ public class PaymentService {
             Order order = orders.lock(snapshot.orderId);
             Payment current = db.lockPayment(snapshot.id);
             if ("paid".equals(current.status)) return null;
-            require(Actor.OFFICIAL.equals(order.clubId),409,"本俱乐部不支持金币支付");
-            services.activeClub(order.clubId);
+            verifyPaymentClub(order);
             require(Set.of("pending","unknown").contains(current.status) && "unpaid".equals(order.status)
                 && order.expiresAt > clock.millis(), 409, "订单已关闭或金币扣款结果需要财务核对");
             require(order.expiresAt > clock.millis() + 30_000, 409, "剩余支付时间不足，订单将关闭或进入财务核对");
@@ -256,7 +270,7 @@ public class PaymentService {
                 var product = catalog.lockProduct(order.productId);
                 require(product != null && product.active, 409, "商品已下架或不存在");
             }
-            if (order.preferredPlayerId != null) services.lockInvitee(order.preferredPlayerId, actor.id(), order.serviceType, order.gameId, order.clubId);
+            if (order.preferredPlayerId != null) verifyInvitee(order,actor);
             boolean retry = "unknown".equals(current.status);
             var claim = virtual.claimDebit(current, clientIp);
             current.status = "unknown";
@@ -463,6 +477,7 @@ public class PaymentService {
         });
     }
     private void applyRefund(Order order, Refund refund, String channelRefundId) {
+        require(db.clubSettlement(order.id)==null,409,"俱乐部报酬已付款，退款冲账须人工核对");
         refund.status = "refunded";
         refund.channelRefundId = channelRefundId;
         db.updateRefund(refund);

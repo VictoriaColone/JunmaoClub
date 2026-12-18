@@ -25,7 +25,7 @@
     "/v1/auth/staff/club-applications": {
       "post": {
         "summary": "俱乐部管理后台未登录时提交入驻申请",
-        "description": "仅供后台登录页使用。浏览器须携带受信任的 Origin。",
+        "description": "仅供后台登录页使用。浏览器须携带受信任的 Origin。平台统一收款，申请人登记服务报酬收款账户和默认成员抽佣。银行卡信息完整填写或留空，微信及支付宝二维码可各提交一张，至少一种方式有效。",
         "security": [],
         "parameters": [
           {
@@ -379,7 +379,7 @@
     "/v1/admin/clubs/reports/{section}": {
       "get": {
         "summary": "平台查询打手、订单或收益列表",
-        "description": "仅限官方管理员。打手列表按店铺与成员去重，打手列表只接受 all 来源。 每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围。",
+        "description": "仅限官方管理员。打手列表按店铺与成员去重，打手列表只接受 all 来源。每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围。收益报表可按俱乐部及上海自然日截止日期筛选已完成订单。",
         "security": [
           {
             "StaffCookie": []
@@ -413,6 +413,13 @@
               "type": "string",
               "description": "俱乐部内部 ID，省略时查询全部"
             },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "cutoffDate",
+            "schema": { "type": "string", "format": "date" },
+            "description": "仅收益报表支持。按订单完成时间筛选，上海时间截止到所选日期当天结束。",
             "required": false,
             "in": "query"
           },
@@ -580,7 +587,7 @@
     },
     "/v1/admin/clubs/{id}": {
       "patch": {
-        "summary": "官方管理员审核、调整平台抽佣、暂停营业、恢复营业或清退第三方俱乐部",
+        "summary": "官方管理员审核、调整平台抽佣、设置自营属性、停止运营、恢复运营或清退第三方俱乐部",
         "security": [
           {
             "StaffCookie": []
@@ -626,7 +633,93 @@
             }
           }
         ],
-        "description": "不能操作官方俱乐部。已入驻且营业或暂停的俱乐部可单独提交 platformBps 和 expectedPlatformBps 调整抽佣，原比例已变更返回 409。待审核可通过或拒绝，已暂停可恢复，未结束的订单与售后阻止清退。清退撤销后台会话且不可恢复。"
+        "description": "不能变更内置官方俱乐部。已入驻俱乐部可单独提交 platformBps 和 expectedPlatformBps 调整抽佣，或提交 selfOperated 设置财务属性，既有订单保留快照。待审核可通过或拒绝，已暂停可恢复，未结束的订单与售后阻止清退。"
+      }
+    },
+    "/v1/admin/clubs/{id}/payout": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "summary": "官方管理员查看俱乐部收款资料",
+        "security": [{ "StaffCookie": [] }],
+        "responses": {
+          "200": { "description": "收款方式详细信息，查看记审计", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Envelope" } } } },
+          "403": { "description": "权限不足" }
+        }
+      },
+      "patch": {
+        "summary": "官方管理员更新俱乐部收款资料",
+        "security": [{ "StaffCookie": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClubPayoutInput" } } } },
+        "responses": {
+          "200": { "description": "已更新" },
+          "400": { "description": "收款资料不完整或图片无效" },
+          "403": { "description": "权限不足" }
+        }
+      }
+    },
+    "/v1/admin/club-default-commission": {
+      "get": {
+        "summary": "本店管理员读取默认成员抽佣",
+        "security": [{ "StaffCookie": [] }],
+        "responses": { "200": { "description": "返回 defaultCommissionBps" }, "403": { "description": "权限不足" } }
+      },
+      "patch": {
+        "summary": "本店管理员调整新成员默认抽佣",
+        "security": [{ "StaffCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["defaultCommissionBps"], "properties": { "defaultCommissionBps": { "type": "integer", "minimum": 0, "maximum": 10000 } } } } }
+        },
+        "responses": { "200": { "description": "默认抽佣更新成功" }, "403": { "description": "权限不足" }, "409": { "description": "比例与平台抽佣不相容" } }
+      }
+    },
+    "/v1/admin/clubs/reports/revenue/{orderId}/settle": {
+      "post": {
+        "summary": "官方管理员确认已向合作俱乐部结算单笔服务报酬",
+        "security": [{ "StaffCookie": [] }],
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["amount"], "properties": {
+            "amount": { "type": "integer", "minimum": 1, "description": "已实际支付的该单未结报酬全额，整数分" },
+            "reference": { "type": "string", "description": "人工付款凭证号" }
+          } } } }
+        },
+        "responses": { "200": { "description": "人工付款确认已记录" }, "403": { "description": "权限不足" }, "409": { "description": "订单未满足结算条件或金额不符" } }
+      }
+    },
+    "/v1/admin/clubs/reports/revenue/batch-settle": {
+      "post": {
+        "summary": "官方管理员批量登记向同一合作俱乐部的实际付款",
+        "description": "按选定截止日期及明确勾选的订单批量登记已完成付款。服务端逐单核验归属、日期、金额、渠道与售后状态，整批在同一事务处理。请求编号和完整内容共同用于幂等重试；付款凭证在单笔及批次间统一去重。",
+        "security": [{ "StaffCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false,
+            "required": ["clubId", "cutoffDate", "orders", "requestId"],
+            "properties": {
+              "clubId": { "type": "string" },
+              "cutoffDate": { "type": "string", "format": "date", "description": "上海时区，包含所选日" },
+              "orders": {
+                "type": "array", "minItems": 1, "maxItems": 100,
+                "items": { "type": "object", "additionalProperties": false, "required": ["orderId","amount"],
+                  "properties": { "orderId": { "type": "string" }, "amount": { "type": "integer", "minimum": 1, "description": "该笔完整未结金额（分）" } }
+                }
+              },
+              "reference": { "type": "string", "maxLength": 100, "description": "本批人工付款凭证号" },
+              "requestId": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" }
+            }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "批次登记结果或原幂等回执，含 batchId、clubId、amount、orderCount、settledAt、reference" },
+          "400": { "description": "日期、订单列表或其他参数无效" },
+          "403": { "description": "仅官方管理员可办理" },
+          "409": { "description": "订单或流水、金额、归属、日期、收款资料或核验状态冲突；本批不产生部分结算" }
+        }
       }
     },
     "/v1/auth/phone/channels": {
@@ -9058,7 +9151,7 @@
     "/v1/wallet": {
       "get": {
         "summary": "本人钱包：真实余额与模拟收入分离",
-        "description": "balance 为 pending 与 available 之和。virtualPending 为已记账的小程序金币订单待渠道核验收入。virtualHolding 是 pending 中已通过渠道核验、仍在时限或售后冻结中的金币收入。simulation 为模拟收入。普通微信实付订单确认完成且无售后暂停时，成员报酬立即计入 available。holdHours 保留为兼容字段，值为 0。virtualHoldDays 是金币订单自确认完成起的最少等待天数（3 天）。金币订单须同时达到该时限、微信结算资金核验足额且无售后暂停，方计入 available。银行卡脱敏，verification 区分 verified 与 manual_required，附最近 200 笔提现和 100 条流水。金额为整数分。",
+        "description": "钱包汇总并返回各订单所属俱乐部的 clubs 余额明细。成员报酬独立于平台对俱乐部的人工结算，H5 已验真完单可提，金币订单须核验覆盖成员报酬的渠道到账。售后暂停或提现冻结的收入不可提取。提现只能使用所选俱乐部账户中可提金额。银行卡脱敏。提现及流水附俱乐部标识，金额为整数分。",
         "responses": {
           "200": {
             "description": "成功",
@@ -9073,6 +9166,18 @@
                         "data": {
                           "type": "object",
                           "properties": {
+                            "clubs": {
+                              "type": "array",
+                              "items": { "type": "object", "properties": {
+                                "clubId": { "type": "string" },
+                                "clubName": { "type": "string" },
+                                "balance": { "type": "integer" },
+                                "available": { "type": "integer" },
+                                "pending": { "type": "integer" },
+                                "frozen": { "type": "integer" },
+                                "settled": { "type": "integer" }
+                              } }
+                            },
                             "wechatQrConfigured": {
                               "type": "boolean",
                               "description": "成员是否已配置微信收款码。钱包不返回图片。"
@@ -9965,7 +10070,7 @@
     "/v1/wallet/withdrawals": {
       "post": {
         "summary": "幂等申请提现并原子冻结",
-        "description": "支持 bank（默认，要求本人已核验银行卡）与 wechat_qr（提现到微信，要求本人在钱包或管理员在成员管理中已配置微信收款二维码，无需绑定银行卡或用户端前置开通）。",
+        "description": "按所选俱乐部隔离冻结与提现，未传 clubId 时为内置官方俱乐部。支持 bank（本人已核验银行卡）与 wechat_qr（本人已配置收款二维码）。",
         "responses": {
           "200": {
             "description": "成功",
@@ -10091,6 +10196,7 @@
                     "minimum": 100,
                     "maximum": 5000000
                   },
+                  "clubId": { "type": "string", "default": "official", "description": "提现资金所属俱乐部内部 ID" },
                   "password": {
                     "type": "string",
                     "minLength": 1,
@@ -10234,8 +10340,8 @@
     },
     "/v1/admin/wallet/overview": {
       "get": {
-        "summary": "官方管理员、财务和只读员工查看自营平台收益及打手收益来源",
-        "description": "只读。平台收益按已完成订单的真实收款扣除已退款金额及成员报酬计算。打手收益状态覆盖余额、提现中及已提现。金额单位为分。",
+        "summary": "本店管理员、财务和只读员工查看俱乐部及成员收益",
+        "description": "只读，按后台会话的 clubId 限定范围。合作俱乐部已结、待结、成员报酬和俱乐部余额使用所属订单快照与真实结算记录。成员提现由本店管理员或财务处理。金额单位为分。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
           { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "const": "staff" } },
@@ -10243,7 +10349,7 @@
         ],
         "responses": {
           "200": {
-            "description": "平台、全体打手汇总及分页明细",
+            "description": "本店收益及本店成员钱包分页明细",
             "content": { "application/json": { "schema": { "allOf": [
               { "$ref": "#/components/schemas/Envelope" },
               { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/WalletFinanceOverview" } } }
@@ -10258,7 +10364,7 @@
     "/v1/admin/wallet/virtual-settlement": {
       "get": {
         "summary": "管理员和财务查看小程序金币自动对账进度",
-        "description": "只读。订单确认完成后系统自动核验微信虚拟支付结算。结算资金核验足额且至少满 3 天后，未被售后暂停的报酬可提现。凭证金额和成员报酬单位为分，时间为 Unix 毫秒。",
+        "description": "仅官方后台查看平台支付渠道对账。订单完成后先核验足额成员报酬，成员余额即可解冻。合作订单继续核验全额俱乐部应收报酬，供官方独立确认俱乐部付款。金额单位为分，时间为 Unix 毫秒。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
           { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "const": "staff" } }
@@ -10278,7 +10384,7 @@
     },
     "/v1/admin/withdrawals": {
       "get": {
-        "summary": "管理员或财务查看最近200笔真实提现",
+        "summary": "本店管理员、财务或只读员工查看本店最近200笔真实提现",
         "description": "",
         "responses": {
           "200": {
@@ -11821,9 +11927,11 @@
           "username": {
             "type": "string"
           },
-          "merchantId": {
-            "type": "string"
-          },
+          "selfOperated": { "type": "boolean", "description": "自营财务属性，权限仍按俱乐部账号归属" },
+          "defaultCommissionBps": { "type": "integer", "minimum": 0, "maximum": 10000 },
+          "bankConfigured": { "type": "boolean" },
+          "wechatQrConfigured": { "type": "boolean" },
+          "alipayQrConfigured": { "type": "boolean" },
           "ownerId": {
             "type": "string"
           },
@@ -11837,7 +11945,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 10000,
-            "description": "约定的平台抽佣比例，单位为基点。首次通过或单独调整时填写。调整不改变既有订单，不启用收款。"
+            "description": "约定的平台抽佣比例，单位为基点。首次通过或单独调整时填写。调整不改变既有订单。"
           },
           "createdAt": {
             "type": "integer"
@@ -11854,7 +11962,8 @@
           "name",
           "ownerName",
           "username",
-          "password"
+          "password",
+          "defaultCommissionBps"
         ],
         "properties": {
           "name": {
@@ -11880,19 +11989,33 @@
             "maxLength": 72,
             "description": "包含字母和数字，最多 72 字节。仅用于新主理人登录。"
           },
-          "merchantId": {
-            "type": "string",
-            "pattern": "^([0-9]{6,20})?$",
-            "description": "微信支付商户号，仅登记。禁止提交证书和密钥。"
-          }
+          "defaultCommissionBps": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "本店新成员默认抽佣比例，单位为基点" },
+          "bankName": { "type": ["string", "null"] },
+          "bankHolder": { "type": ["string", "null"] },
+          "bankCard": { "type": ["string", "null"], "writeOnly": true },
+          "wechatQr": { "type": ["string", "null"], "writeOnly": true, "description": "JPG/PNG data URL" },
+          "alipayQr": { "type": ["string", "null"], "writeOnly": true, "description": "JPG/PNG data URL" }
         }
+      },
+      "ClubPayoutInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bankName": { "type": ["string", "null"] },
+          "bankHolder": { "type": ["string", "null"] },
+          "bankCard": { "type": ["string", "null"], "writeOnly": true },
+          "wechatQr": { "type": ["string", "null"], "writeOnly": true },
+          "alipayQr": { "type": ["string", "null"], "writeOnly": true }
+        },
+        "description": "完整提交当前收款方式，至少一种有效。"
       },
       "ReviewClub": {
         "type": "object",
         "additionalProperties": false,
         "oneOf": [
-          { "required": ["status"], "not": { "required": ["expectedPlatformBps"] } },
-          { "required": ["platformBps", "expectedPlatformBps"], "not": { "required": ["status"] } }
+          { "required": ["status"], "not": { "anyOf": [{ "required": ["expectedPlatformBps"] }, { "required": ["selfOperated"] }] } },
+          { "required": ["platformBps", "expectedPlatformBps"], "not": { "anyOf": [{ "required": ["status"] }, { "required": ["selfOperated"] }] } },
+          { "required": ["selfOperated"], "not": { "anyOf": [{ "required": ["status"] }, { "required": ["platformBps"] }, { "required": ["expectedPlatformBps"] }] } }
         ],
         "properties": {
           "status": {
@@ -11904,6 +12027,7 @@
               "removed"
             ]
           },
+          "selfOperated": { "type": "boolean" },
           "expectedPlatformBps": {
             "type": "integer",
             "minimum": 0,
@@ -11914,7 +12038,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 10000,
-            "description": "约定的平台抽佣比例，单位为基点。首次通过或单独调整时填写。调整不改变既有订单，不启用收款。"
+            "description": "约定的平台抽佣比例，单位为基点。首次通过或单独调整时填写。调整不改变既有订单。"
           }
         }
       },
@@ -12002,8 +12126,14 @@
               },
               "clubProfit": {
                 "type": "integer",
-                "format": "int64"
+                "format": "int64",
+                "description": "俱乐部扣除平台抽佣、成员报酬后的收益"
               },
+              "clubReceivable": { "type": "integer", "format": "int64", "description": "合作俱乐部应收报酬，含成员报酬" },
+              "clubUnsettled": { "type": "integer", "format": "int64", "description": "平台尚未结算给合作俱乐部的报酬合计" },
+              "clubSettled": { "type": "integer", "format": "int64", "description": "平台已确认支付给合作俱乐部的报酬合计" },
+              "settlementEligibleCount": { "type": "integer", "format": "int64" },
+              "settlementEligibleAmount": { "type": "integer", "format": "int64" },
               "totalCount": {
                 "type": "integer",
                 "format": "int64"
@@ -12191,8 +12321,14 @@
           },
           "clubProfit": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "俱乐部扣除平台抽佣、成员报酬后的收益"
           },
+          "clubReceivable": { "type": ["integer", "null"], "format": "int64", "description": "合作俱乐部应收服务报酬（含成员报酬）" },
+          "clubUnsettled": { "type": ["integer", "null"], "format": "int64" },
+          "clubSettled": { "type": "integer", "format": "int64" },
+          "settlementEligible": { "type": "boolean" },
+          "settlementBlockReason": { "type": ["string", "null"] },
           "platformBps": {
             "description": "仅官方账号可见的下单时平台抽佣比例，单位为基点",
             "type": "integer",
@@ -12225,11 +12361,18 @@
               "orderNet": { "type": "integer", "format": "int64", "minimum": 0 },
               "memberCost": { "type": "integer", "format": "int64", "minimum": 0 },
               "profit": { "type": "integer", "format": "int64" },
+              "clubReceivable": { "type": "integer", "format": "int64" },
+              "clubUnsettled": { "type": "integer", "format": "int64" },
+              "clubSettled": { "type": "integer", "format": "int64" },
               "sources": { "type": "array", "items": { "type": "object", "properties": {
                 "source": { "$ref": "#/components/schemas/PaymentOrigin" },
                 "amount": { "type": "integer", "format": "int64", "description": "该渠道订单原金额合计" },
                 "orderNet": { "type": "integer", "format": "int64" },
-                "memberCost": { "type": "integer", "format": "int64" }
+                "memberCost": { "type": "integer", "format": "int64" },
+                "profit": { "type": "integer", "format": "int64" },
+                "clubReceivable": { "type": "integer", "format": "int64" },
+                "clubUnsettled": { "type": "integer", "format": "int64" },
+                "clubSettled": { "type": "integer", "format": "int64" }
               } } }
             }
           },
@@ -12267,8 +12410,8 @@
         "type": "object",
         "required": ["holdHours", "virtualHoldDays", "receipts", "pendingOrders"],
         "properties": {
-          "holdHours": { "type": "integer", "const": 72, "description": "金币订单最早提现等待期的小时数" },
-          "virtualHoldDays": { "type": "integer", "const": 3, "description": "自订单确认完成起的完整天数" },
+          "holdHours": { "type": "integer", "const": 0, "description": "原等待期字段，渠道实际结算核验为准" },
+          "virtualHoldDays": { "type": "integer", "const": 0, "description": "原等待天数字段" },
           "receipts": { "type": "array", "items": {
             "type": "object", "required": ["id", "reference", "amount", "allocated", "remaining", "settledAt", "recordedAt"],
             "properties": {
@@ -12287,9 +12430,12 @@
               "orderId": { "type": "string" },
               "orderAmount": { "type": "integer", "format": "int64", "minimum": 0 },
               "memberAmount": { "type": "integer", "format": "int64", "minimum": 0 },
+              "clubAmount": { "type": "integer", "format": "int64", "minimum": 0, "description": "在成员金额之外需覆盖的合作俱乐部收益" },
+              "allocatedAmount": { "type": "integer", "format": "int64", "minimum": 0, "description": "该订单累计分配的渠道到账凭证金额" },
+              "requiredAmount": { "type": "integer", "format": "int64", "minimum": 0, "description": "覆盖该订单成员报酬及独立俱乐部应收差额所需总金额" },
               "memberCount": { "type": "integer", "minimum": 1 },
               "finishedAt": { "type": "integer", "format": "int64" },
-              "withdrawableAt": { "type": "integer", "format": "int64", "description": "订单确认完成后满 3 天的时间。达到此时间后仍须微信结算核验足额且无售后暂停才可提现" }
+              "withdrawableAt": { "type": "integer", "format": "int64", "description": "订单确认完成时间；实际渠道资金足额覆盖成员报酬后可提现" }
             }
           } }
         }
@@ -12468,6 +12614,7 @@
       "AccountProfile": {
         "type": "object",
         "properties": {
+          "walletEligible": { "type": "boolean", "description": "会员仍有钱包权益或历史余额时允许进入本人钱包" },
           "userId": {
             "type": "string"
           },

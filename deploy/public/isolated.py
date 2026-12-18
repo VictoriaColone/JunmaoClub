@@ -183,8 +183,8 @@ def api_locations(kind, domain, waf):
             rules += """
         proxy_set_header X-Client-Type h5;"""
 
-    def location(path, extra="", stream=False):
-        selector = "= " if path else "^~ "
+    def location(path, extra="", stream=False, prefix=False):
+        selector = "^~ " if prefix or not path else "= "
         timeout = 75 if stream else 30
         filtering = "\n        modsecurity on;" if waf else ""
         return f"""
@@ -197,7 +197,13 @@ def api_locations(kind, domain, waf):
     }}
 """
     if kind == "ops":
-        return location("admin/club-banners", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;") + location("")
+        payout_limits = "\n        client_max_body_size 128k;\n        client_body_buffer_size 128k;"
+        return (
+            location("admin/club-banners", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;")
+            + location("auth/staff/club-applications", payout_limits)
+            + location("admin/clubs/", payout_limits, prefix=True)
+            + location("")
+        )
     return (
         location("account/profile", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;")
         + location("players/events", "\n        proxy_buffering off;\n        limit_conn jm_connections 64;\n        limit_conn jm_streams 24;", True)

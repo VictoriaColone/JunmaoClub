@@ -7,11 +7,13 @@ import cn.normanclub.common.Inputs;
 import cn.normanclub.common.ServiceText;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
+import cn.normanclub.wallet.PayeeQrImage;
 import java.time.Clock;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,9 +26,10 @@ public class ClubService {
     private final Clock clock;
     private final AuditService audit;
     private final PresenceUpdates presence;
+    private final Crypto crypto;
 
-    public ClubService(ClubMapper clubs, StaffService staff, Clock clock, AuditService audit, PresenceUpdates presence) {
-        this.clubs=clubs;this.staff=staff;this.clock=clock;this.audit=audit;this.presence=presence;
+    public ClubService(ClubMapper clubs, StaffService staff, Clock clock, AuditService audit, PresenceUpdates presence, Crypto crypto) {
+        this.clubs=clubs;this.staff=staff;this.clock=clock;this.audit=audit;this.presence=presence;this.crypto=crypto;
     }
 
     private void platform(Actor actor) { actor.requireOfficial(); actor.roles("admin"); }
@@ -52,9 +55,10 @@ public class ClubService {
 
     @Transactional
     public Map<String,String> register(Map<String,Object> body) {
-        Inputs in=new Inputs(body,"name","ownerName","username","password","merchantId");
-        String merchant=in.optional("merchantId",32);
-        require(merchant.isEmpty()||merchant.matches("[0-9]{6,20}"),400,"请检查微信支付商户号");
+        Inputs in=new Inputs(body,"name","ownerName","username","password","defaultCommissionBps",
+            "bankName","bankHolder","bankCard","wechatQr","alipayQr");
+        int defaultCommissionBps=in.integer("defaultCommissionBps",0,10000);
+        var payout=readPayout(in,null);
         String name=Normalizer.normalize(in.text("name",2,40),Normalizer.Form.NFKC).strip().replaceAll("\\p{Zs}+"," ");
         ServiceText.check(name);
         String reservedName=name.toLowerCase(Locale.ROOT);
@@ -64,7 +68,7 @@ public class ClubService {
         clubs.lockNumberSeries();
         String number=nextOrdinaryNumber(clubs.lastOrdinaryNumber());
         try {
-            clubs.insert(id,number,name,reservedName,Crypto.sha256(receipt),merchant.isEmpty()?null:merchant,clock.millis());
+            clubs.insert(id,number,name,reservedName,Crypto.sha256(receipt),defaultCommissionBps,payout,clock.millis());
         } catch (DuplicateKeyException error) {
             throw new ApiException(409,"俱乐部名称已被占用");
         }
@@ -82,15 +86,28 @@ public class ClubService {
     public void change(Actor actor, String id, Map<String,Object> body) {
         platform(actor);
         require(!Actor.OFFICIAL.equalsIgnoreCase(id),403,"不能变更官方俱乐部的状态或抽佣比例");
-        Inputs input=new Inputs(body,"status","platformBps","expectedPlatformBps");
+        Inputs input=new Inputs(body,"status","platformBps","expectedPlatformBps","selfOperated");
         var club=clubs.lock(Inputs.identifier(id));
         require(club!=null && id.equals(club.id),404,"俱乐部不存在");
         long now=clock.millis();
+        if(input.has("selfOperated")){
+            require(!input.has("status")&&!input.has("platformBps")&&!input.has("expectedPlatformBps"),
+                400,"请单独调整自营状态");
+            require("active".equals(club.status)||"paused".equals(club.status),409,"仅可调整已入驻俱乐部的自营状态");
+            boolean selfOperated=input.bool("selfOperated");
+            if(selfOperated!=club.selfOperated){
+                clubs.selfOperated(id,selfOperated,now);
+                audit.record(actor.name(),"调整俱乐部自营状态",id,selfOperated?"自营":"合作");
+                presence.changed();
+            }
+            return;
+        }
         if(!input.has("status")){
             require("active".equals(club.status)||"paused".equals(club.status),409,"仅可调整已入驻俱乐部的抽佣比例");
             int bps=input.integer("platformBps",0,10000);
             int expected=input.integer("expectedPlatformBps",0,10000);
             require(club.platformBps!=null && club.platformBps==expected,409,"抽佣比例已变化，请刷新后重试");
+            validatePlatformCommission(club,bps);
             if(bps!=expected){
                 clubs.terms(id,bps,now);
                 audit.record(actor.name(),"调整俱乐部抽佣比例",id,expected+" → "+bps+" 基点");
@@ -108,7 +125,9 @@ public class ClubService {
         };
         require(allowed,409,"俱乐部状态已变化，请刷新后重试");
         if(next.equals("active")&&club.status.equals("pending")){
-            clubs.terms(id,input.integer("platformBps",0,10000),now);
+            int bps=input.integer("platformBps",0,10000);
+            validatePlatformCommission(club,bps);
+            clubs.terms(id,bps,now);
             require(clubs.enable(id,club.ownerId)==1,409,"主理人账号不可用");
         }else require(!input.has("platformBps"),400,"仅审核入驻时填写约定比例");
         if(next.equals("rejected")){
@@ -117,6 +136,7 @@ public class ClubService {
         }
         if (next.equals("removed")) {
             require(clubs.outstanding(id)==0,409,"仍有未完结订单或售后，请先暂停营业并处理完毕");
+            require(!clubs.financialObligations(id),409,"仍有待结算俱乐部报酬或成员钱包余额，请先完成结算及付款");
             clubs.disable(id);
             clubs.revoke(id);
             clubs.closeApplications(id,now);
@@ -124,5 +144,84 @@ public class ClubService {
         require(clubs.change(id,next,now)==1,409,"状态未更新");
         audit.record(actor.name(),"俱乐部营业状态变更",id,club.status+" → "+next);
         presence.changed();
+    }
+
+    private void validatePlatformCommission(ClubMapper.Club club,int bps){
+        require(bps<=club.defaultCommissionBps,409,"平台抽佣不能高于俱乐部默认抽佣");
+        Integer min=clubs.minMemberCommission(club.id);
+        require(min==null||bps<=min,409,"平台抽佣不能高于俱乐部现有成员抽佣");
+    }
+
+    private ClubMapper.Payout readPayout(Inputs in,ClubMapper.Payout existing){
+        var payout=new ClubMapper.Payout();
+        String bankName=in.optional("bankName",80), holder=in.optional("bankHolder",80), card=in.optional("bankCard",32);
+        boolean anyBank=!bankName.isEmpty()||!holder.isEmpty()||!card.isEmpty();
+        if(anyBank){
+            require(bankName.length()>=2&&holder.length()>=2&&card.matches("[0-9]{6,32}"),400,"请完整填写银行名称、开户户名和银行账号");
+            require(bankName.codePoints().noneMatch(Character::isISOControl)&&holder.codePoints().noneMatch(Character::isISOControl),
+                400,"银行名称或开户户名格式有误");
+            payout.bankName=bankName;
+            payout.bankHolder=crypto.encrypt(holder);
+            payout.bankCard=crypto.encrypt(card);
+        }
+        payout.wechatQr=readQr(in,"wechatQr",existing==null?null:existing.wechatQr);
+        payout.alipayQr=readQr(in,"alipayQr",existing==null?null:existing.alipayQr);
+        require(anyBank||payout.wechatQr!=null||payout.alipayQr!=null,400,"请至少设置一种收款方式");
+        return payout;
+    }
+
+    private byte[] readQr(Inputs in,String field,byte[] existing){
+        String image=in.optional(field,PayeeQrImage.MAX_TEXT);
+        // Preserve the already validated image when only another payout field was changed.
+        return image.equals(PayeeQrImage.view(existing))?existing:PayeeQrImage.decodeEditable(image);
+    }
+
+    public record PayoutDetails(String bankName,String bankHolder,String bankCard,String wechatQr,String alipayQr) {
+        @Override public String toString(){return "PayoutDetails[redacted]";}
+    }
+
+    @Transactional
+    public PayoutDetails payout(Actor actor,String id){
+        platform(actor);
+        var payout=clubs.payout(Inputs.identifier(id));
+        require(payout!=null&&id.equals(payout.id),404,"俱乐部不存在");
+        audit.record(actor.name(),"查看俱乐部收款资料",id,"查看收款银行账户与收款二维码");
+        return new PayoutDetails(payout.bankName,payout.bankHolder==null?null:crypto.decrypt(payout.bankHolder),
+            payout.bankCard==null?null:crypto.decrypt(payout.bankCard),PayeeQrImage.view(payout.wechatQr),PayeeQrImage.view(payout.alipayQr));
+    }
+
+    @Transactional
+    public void updatePayout(Actor actor,String id,Map<String,Object> body){
+        platform(actor);
+        var club=clubs.lock(Inputs.identifier(id));
+        require(club!=null&&id.equals(club.id),404,"俱乐部不存在");
+        var payout=readPayout(new Inputs(body,"bankName","bankHolder","bankCard","wechatQr","alipayQr"),clubs.payout(id));
+        clubs.updatePayout(id,payout,clock.millis());
+        audit.record(actor.name(),"更新俱乐部收款资料",id,"保存收款银行账户与收款二维码设置");
+        presence.changed();
+    }
+
+    private ClubMapper.Club editableClub(Actor actor,boolean lock){
+        actor.roles("admin");
+        require(actor.clubId()!=null,403,"当前账号未关联俱乐部");
+        var club=lock?clubs.lock(actor.clubId()):clubs.find(actor.clubId());
+        require(club!=null&&Set.of("active","paused").contains(club.status),403,"俱乐部未入驻或已停用");
+        return club;
+    }
+
+    public Map<String,Integer> defaultCommission(Actor actor){
+        return Map.of("defaultCommissionBps",editableClub(actor,false).defaultCommissionBps);
+    }
+
+    @Transactional
+    public Map<String,Integer> updateDefaultCommission(Actor actor,Map<String,Object> body){
+        var club=editableClub(actor,true);
+        int bps=new Inputs(body,"defaultCommissionBps").integer("defaultCommissionBps",0,10000);
+        require(club.platformBps==null||bps>=club.platformBps,409,"俱乐部默认抽佣不能低于平台抽佣");
+        if(bps!=club.defaultCommissionBps){
+            clubs.defaultCommission(club.id,bps,clock.millis());
+            audit.record(actor.name(),"调整俱乐部默认抽佣",club.id,club.defaultCommissionBps+" → "+bps+" 基点");
+        }
+        return Map.of("defaultCommissionBps",bps);
     }
 }

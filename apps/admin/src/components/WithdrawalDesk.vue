@@ -104,7 +104,7 @@ function beforeClose(done:()=>void){if(!busy.value)done();}
    <div><span>累计已付款</span><strong>{{totals.paidCount}} <small>笔 · ¥{{money(totals.paidAmount)}}</small></strong></div>
    <div><span>已拒绝</span><strong>{{totals.rejectedCount}} <small>笔</small></strong></div>
   </div>
-  <el-alert title="这里仅管理真实钱包提现。平台不会自动划款；请先点击查看收款码或账户完成人工转账，再点击「确认已付款」；如不予打款请点击「拒绝」退回余额。" type="info" :closable="false" show-icon/>
+  <el-alert title="本俱乐部财务负责陪玩报酬付款。请先查看收款码或银行卡完成人工转账，再点击「确认已付款」；拒绝申请将退回本店陪玩余额。" type="info" :closable="false" show-icon/>
   <section class="panel">
    <div class="withdrawal-tools">
     <el-input v-model="query" clearable placeholder="搜索提现号、成员、收款方式或尾号" aria-label="搜索提现"/>

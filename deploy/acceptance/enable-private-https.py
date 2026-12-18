@@ -78,6 +78,42 @@ server {
         proxy_cookie_flags ~^norman- secure;
         proxy_redirect http://127.0.0.1:8088/ https://preview.veteranclub.icu:8443/;
     }
+    location = /api/v1/auth/staff/club-applications {
+        client_max_body_size 128k;
+        client_body_buffer_size 128k;
+        proxy_pass http://127.0.0.1:8088;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1:8088;
+        proxy_set_header Connection "";
+        # Translate only this exact private origin after rejecting all others.
+        # Existing backend CSRF/session checks remain in effect.
+        proxy_set_header Origin $norman_preview_upstream_origin;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Proto "";
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 75s;
+        proxy_buffering off;
+        proxy_cookie_flags ~^norman- secure;
+        proxy_redirect http://127.0.0.1:8088/ https://preview.veteranclub.icu:8443/;
+    }
+    location ^~ /api/v1/admin/clubs/ {
+        client_max_body_size 128k;
+        client_body_buffer_size 128k;
+        proxy_pass http://127.0.0.1:8088;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1:8088;
+        proxy_set_header Connection "";
+        # Translate only this exact private origin after rejecting all others.
+        # Existing backend CSRF/session checks remain in effect.
+        proxy_set_header Origin $norman_preview_upstream_origin;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Proto "";
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 75s;
+        proxy_buffering off;
+        proxy_cookie_flags ~^norman- secure;
+        proxy_redirect http://127.0.0.1:8088/ https://preview.veteranclub.icu:8443/;
+    }
     location / {
         proxy_pass http://127.0.0.1:8088;
         proxy_http_version 1.1;

@@ -25,21 +25,29 @@ export interface HomeRanking {revision:number;slots:Array<RankingOption|null>}
 export interface ClubMembership {clubId:string;clubName:string;gameId:string;serviceType:ServiceType;available:boolean}
 export interface OperatingClub extends ClubOption {
   status:'pending'|'rejected'|'active'|'paused'|'removed'; ownerName:string; username:string;
-  merchantId?:string; platformBps?:number; createdAt:number; playerCount:number; productCount:number;
+  platformBps?:number; defaultCommissionBps?:number; selfOperated?:boolean;
+  bankConfigured?:boolean; wechatQrConfigured?:boolean; alipayQrConfigured?:boolean;
+  createdAt:number; playerCount:number; productCount:number;
 }
+export interface ClubPayout {bankName:string|null;bankHolder:string|null;bankCard:string|null;wechatQr:string|null;alipayQr:string|null}
+export interface ClubDefaultCommission {defaultCommissionBps:number}
 export type ClubReportSection='players'|'orders'|'revenue';
 export type RevenueSource='h5'|'mini'|'unknown';
-export interface ClubReportFilters {clubId?:string;page:number;source:'all'|'h5'|'mini';q:string}
-export interface RevenueTotals {amount:number;orderNet:number;memberCost:number;clubProfit:number;platformProfit?:number;unpricedCount:number}
+export interface ClubReportFilters {clubId?:string;page:number;source:'all'|'h5'|'mini';q:string;cutoffDate?:string}
+export interface ClubBatchSettlementOrder {orderId:string;amount:number}
+export interface ClubBatchSettlementInput {clubId:string;cutoffDate:string;orders:ClubBatchSettlementOrder[];reference?:string;requestId:string}
+export interface ClubBatchSettlementResult {batchId:string;clubId:string;amount:number;orderCount:number;settledAt:number;reference?:string|null}
+export interface RevenueTotals {amount:number;orderNet:number;memberCost:number;clubProfit:number;platformProfit?:number;clubReceivable?:number;clubUnsettled?:number;clubSettled?:number;unpricedCount:number}
 export interface ClubReportRow {
   clubId:string;clubName:string;clubNo:string;
   playerId?:string;name?:string;hourly?:boolean;escort?:boolean;available?:boolean;joinedAt?:number;
   orderId?:string;productTitle?:string;bossName?:string;playerName?:string;gameName?:string;serviceType?:ServiceType;
   status?:OrderStatus;refundStatus?:RefundStatus;amount?:number;paidAt?:number;createdAt?:number;
   source?:RevenueSource;platformBps?:number;finishedAt?:number;orderNet?:number;memberCost?:number;clubProfit?:number;platformProfit?:number;
+  selfOperated?:boolean;clubReceivable?:number;clubUnsettled?:number;clubSettled?:number;settlementEligible?:boolean;settlementBlockReason?:string;
 }
 export interface ClubReport {items:ClubReportRow[];page:number;pageSize:number;totalCount:number;totals?:RevenueTotals}
-export interface ClubApplicationInput {name:string;ownerName:string;username:string;password:string;merchantId?:string}
+export interface ClubApplicationInput extends ClubPayout {name:string;ownerName:string;username:string;password:string;defaultCommissionBps:number}
 export interface Product { clubId?:string; clubNo?:string; checkoutEnabled?:boolean; id:string; userId:string|null; playerId:string|null; sellerType?:'club'|'member'; sellerName:string; gameId:string; serviceType:ServiceType; title:string; description:string; price:number; task?:string; active:boolean; createdAt:number }
 export type ProductCreate = Pick<Product,'gameId'|'serviceType'|'title'|'price'> & Partial<Pick<Product,'description'>> & {requestId?:string};
 export type ProductUpdate = Partial<Pick<Product,'title'|'description'|'price'|'active'>>;
@@ -63,7 +71,7 @@ export interface WechatSandboxPayment { attemptId:string; mode:'short_series_goo
 export interface WechatSandboxPaymentStatus { attemptId:string; status:'pending'|'paid'|'closed'|'refunded' }
 export interface Game { id: string; name: string; short: string; color: string; tagline: string; regions: string[] }
 export interface Player { gender?:MemberGender; memberships?:ClubMembership[]; id: string; userId: string; name: string; subtitle: string; gameIds: string[]; tags: string[]; rating: number; completed: number; price: number; commissionBps?:number; color: string; avatar: string; available: boolean; busy?:boolean; approved: boolean; qualifications: ServiceType[]; qualificationGames?: Partial<Record<ServiceType,string[]>>; bio: string }
-export interface AccountProfile { userId: string; nickname: string; avatar: string; defaultWechat?: string; escort: { gender?:MemberGender; name?:string; avatar: string; bio: string; voiceUrl?:string; voiceDurationMs?:number } | null }
+export interface AccountProfile { userId: string; nickname: string; avatar: string; defaultWechat?: string; walletEligible?:boolean; escort: { gender?:MemberGender; name?:string; avatar: string; bio: string; voiceUrl?:string; voiceDurationMs?:number } | null }
 export interface AccountProfileInput { expectedUserId: string; nickname?: string; avatar?: string; defaultWechat?: string; escort?: { gender?:MemberGender; avatar?: string; bio?: string; voicePcm?:string } }
 export type EscortProfile = Pick<Player,'memberships'|'id'|'name'|'gameIds'|'qualifications'|'qualificationGames'|'available'|'bio'> & { gender?:MemberGender; following?:boolean; busy: boolean; avatarUrl: string; voiceUrl?:string; voiceDurationMs?:number };
 export interface ClubUser { id:string; name:string; playerId?:string }
@@ -101,20 +109,23 @@ export interface Dashboard { todayRevenue: number; todayOrders: number; liveOrde
 export interface Wallet { total: number; pending: number; settled: number; available: number; orders: Order[]; settlements: Settlement[] }
 export type WithdrawalChannel='bank'|'wechat_qr';
 export type WithdrawalStatus='pending'|'paid'|'rejected';
-export interface Withdrawal {id:string;playerId:string;playerName:string;channel?:WithdrawalChannel;amount:number;status:WithdrawalStatus;bankName:string;lastFour:string;maskedHolder:string;reviewNote?:string;paymentReference?:string;paymentNote?:string;createdAt:number;updatedAt:number;paidAt?:number}
+export interface Withdrawal {id:string;playerId:string;playerName:string;clubId?:string;clubName?:string;channel?:WithdrawalChannel;amount:number;status:WithdrawalStatus;bankName:string;lastFour:string;maskedHolder:string;reviewNote?:string;paymentReference?:string;paymentNote?:string;createdAt:number;updatedAt:number;paidAt?:number}
 export interface WithdrawalPayeeDetails {channel?:WithdrawalChannel;holder?:string;bankName?:string;bankNumber?:string;playerName?:string;qrCode?:string;amount:number}
 export const withdrawalLabels:Record<WithdrawalStatus,string>={pending:'待付款',paid:'已付款',rejected:'已拒绝'};
 export interface WalletBank {bankName:string;lastFour:string;maskedHolder:string;updatedAt:number;verification:'manual_required'|'verified'}
 export interface WalletBankInput {holder:string;bankName:string;bankNumber:string;password:string;consent:boolean}
-export interface MemberWallet {total:number;balance?:number;pending:number;available:number;frozen:number;settled:number;simulation:number;virtualPending?:number;virtualHolding?:number;virtualHoldDays?:number;holdHours:number;wechatQrConfigured?:boolean;bank?:WalletBank;withdrawals:Withdrawal[];entries:{id:string;fundMode:'real'|'simulation'|'virtual_pending';kind:string;referenceId:string;amount:number;createdAt:number}[]}
+export interface MemberWalletBalance {total:number;balance?:number;pending:number;available:number;frozen:number;settled:number;simulation:number;virtualPending?:number;virtualHolding?:number}
+export interface MemberWalletClub extends MemberWalletBalance {clubId:string;clubName:string}
+export interface MemberWalletEntry {id:string;clubId?:string;clubName?:string;fundMode:'real'|'simulation'|'virtual_pending';kind:string;referenceId:string;amount:number;createdAt:number}
+export interface MemberWallet extends MemberWalletBalance {clubs?:MemberWalletClub[];virtualHoldDays?:number;holdHours:number;wechatQrConfigured?:boolean;bank?:WalletBank|null;withdrawals:Withdrawal[];entries:MemberWalletEntry[]}
 export interface WalletFunds { balance:number; withdrawing:number; withdrawn:number }
 export interface WalletMemberFunds extends WalletFunds { playerId:string; name:string; hasH5?:boolean;hasMini?:boolean;hasUnknown?:boolean }
 export interface AdminWalletOverview {
-  platform:{ amount:number; orderNet:number; memberCost:number; profit:number; sources?:{source:RevenueSource;amount:number;orderNet:number;memberCost:number}[] };
+  platform:{ amount:number; orderNet:number; memberCost:number; profit:number;clubReceivable?:number;clubUnsettled?:number;clubSettled?:number;sources?:{source:RevenueSource;amount:number;orderNet:number;memberCost:number;profit?:number;clubReceivable?:number;clubUnsettled?:number;clubSettled?:number}[] };
   members:WalletFunds & { sources?:(WalletFunds & {source:RevenueSource})[]; items:WalletMemberFunds[]; totalCount:number; page:number; pageSize:number };
 }
 export interface VirtualSettlementReceipt {id:string;reference:string;amount:number;allocated:number;remaining:number;settledAt:number;recordedAt:number}
-export interface VirtualSettlementOrder {orderId:string;orderAmount:number;memberAmount:number;memberCount:number;finishedAt:number;withdrawableAt:number}
+export interface VirtualSettlementOrder {orderId:string;orderAmount:number;memberAmount:number;memberCount:number;finishedAt:number;withdrawableAt:number;allocatedAmount?:number;requiredAmount?:number}
 export interface VirtualSettlementOverview {receipts:VirtualSettlementReceipt[];pendingOrders:VirtualSettlementOrder[];holdHours?:number;virtualHoldDays?:number}
 export interface WechatWalletRecharge {
   id:string;

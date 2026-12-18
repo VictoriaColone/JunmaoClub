@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -236,10 +237,11 @@ public class CatalogService {
         }
     }
     private Product displayProduct(Product product) {
-        product.checkoutEnabled=Actor.OFFICIAL.equals(product.clubId);
-        if(product.checkoutEnabled) product.sellerName="君茂电竞";
+        boolean official=Actor.OFFICIAL.equals(product.clubId);
+        product.checkoutEnabled=official||Boolean.TRUE.equals(db.checkoutEnabled(product.clubId));
+        if(official) product.sellerName="君茂电竞";
         product.task="";
-        if(product.checkoutEnabled) product.title=ClubBrand.catalogTitle(product.title);
+        if(official) product.title=ClubBrand.catalogTitle(product.title);
         return product;
     }
     public List<Product> adminProducts(Actor actor) {
@@ -343,20 +345,25 @@ public class CatalogService {
         audit.record(actor.name(),"提交入驻申请",a.id,club.name+" · "+game(gameId).get("name")+" · "+(type.equals("escort")?"护航资格":"组队资格"));
         return applicationView(a);
     }
-    @Transactional public Map<String,Object> review(Actor actor,String id,Map<String,Object> body){
+    @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> review(Actor actor,String id,Map<String,Object> body){
         actor.roles("admin");Inputs in=new Inputs(body,"status","score","note");String status=in.text("status",1,16);
         require(Set.of("assessment","approved","rejected").contains(status),400,"审核操作无效");
         String note=in.optional("note",500);
         var snapshot=db.application(Inputs.identifier(id));require(snapshot!=null,404,"申请不存在");
         actor.requireClub(snapshot.clubId);
-        activeClub(snapshot.clubId);
+        var club=db.lockActiveClub(snapshot.clubId);
+        require(club!=null&&club.id.equals(snapshot.clubId),409,"俱乐部当前未营业");
         // Account retirement closes applications under the same member lock.
         Profile p=db.lockProfile(snapshot.playerId);require(p!=null&&db.openAccount(p.userId)>0,404,"用户档案不存在");
         Application a=db.lockApplication(id);require(a!=null,404,"申请不存在");require(Set.of("pending","assessment").contains(a.status),409,"该申请已处理");require(strings(a.gameIds).size()==1,409,"考核申请需按游戏分别处理");
         if(status.equals("assessment"))require(a.status.equals("pending"),409,"已进入专项考核");
         if(status.equals("approved")){
             require(a.status.equals("assessment"),409,"需先通过资料审核");a.score=in.integer("score",60,100);
-            if(!actor.official())db.initSetting(a.clubId,p.id);
+            boolean firstInClub=db.qualifications(p.id).stream().noneMatch(q->q.clubId.equals(a.clubId));
+            if(firstInClub){
+                if(actor.official())p.commissionBps=club.defaultCommissionBps;
+                else db.initSetting(a.clubId,p.id,club.defaultCommissionBps);
+            }
             for(String game:strings(a.gameIds)){Qualification q=new Qualification();q.clubId=a.clubId;q.playerId=p.id;q.serviceType=a.serviceType;q.gameId=game;q.grantedAt=clock.millis();db.grant(q);}
             p.approved=true;List<String> games=new ArrayList<>(strings(p.gameIds));games.addAll(strings(a.gameIds));p.gameIds=encode(games.stream().distinct().toList());db.updateProfile(p);
         }else if(in.has("score"))a.score=in.integer("score",0,100);
@@ -367,11 +374,17 @@ public class CatalogService {
     }
     public Map<String,Object> availability(Actor actor,Map<String,Object> body){throw new ApiException(403,"接单状态由平台管理，用户不能修改");}
     @Transactional public Map<String,Object> updateProfile(Actor actor,String id,Map<String,Object> body){
-        actor.roles("admin");Inputs in=new Inputs(body,"available","approved","commissionBps");Profile p=db.lockProfile(Inputs.identifier(id));require(p!=null&&db.openAccount(p.userId)>0,404,"成员不存在");
+        actor.roles("admin");Inputs in=new Inputs(body,"available","approved","commissionBps");
+        var club=db.lockClubTerms(actor.clubId());
+        require(club!=null&&club.id.equals(actor.clubId()),409,"俱乐部未入驻或已停用");
+        Profile p=db.lockProfile(Inputs.identifier(id));require(p!=null&&db.openAccount(p.userId)>0,404,"成员不存在");
         var certs=db.qualifications(p.id).stream().filter(q->q.clubId.equals(actor.clubId())).toList();
         require(!certs.isEmpty(),404,"本俱乐部没有该成员");
         boolean available=in.has("available")?in.bool("available"):certs.getFirst().available;
         int bps=in.has("commissionBps")?in.integer("commissionBps",0,10000):certs.getFirst().commissionBps;
+        if(in.has("commissionBps") && !actor.official()){
+            require(club.platformBps==null||bps>=club.platformBps,409,"成员抽佣不能低于平台抽佣");
+        }
         if(in.has("approved")){
             require(!in.bool("approved")&&!(in.has("available")&&in.bool("available")),400,"必须通过入驻考核授予资格");
             db.revokeClub(actor.clubId(),p.id);

@@ -3,16 +3,15 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ArrowDown, ArrowUp, Refresh } from '@element-plus/icons-vue';
 import { ApiError, money, type AdminWalletOverview } from '@stellar/core';
 import { api, useStaff } from '../store';
-import VirtualSettlementDesk from './VirtualSettlementDesk.vue';
 import WithdrawalDesk from './WithdrawalDesk.vue';
 import ClubReports from './ClubReports.vue';
 
-const props = defineProps<{ pendingWithdrawals?: number; readonly?: boolean; showPlatformProfit?: boolean }>();
+const props = defineProps<{ pendingWithdrawals?: number; readonly?: boolean }>();
 const emit = defineEmits<{ expired: []; pendingCount: [count: number] }>();
 const staff = useStaff();
 const sections = computed(() => [
-  { id: 'platform', label: props.showPlatformProfit ? '平台收益' : '订单汇总' },
-  { id: 'members', label: '打手收益' },
+  { id: 'platform', label: '俱乐部收益' },
+  { id: 'members', label: '陪玩收益' },
 ] as const);
 const statuses = [
   { key: 'balance', label: '余额' },
@@ -23,7 +22,6 @@ const active = ref<(typeof sections.value)[number]['id']>('platform');
 const overview = ref<AdminWalletOverview | null>(null);
 const loading = ref(false);
 const loadError = ref('');
-const settlementOpen = ref(false);
 const revenueOpen = ref(false);
 const sources=computed(()=>{
   const summary=overview.value;
@@ -33,14 +31,13 @@ const sources=computed(()=>{
     const funds=summary?.members.sources?.find(row=>row.source===source);
     if(source==='unknown'&&!funds)return [];
     const orderNet=profit?.orderNet??0,memberCost=profit?.memberCost??0;
-    return [{source,label:labels[source],amount:profit?.amount??0,orderNet,memberCost,profit:orderNet-memberCost,
+    return [{source,label:labels[source],amount:profit?.amount??0,orderNet,memberCost,profit:profit?.profit??orderNet-memberCost,
       balance:funds?.balance??0,withdrawing:funds?.withdrawing??0,withdrawn:funds?.withdrawn??0}];
   });
 });
 const withdrawalsOpen = ref(false);
 const sectionLabel = computed(() => sections.value.find(s=>s.id===active.value)?.label);
-const showNet = computed(() => props.showPlatformProfit ||
-  (overview.value?.platform.amount==null && !!overview.value?.platform.orderNet));
+const showNet = computed(() => overview.value?.platform.amount==null && !!overview.value?.platform.orderNet);
 const deskPendingCount = ref<number | null>(null);
 const pendingCount = computed(() => deskPendingCount.value ?? props.pendingWithdrawals ?? 0);
 function onPendingCount(count: number) {
@@ -80,7 +77,6 @@ watch(() => staff.session, () => {
   active.value = 'platform';
   loadError.value = '';
   loading.value = false;
-  settlementOpen.value = false;
   revenueOpen.value = false;
   withdrawalsOpen.value = false;
   void load(1);
@@ -120,28 +116,33 @@ onUnmounted(() => {
       <template v-if="active==='platform'">
         <div v-if="overview" class="panel wallet-platform">
           <dl class="wallet-metrics">
-            <div v-if="props.showPlatformProfit" class="wallet-primary"><dt>平台收益</dt><dd>{{amount(overview.platform.profit)}}</dd></div>
-            <div :class="{'wallet-primary':!props.showPlatformProfit}">
-              <dt>{{showNet?'订单净额':'订单金额'}}</dt>
+            <div>
+              <dt>{{showNet?'订单净额':'订单总金额'}}</dt>
               <dd>{{amount(showNet?overview.platform.orderNet:overview.platform.amount??0)}}</dd>
             </div>
-            <div><dt>打手报酬</dt><dd>{{amount(overview.platform.memberCost)}}</dd></div>
+            <div class="wallet-primary"><dt>俱乐部余额</dt><dd>{{amount(overview.platform.profit)}}</dd></div>
+            <div><dt>陪玩报酬</dt><dd>{{amount(overview.platform.memberCost)}}</dd></div>
           </dl>
-          <table v-if="overview.platform.sources" class="source-table" :aria-label="props.showPlatformProfit?'平台收益来源':'订单来源'">
+          <dl v-if="overview.platform.clubReceivable!=null" class="wallet-metrics receipt-metrics">
+            <div><dt>应收</dt><dd>{{amount(overview.platform.clubReceivable)}}</dd></div>
+            <div><dt>待收</dt><dd>{{amount(overview.platform.clubUnsettled??0)}}</dd></div>
+            <div><dt>已收</dt><dd>{{amount(overview.platform.clubSettled??0)}}</dd></div>
+          </dl>
+          <table v-if="overview.platform.sources" class="source-table" aria-label="俱乐部收益来源">
             <thead><tr>
               <th scope="col">收益来源</th>
-              <th v-if="props.showPlatformProfit" scope="col">平台收益</th>
+              <th scope="col">俱乐部收益</th>
               <th scope="col">{{showNet?'订单净额':'订单金额'}}</th>
-              <th scope="col">打手报酬</th>
+              <th scope="col">陪玩报酬</th>
             </tr></thead>
             <tbody><tr v-for="row in sources.filter(item=>item.source!=='unknown')" :key="row.source">
               <th scope="row">{{row.label}}</th>
-              <td v-if="props.showPlatformProfit">{{amount(row.profit)}}</td>
+              <td>{{amount(row.profit)}}</td>
               <td>{{amount(showNet?row.orderNet:row.amount)}}</td>
               <td>{{amount(row.memberCost)}}</td>
             </tr></tbody>
           </table>
-          <p v-if="props.showPlatformProfit" class="wallet-note">自营订单按实付金额扣除已确认退款和打手报酬，收益未扣支付手续费。</p>
+          <p class="wallet-note">俱乐部收益按订单净额扣除约定平台分佣及陪玩报酬计算。平台向俱乐部结算与俱乐部向陪玩结算各自独立，按各自的实际付款记录列示。</p>
         </div>
 
         <div class="panel wallet-disclosure">
@@ -149,16 +150,7 @@ onUnmounted(() => {
             订单收益明细 <el-icon><component :is="revenueOpen?ArrowUp:ArrowDown"/></el-icon>
           </button>
           <div v-show="revenueOpen" id="wallet-revenue-details" class="wallet-disclosure-body">
-            <ClubReports v-if="revenueOpen" section="revenue" own :show-platform-profit="props.showPlatformProfit" @expired="emit('expired')"/>
-          </div>
-        </div>
-        <div class="panel wallet-disclosure">
-          <button type="button" :aria-expanded="settlementOpen" aria-controls="wallet-channel-progress"
-            @click="settlementOpen=!settlementOpen">
-            渠道对账进度 <el-icon><component :is="settlementOpen?ArrowUp:ArrowDown"/></el-icon>
-          </button>
-          <div v-show="settlementOpen" id="wallet-channel-progress" class="wallet-disclosure-body">
-            <VirtualSettlementDesk v-if="settlementOpen" />
+            <ClubReports v-if="revenueOpen" section="revenue" own @expired="emit('expired')"/>
           </div>
         </div>
       </template>
@@ -177,13 +169,13 @@ onUnmounted(() => {
                 <th scope="row">{{row.label}}</th><td v-for="{key} in statuses" :key="key">{{amount(row[key])}}</td>
               </tr></tbody>
             </table>
-            <p class="wallet-note">余额包含待解冻报酬。提交后的提现金额计入提现中，确认付款后计入已提现。</p>
+            <p class="wallet-note">余额包含待解冻报酬。H5 订单完成且核实实付后可提现，虚拟支付订单经渠道足额结算核验后可提现。俱乐部可用自有资金向陪玩付款，独立办理提现。</p>
           </div>
 
           <section class="panel wallet-member-table" aria-labelledby="wallet-member-heading">
-            <div class="panel-heading"><h2 id="wallet-member-heading">打手资金明细</h2></div>
+            <div class="panel-heading"><h2 id="wallet-member-heading">陪玩资金明细</h2></div>
             <table v-if="overview.members.items.length">
-              <thead><tr><th scope="col">打手</th><th scope="col">收益来源</th><th v-for="{key,label} in statuses" :key="key" scope="col">{{label}}</th></tr></thead>
+              <thead><tr><th scope="col">陪玩</th><th scope="col">收益来源</th><th v-for="{key,label} in statuses" :key="key" scope="col">{{label}}</th></tr></thead>
               <tbody>
                 <tr v-for="member in overview.members.items" :key="member.playerId">
                   <th scope="row">{{member.name}}</th>
@@ -192,9 +184,9 @@ onUnmounted(() => {
                 </tr>
               </tbody>
             </table>
-            <p v-else class="wallet-empty">暂无打手资金记录。</p>
+            <p v-else class="wallet-empty">暂无陪玩资金记录。</p>
             <div v-if="overview.members.totalCount>overview.members.pageSize" class="table-pagination">
-              <el-pagination aria-label="打手资金明细分页" :current-page="overview.members.page" :disabled="loading"
+              <el-pagination aria-label="陪玩资金明细分页" :current-page="overview.members.page" :disabled="loading"
                 :page-size="overview.members.pageSize" :total="overview.members.totalCount" :pager-count="5"
                 layout="prev, pager, next" background @current-change="load" />
             </div>
@@ -225,6 +217,7 @@ onUnmounted(() => {
 .wallet-loading,.wallet-empty{margin:0;padding:20px;color:var(--el-text-color-regular)}
 .wallet-platform{padding:20px}
 .wallet-metrics{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;margin:0}
+.receipt-metrics{margin-top:12px}
 .wallet-metrics>div{display:grid;align-content:center;gap:7px;padding:14px;border:1px solid var(--el-border-color-lighter);border-radius:10px}
 .wallet-metrics dt{color:var(--el-text-color-regular);font-size:13px;line-height:1.5}
 .wallet-metrics dd{margin:0;color:var(--el-text-color-primary);font-size:clamp(17px,2vw,26px);font-variant-numeric:tabular-nums;font-weight:700;overflow-wrap:anywhere}

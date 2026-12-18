@@ -20,6 +20,7 @@ public final class Rows {
     }
     public static class Order {
         @com.fasterxml.jackson.annotation.JsonIgnore public Integer platformBps;
+        @com.fasterxml.jackson.annotation.JsonIgnore public boolean selfOperated=true;
         public String clubName="君茂电竞"; public String clubId="official";
         public String id,productId,productTitle,bossId,bossName,gameId,gameName,region,serviceType,task;
         public String preferredPlayerId,preferredPlayerName,playerId,playerName,status,refundStatus,refundId,refundReason,refundReviewNote,note,paymentId,settlementId;
@@ -30,7 +31,13 @@ public final class Rows {
     public static class Member { public String orderId,playerId,name,settlementId;public int position;public Integer commissionBps; }
     public static class Event { public String id,orderId,actor,label,note;public long at; }
     public static class Audit { public String id,actor,action,target,detail;public long at; }
-    public static class Income { public String id,orderId,playerId,playerName,status,fundMode;public int amount;public long createdAt;public Long paidAt; }
+    public static class Income { public String id,orderId,clubId,playerId,playerName,status,fundMode;public int amount;public long createdAt;public Long paidAt; }
+    public static class ClubSettlement { public String orderId,clubId,batchId,paymentReference,settledBy;public int amount;public long settledAt; }
+    public static class ClubSettlementBatch {
+        public String id,clubId,cutoffDate,requestId,requestHash,paymentReference,settledBy;
+        public int orderCount;
+        public long amount,settledAt;
+    }
     public static class Payment { public String id,orderId,userId,channel,requestKey,currency,status,transactionId,merchantId,clientParams;public int amount;public long createdAt,updatedAt; }
     public static class Refund { public String id,orderId,paymentId,status,reason,reviewNote,channelRefundId;public int amount;public long createdAt;public Long reviewedAt; }
     public static class Task { public String id,type,aggregateId,state,lastError;public long runAt;public Long leaseUntil;public int attempts; }

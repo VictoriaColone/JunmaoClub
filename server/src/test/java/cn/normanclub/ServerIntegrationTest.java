@@ -1418,6 +1418,15 @@ class ServerIntegrationTest {
     @Autowired cn.normanclub.admin.ClubService clubs;
     @Autowired cn.normanclub.business.PublicOrderPool publicOrders;
 
+    private Map<String,Object> clubApplication(Map<String,Object> fields){
+        var input=map("defaultCommissionBps",2000,"bankName","测试银行","bankHolder","测试收款人","bankCard","6222020000000000");
+        input.putAll(fields);
+        return input;
+    }
+    private Map<String,String> registerClub(Map<String,Object> fields){
+        return clubs.register(clubApplication(fields));
+    }
+
     private static final String APPLY_CLUB="/v1/auth/staff/club-applications";
     private static final Map<String,String> GUEST=Map.of("Origin","http://127.0.0.1:4180",
         "X-Session-Audience","staff","X-Client-Type","h5");
@@ -1430,7 +1439,7 @@ class ServerIntegrationTest {
         var member=qualified("escort");
         String key=unique(),path="/v1/catalog/products?serviceType=hourly&query="+key;
         String username="rank_"+unique();
-        clubs.register(map("username",username,"ownerName","主理人","password",PASSWORD,"name","排序测试"+key));
+        registerClub(map("username",username,"ownerName","主理人","password",PASSWORD,"name","排序测试"+key));
         String club=authDb.staffByUsername(username).clubId;
         clubs.change(operator,club,map("status","active","platformBps",500));
         var empty=Collections.nCopies(5,null);
@@ -1560,7 +1569,7 @@ class ServerIntegrationTest {
         var web=Map.of("Cookie","norman-user-session="+login.token(),"X-CSRF-Token",login.csrf(),
             "Origin","http://127.0.0.1:4180","X-Client-Type","h5");
         var username="fans_"+unique();
-        clubs.register(map("username",username,"ownerName","主理人","password",PASSWORD,"name","关注测试"+unique()));
+        registerClub(map("username",username,"ownerName","主理人","password",PASSWORD,"name","关注测试"+unique()));
         var club=authDb.staffByUsername(username).clubId;
         var follow=map("clubId",club,"following",true,"expectedUserId",buyer.actor.id());
         var unfollow=map("clubId",club,"following",false,"expectedUserId",buyer.actor.id());
@@ -1674,7 +1683,7 @@ class ServerIntegrationTest {
         var member=qualified("escort");
         var buyer=rawUser();
         String username="banner_"+unique();
-        clubs.register(map("username",username,"ownerName","主理人","password",PASSWORD,"name","轮播测试"+unique()));
+        registerClub(map("username",username,"ownerName","主理人","password",PASSWORD,"name","轮播测试"+unique()));
         var club=authDb.staffByUsername(username).clubId;
         clubs.change(operator,club,map("status","active","platformBps",500));
         var manager=new Actor("b"+unique(),"主理人","admin",null,"","staff",false,club);
@@ -1741,16 +1750,128 @@ class ServerIntegrationTest {
         assertEquals(404,request("POST",APPLY_CLUB+"/status",map("receipt",Crypto.token()),GUEST).statusCode());
     }
 
+    @Test void clubPayoutDetailsAndDefaultCommissionHaveSeparatePermissions() throws Exception {
+        String username="payout_"+unique(),name="收款测试"+unique();
+        var body=map("name",name,"username",username,"ownerName","主理人","password",PASSWORD,"defaultCommissionBps",2400);
+        assertEquals(400,request("POST",APPLY_CLUB,body,GUEST).statusCode());
+        body.put("bankCard","6222020000000000");
+        assertEquals(400,request("POST",APPLY_CLUB,body,GUEST).statusCode());
+        body.put("bankName","测试银行");body.put("bankHolder","测试收款人");
+        var image=new java.awt.image.BufferedImage(64,64,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var png=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image,"PNG",png);
+        String qr="data:image/png;base64,"+Base64.getEncoder().encodeToString(png.toByteArray());
+        body.put("wechatQr",qr);body.put("alipayQr",qr);
+        assertEquals(200,request("POST",APPLY_CLUB,body,GUEST).statusCode());
+        String clubId=authDb.staffByUsername(username).clubId;
+        clubs.change(operator,clubId,map("status","active","platformBps",500));
+        var officialHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of()),true);
+        var clubHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",username,"password",PASSWORD),Map.of()),true);
+        String payout="/v1/admin/clubs/"+clubId+"/payout",defaults="/v1/admin/club-default-commission";
+        assertEquals(403,request("GET",payout,null,clubHeaders).statusCode());
+        assertEquals(403,request("PATCH",payout,map("bankName","测试"),clubHeaders).statusCode());
+        var details=data(request("GET",payout,null,officialHeaders));
+        assertEquals("6222020000000000",details.path("bankCard").asText());
+        assertTrue(details.path("wechatQr").asText().startsWith("data:image/jpeg;base64,"));
+        assertTrue(details.path("alipayQr").asText().startsWith("data:image/jpeg;base64,"));
+        var list=request("GET","/v1/admin/clubs",null,officialHeaders);
+        assertEquals(200,list.statusCode());
+        assertFalse(list.body().contains("6222020000000000"));
+        assertFalse(list.body().contains("data:image/"));
+        assertNotEquals("6222020000000000",jdbc.queryForObject("SELECT bank_card FROM operating_club WHERE id=?",String.class,clubId));
+        assertEquals(2400,data(request("GET",defaults,null,clubHeaders)).path("defaultCommissionBps").asInt());
+        assertEquals(200,request("PATCH",defaults,map("defaultCommissionBps",2700),clubHeaders).statusCode());
+        assertEquals(2700,data(request("GET",defaults,null,clubHeaders)).path("defaultCommissionBps").asInt());
+        assertEquals(409,request("PATCH",defaults,map("defaultCommissionBps",400),clubHeaders).statusCode());
+        assertEquals(403,request("PATCH","/v1/admin/clubs/"+clubId,map("selfOperated",true),clubHeaders).statusCode());
+        assertEquals(200,request("PATCH","/v1/admin/clubs/"+clubId,map("selfOperated",true),officialHeaders).statusCode());
+        assertTrue(clubs.list(operator).stream().anyMatch(c->c.id.equals(clubId)&&c.selfOperated));
+        assertEquals(403,request("GET","/v1/admin/clubs",null,clubHeaders).statusCode());
+        assertEquals(403,request("PATCH","/v1/admin/clubs/"+clubId,map("selfOperated",false),clubHeaders).statusCode());
+        assertEquals(200,request("PATCH","/v1/admin/clubs/"+clubId,map("selfOperated",false),officialHeaders).statusCode());
+        assertEquals(200,request("PATCH",payout,map("wechatQr",details.path("wechatQr").asText()),officialHeaders).statusCode());
+        var changed=data(request("GET",payout,null,officialHeaders));
+        assertTrue(changed.path("bankCard").isNull()||changed.path("bankCard").isMissingNode());
+        assertTrue(changed.path("alipayQr").isNull()||changed.path("alipayQr").isMissingNode());
+        assertEquals(details.path("wechatQr").asText(),changed.path("wechatQr").asText());
+        clubs.change(operator,clubId,map("status","removed"));
+    }
+
+    @Test void partnerClubMayPayMemberIndependentlyBeforePlatformSettlement() throws Exception {
+        String username="service_"+unique(),name="服务结算"+unique();
+        registerClub(map("name",name,"username",username,"ownerName","主理人","password",PASSWORD,"defaultCommissionBps",2400));
+        var staffRow=authDb.staffByUsername(username);
+        String clubId=staffRow.clubId;
+        clubs.change(operator,clubId,map("status","active","platformBps",500));
+        Actor manager=auth.authenticate(auth.staffLogin(username,PASSWORD,"192.0.2.212").token(),"staff",false);
+        var member=qualified("escort");
+        var application=catalog.apply(member.actor,map("clubId",staffRow.clubNo,"clubName",name,"serviceType","escort","gameIds",List.of("delta")));
+        catalog.review(manager,(String)application.get("id"),map("status","assessment"));
+        catalog.review(manager,(String)application.get("id"),map("status","approved","score",90));
+        catalog.updateProfile(manager,member.actor.playerId(),map("available",true));
+        assertEquals(2400,profiles.certificate(member.actor.playerId(),clubId,"escort","delta").commissionBps);
+        var item=catalog.createProduct(manager,map("gameId","delta","serviceType","escort","title","俱乐部服务","price",10000));
+        catalog.updateProduct(manager,item.id,map("active",true));
+        var buyer=user();
+        String oid=(String)orders.create(webActor(buyer.actor),map("productId",item.id,"gameId","delta","serviceType","escort","region","国服","contactPhone",buyer.phone,"quantity",1),unique()).get("id");
+        var payment=paid(buyer,orderDb.order(oid));
+        // Model a verified H5 capture in the isolated database, using the local gateway receipt.
+        jdbc.update("UPDATE payment_attempt SET channel='wechat' WHERE id=?",payment.id);
+        orders.act(member.actor,oid,"accept",Map.of());
+        orders.act(member.actor,oid,"start",Map.of());
+        orders.act(member.actor,oid,"finish",map("taskCompleted",true));
+        orders.act(buyer.actor,oid,"confirm",Map.of());
+        var adminHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of()),true);
+        var clubHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",username,"password",PASSWORD),Map.of()),true);
+        String report="/v1/admin/clubs/reports/revenue",settle=report+"/batch-settle";
+        LocalDate finishedDate=Instant.ofEpochMilli(orderDb.order(oid).finishedAt).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
+        String scope="?clubId="+clubId+"&q="+oid+"&cutoffDate=";
+        assertEquals(0,data(request("GET",report+scope+finishedDate.minusDays(1),null,adminHeaders)).path("totalCount").asInt());
+        var before=data(request("GET",report+scope+finishedDate,null,adminHeaders)).path("items").get(0);
+        assertEquals(500,before.path("platformProfit").asInt());
+        assertEquals(9500,before.path("clubUnsettled").asInt());
+        assertEquals(7600,before.path("memberCost").asInt());
+        assertEquals(1900,before.path("clubProfit").asInt());
+        assertEquals(7600,available(member));
+        assertThrows(ApiException.class,()->clubs.change(operator,clubId,map("status","removed")));
+        var webMember=auth.passwordLogin(member.phone,PASSWORD,"192.0.2.42",false);
+        User walletMember=new User(auth.authenticate(webMember.token(),"user",false),webMember.token(),member.phone);
+        bind(walletMember);
+        assertThrows(ApiException.class,()->wallets.withdraw(walletMember.actor,map("amount",7600,"password",PASSWORD,"clubId","official"),unique()));
+        String withdrawal=(String)wallets.withdraw(walletMember.actor,map("amount",7600,"password",PASSWORD,"clubId",clubId),unique()).get("id");
+        assertThrows(ApiException.class,()->wallets.action(finance(),withdrawal,"paid",Map.of()));
+        assertEquals("paid",wallets.action(manager,withdrawal,"paid",Map.of()).get("status"));
+        // Paying the member from club funds neither decreases nor confirms the platform's payable.
+        var afterMember=data(request("GET",report+"?clubId="+clubId+"&q="+oid,null,adminHeaders)).path("items").get(0);
+        assertEquals(9500,afterMember.path("clubUnsettled").asInt());
+        assertEquals(0,afterMember.path("clubSettled").asInt());
+        assertThrows(ApiException.class,()->clubs.change(operator,clubId,map("status","removed")));
+        var receipt=map("clubId",clubId,"cutoffDate",finishedDate.toString(),"orders",List.of(map("orderId",oid,"amount",9500)),
+            "reference","fixture-"+unique(),"requestId",unique());
+        assertEquals(403,request("POST",settle,receipt,clubHeaders).statusCode());
+        assertEquals(409,request("POST",settle,map("clubId",clubId,"cutoffDate",finishedDate.toString(),"orders",List.of(map("orderId",oid,"amount",1900)),
+            "requestId",unique()),adminHeaders).statusCode());
+        var paidBatch=request("POST",settle,receipt,adminHeaders);
+        assertEquals(200,paidBatch.statusCode());
+        assertEquals(9500,data(paidBatch).path("amount").asInt());
+        assertEquals(data(paidBatch),data(request("POST",settle,receipt,adminHeaders)));
+        var after=data(request("GET",report+"?clubId="+clubId+"&q="+oid,null,adminHeaders)).path("items").get(0);
+        assertEquals(0,after.path("clubUnsettled").asInt());
+        assertEquals(9500,after.path("clubSettled").asInt());
+        assertEquals(0,available(walletMember));
+        clubs.change(operator,clubId,map("status","removed"));
+    }
+
     @Test void declinedClubCanCorrectAndReapplyWithoutReusingCredentials() {
         String login="candidate_"+unique();
         var body=map("name","申请"+unique(),"ownerName","测试主理人","username",login,"password",PASSWORD);
-        var first=clubs.register(body);
+        var first=registerClub(body);
         String id=authDb.staffByUsername(login).clubId;
-        assertThrows(ApiException.class,()->clubs.register(body));
+        assertThrows(ApiException.class,()->registerClub(body));
         clubs.change(operator,id,map("status","rejected"));
         assertNull(authDb.staffByUsername(login));
         assertThrows(ApiException.class,()->clubs.change(operator,id,map("status","active","platformBps",500)));
-        var second=clubs.register(body);
+        var second=registerClub(body);
         String next=authDb.staffByUsername(login).clubId;
         assertNotEquals(id,next);
         assertEquals("rejected",clubs.progress(map("receipt",first.get("receipt"))).get("status"));
@@ -1767,7 +1888,7 @@ class ServerIntegrationTest {
             for(int i=0;i<3;i++)jobs.add(workers.submit(()->{
                 String user="c_"+unique();
                 start.await();
-                clubs.register(map("name","并发"+unique(),"username",user,"ownerName","主理人","password",PASSWORD));
+                registerClub(map("name","并发"+unique(),"username",user,"ownerName","主理人","password",PASSWORD));
                 var staff=authDb.staffByUsername(user);
                 clubs.change(operator,staff.clubId,map("status","rejected"));
                 return staff.clubNo;
@@ -1785,16 +1906,16 @@ class ServerIntegrationTest {
     @Test void pendingClubsRatesAndExplicitApplicationsUseSeparateClubScopes() {
         String name="联动"+unique(),login="p_"+unique(),otherLogin="p_"+unique();
         int before=(int)admin.dashboard(operator).get("pendingClubs");
-        clubs.register(map("name",name,"username",login,"ownerName","主理人","password",PASSWORD));
+        registerClub(map("name",name,"username",login,"ownerName","主理人","password",PASSWORD));
         assertEquals(before+1,admin.dashboard(operator).get("pendingClubs"));
-        assertEquals(409,assertThrows(ApiException.class,()->clubs.register(map("name"," "+name.toUpperCase(java.util.Locale.ROOT)+" ","username",otherLogin,"ownerName","新主理人","password",PASSWORD))).status);
-        assertThrows(ApiException.class,()->clubs.register(map("name","君茂电竞","username",otherLogin,"ownerName","新主理人","password",PASSWORD)));
+        assertEquals(409,assertThrows(ApiException.class,()->registerClub(map("name"," "+name.toUpperCase(java.util.Locale.ROOT)+" ","username",otherLogin,"ownerName","新主理人","password",PASSWORD))).status);
+        assertThrows(ApiException.class,()->registerClub(map("name","君茂电竞","username",otherLogin,"ownerName","新主理人","password",PASSWORD)));
         String id=authDb.staffByUsername(login).clubId;
         assertThrows(ApiException.class,()->clubs.change(operator,id,map("platformBps",345,"expectedPlatformBps",0)));
         clubs.change(operator,id,map("status","active","platformBps",0));
         assertEquals(before,admin.dashboard(operator).get("pendingClubs"));
         Actor manager=auth.authenticate(auth.staffLogin(login,PASSWORD,"192.0.2.212").token(),"staff",false);
-        clubs.register(map("name","新"+name,"username",otherLogin,"ownerName","新主理人","password",PASSWORD));
+        registerClub(map("name","新"+name,"username",otherLogin,"ownerName","新主理人","password",PASSWORD));
         String second=authDb.staffByUsername(otherLogin).clubId;
         assertEquals(0,admin.dashboard(manager).get("pendingClubs"));
         clubs.change(operator,second,map("status","active","platformBps",500));
@@ -1805,8 +1926,9 @@ class ServerIntegrationTest {
         clubs.change(operator,id,adjust);
         assertEquals(409,assertThrows(ApiException.class,()->clubs.change(operator,id,adjust)).status);
         clubs.change(operator,id,map("status","paused"));
-        clubs.change(operator,id,map("platformBps",10000,"expectedPlatformBps",345));
-        assertTrue(clubs.list(operator).stream().anyMatch(c->c.id.equals(id)&&c.platformBps==10000&&"paused".equals(c.status)));
+        assertThrows(ApiException.class,()->clubs.change(operator,id,map("platformBps",10000,"expectedPlatformBps",345)));
+        clubs.change(operator,id,map("platformBps",1500,"expectedPlatformBps",345));
+        assertTrue(clubs.list(operator).stream().anyMatch(c->c.id.equals(id)&&c.platformBps==1500&&"paused".equals(c.status)));
         clubs.change(operator,id,map("status","active"));
 
         var u=user();
@@ -1838,7 +1960,7 @@ class ServerIntegrationTest {
         assertEquals("君茂电竞",official.get("clubName"));
         assertEquals(3,catalog.applications(u.actor).size());
         clubs.change(operator,id,map("status","removed"));
-        assertThrows(ApiException.class,()->clubs.change(operator,id,map("platformBps",300,"expectedPlatformBps",10000)));
+        assertThrows(ApiException.class,()->clubs.change(operator,id,map("platformBps",300,"expectedPlatformBps",1500)));
         clubs.change(operator,second,map("status","removed"));
     }
 
@@ -1906,7 +2028,7 @@ class ServerIntegrationTest {
 
     @Test void platformReportsUseScopedMembershipsAndFrozenNetRates() throws Exception {
         String username="report_"+unique(), name="报表俱乐部"+unique();
-        clubs.register(map("username",username,"ownerName","报表主理人","password",PASSWORD,"name",name));
+        registerClub(map("username",username,"ownerName","报表主理人","password",PASSWORD,"name",name));
         var account=authDb.staffByUsername(username);
         String id=account.clubId;
         clubs.change(operator,id,map("status","active","platformBps",500));
@@ -1955,7 +2077,7 @@ class ServerIntegrationTest {
         assertEquals("unknown",items.path("items").get(0).path("source").asText());
         String earnings=reports+"revenue"+scope;
         assertEquals(0,data(request("GET",earnings,null,platform)).path("totalCount").asInt());
-        // Synthetic receipts exercise projections without enabling partner collection.
+        // Synthetic receipts cover historical projections independently of live settlement eligibility.
         for(String orderId:List.of(oid,oid2)){
             String payment=unique();
             jdbc.update("""
@@ -1998,7 +2120,7 @@ class ServerIntegrationTest {
     @Test void clubLifecycleAndSimultaneousClubMembershipsAreIsolated() throws Exception {
         var owner=user();
         String username="partner_"+unique();
-        var application=map("username",username,"ownerName","俱乐部主理人","password",PASSWORD,"name","测试俱乐部"+unique(),"merchantId","1234567890");
+        var application=clubApplication(map("username",username,"ownerName","俱乐部主理人","password",PASSWORD,"name","测试俱乐部"+unique()));
         var submitted=request("POST",APPLY_CLUB,application,GUEST);
         assertEquals(200,submitted.statusCode());
         assertTrue(submitted.headers().allValues("Set-Cookie").isEmpty());
@@ -2022,17 +2144,18 @@ class ServerIntegrationTest {
         assertEquals(id,auth.current(manager).get("clubId"));
         var httpLogin=request("POST","/v1/auth/staff/login",map("username",username,"password",PASSWORD),Map.of());
         var headers=cookieHeaders(httpLogin,true);
-        for(String route:List.of("users","staff","clubs","security/ip-bans","settlements")){
+        for(String route:List.of("users","staff","clubs","security/ip-bans")){
             assertEquals(403,request("GET","/v1/admin/"+route,null,headers).statusCode(),route);
         }
+        assertEquals(200,request("GET","/v1/admin/settlements",null,headers).statusCode());
         assertEquals(403,assertThrows(ApiException.class,()->admin.disableUser(manager,owner.actor.id(),true)).status);
-        assertThrows(ApiException.class,()->wallets.list(manager));
+        assertTrue(wallets.list(manager).isEmpty());
         assertTrue(catalog.adminProducts(manager).isEmpty());
         assertThrows(ApiException.class,()->catalog.updateProduct(manager,"club-escort-delta",map("active",false)));
         var item=catalog.createProduct(manager,map("gameId","delta","title","护航体验","price",1200,"serviceType","escort"));
         assertEquals(id,item.clubId);
         assertEquals("",item.task);
-        assertFalse(item.checkoutEnabled);
+        assertTrue(item.checkoutEnabled);
         catalog.updateProduct(manager,item.id,map("active",true));
         assertTrue(catalog.products().stream().anyMatch(p->p.id.equals(item.id)&&p.clubNo.equals(authDb.staffByUsername(username).clubNo)));
         assertFalse(catalog.adminProducts(operator).stream().anyMatch(p->item.id.equals(p.id)));
@@ -2067,7 +2190,7 @@ class ServerIntegrationTest {
         assertThrows(ApiException.class,()->orders.create(webActor(buyer.actor),invite,unique()));
         String oid=(String)orders.create(webActor(buyer.actor),input,unique()).get("id");
         assertEquals(id,orderDb.order(oid).clubId);
-        assertThrows(ApiException.class,()->payments.create(buyer.actor,oid,map("channel","test"),unique()));
+        paid(buyer,orderDb.order(oid));
         assertThrows(ApiException.class,()->orders.get(operator,oid));
         assertThrows(ApiException.class,()->orders.act(operator,oid,"cancel",Map.of()));
         assertEquals(1,orders.list(manager,Map.of("scope","all")).size());
@@ -2075,9 +2198,8 @@ class ServerIntegrationTest {
         var local=create(buyer,"escort",1200);
         paid(buyer,local);
         assertThrows(ApiException.class,()->orders.get(manager,local.id));
-        // Only a local SQL fixture simulates an independently collected order.
-        jdbc.update("UPDATE club_order SET status='waiting',paid_at=? WHERE id=?",clock.millis(),oid);
-        publicOrders.changed();
+        // The test gateway confirms the unified payment before the club-specific hall is visible.
+        assertEquals("waiting",orderDb.order(oid).status);
         var hall=Map.of("scope","hall");
         assertTrue(orders.list(member.actor,hall).stream().anyMatch(o->oid.equals(o.get("id"))));
         assertTrue(orders.list(member.actor,hall).stream().anyMatch(o->local.id.equals(o.get("id"))));
@@ -2568,6 +2690,76 @@ class ServerIntegrationTest {
             assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM wallet_entry WHERE kind='virtual_release' AND reference_id=?",Integer.class,entry.id));
         }
         assertEquals(4000,available(lead));assertEquals(4000,available(assistant));
+    }
+
+    @Test void virtualPartnerMemberCanBePaidWhileClubReceivableNeedsFurtherVerifiedFunds() throws Exception {
+        enableVirtualReconciliationFixture();
+        String username="virtual_service_"+unique(),name="金币合作结算"+unique();
+        registerClub(map("name",name,"username",username,"ownerName","主理人","password",PASSWORD,"defaultCommissionBps",2000));
+        var staffRow=authDb.staffByUsername(username);
+        String clubId=staffRow.clubId;
+        clubs.change(operator,clubId,map("status","active","platformBps",500));
+        Actor manager=auth.authenticate(auth.staffLogin(username,PASSWORD,"192.0.2.212").token(),"staff",false);
+        User member=qualified("escort"),buyer=user();
+        var application=catalog.apply(member.actor,map("clubId",staffRow.clubNo,"clubName",name,"serviceType","escort","gameIds",List.of("delta")));
+        catalog.review(manager,(String)application.get("id"),map("status","assessment"));
+        catalog.review(manager,(String)application.get("id"),map("status","approved","score",90));
+        catalog.updateProfile(manager,member.actor.playerId(),map("available",true));
+        var item=catalog.createProduct(manager,map("gameId","delta","serviceType","escort","title","俱乐部金币服务","price",10000));
+        catalog.updateProduct(manager,item.id,map("active",true));
+        String oid=(String)orders.create(buyer.actor,map("productId",item.id,"gameId","delta","serviceType","escort","region","国服","contactPhone",buyer.phone,"quantity",1),unique()).get("id");
+        var payment=insertVirtualAttempt(orderDb.order(oid),"unknown");
+        jdbc.update("INSERT INTO wechat_virtual_payment_context(payment_id,app_id,offer_id,openid_cipher) VALUES(?,?,?,?)",
+            payment.id,"wx0000000000000001","virtual-offer-fixture",crypto.encrypt("virtual-reconciliation-test-openid"));
+        payments.acceptVerified(virtualAuthorization(payment));
+        orders.act(member.actor,oid,"accept",Map.of());
+        orders.act(member.actor,oid,"start",Map.of());
+        orders.act(member.actor,oid,"finish",map("taskCompleted",true));
+        orders.act(buyer.actor,oid,"confirm",Map.of());
+        var order=orderDb.order(oid);
+        String firstReference="partner_first_"+unique(),secondReference="partner_second_"+unique();
+        String first=standaloneCash(order,100,"virtual-reconciliation-test-openid",firstReference);
+        String second=standaloneCash(order,20,"virtual-reconciliation-test-openid",secondReference);
+        verifySettledCash(first,firstReference,8800,order.paidAt);
+        assertFalse(wallets.reconcileVirtualIncome(oid));
+        assertEquals(8000,walletDb.virtualReceiptBySource(first).allocated);
+        assertEquals(8000,available(member));
+        assertFalse(wallets.reconcileVirtualIncome(oid));
+        assertEquals(8000,walletDb.virtualAllocationTotal(oid));
+        var pending=walletDb.pendingVirtualSettlementOrders().stream().filter(row->row.orderId.equals(oid)).findFirst().orElseThrow();
+        assertEquals(8000,pending.allocatedAmount);
+        assertEquals(9500,pending.requiredAmount);
+
+        var adminHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of()),true);
+        String report="/v1/admin/clubs/reports/revenue",settle=report+"/"+oid+"/settle";
+        var before=data(request("GET",report+"?clubId="+clubId+"&q="+oid,null,adminHeaders)).path("items").get(0);
+        assertEquals(9500,before.path("clubUnsettled").asInt());
+        assertFalse(before.path("settlementEligible").asBoolean());
+        assertEquals(409,request("POST",settle,map("amount",9500),adminHeaders).statusCode());
+        bind(member);
+        String withdrawal=(String)wallets.withdraw(member.actor,map("amount",8000,"password",PASSWORD,"clubId",clubId),unique()).get("id");
+        assertEquals("paid",wallets.action(manager,withdrawal,"paid",Map.of()).get("status"));
+        assertEquals(0,available(member));
+        assertThrows(ApiException.class,()->orders.act(buyer.actor,oid,"refund",map("amount",10000,"reason","需要人工核对已付款报酬")));
+
+        verifySettledCash(second,secondReference,1000,order.paidAt-1);
+        assertTrue(wallets.reconcileVirtualIncome(oid));
+        assertTrue(wallets.reconcileVirtualIncome(oid));
+        assertEquals(8800,walletDb.virtualReceiptBySource(first).allocated);
+        assertEquals(700,walletDb.virtualReceiptBySource(second).allocated);
+        assertEquals(9500,walletDb.virtualAllocationTotal(oid));
+        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM wechat_virtual_settlement_allocation WHERE order_id=?",Integer.class,oid));
+        assertEquals(8800,jdbc.queryForObject("SELECT amount FROM wechat_virtual_settlement_allocation WHERE order_id=? AND receipt_id=?",Long.class,oid,walletDb.virtualReceiptBySource(first).id));
+        assertFalse(walletDb.pendingVirtualSettlementOrders().stream().anyMatch(row->row.orderId.equals(oid)));
+        var afterProof=data(request("GET",report+"?clubId="+clubId+"&q="+oid,null,adminHeaders)).path("items").get(0);
+        assertTrue(afterProof.path("settlementEligible").asBoolean());
+        assertEquals(9500,afterProof.path("clubUnsettled").asInt());
+        assertEquals(200,request("POST",settle,map("amount",9500),adminHeaders).statusCode());
+        assertEquals(9500,ledgerDb.clubSettlement(oid).amount);
+        var income=ledgerDb.income(oid,member.actor.playerId());
+        assertEquals("paid",income.status);
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM wallet_entry WHERE kind='virtual_release' AND reference_id=?",Integer.class,income.id));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM wallet_entry WHERE kind='club_release' AND reference_id=?",Integer.class,income.id));
     }
 
     @Test void virtualPayoutSimulationCompletesAutomaticallyAfterConfirmedSettlement() throws Exception {

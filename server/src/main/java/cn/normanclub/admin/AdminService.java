@@ -81,7 +81,7 @@ public class AdminService {
         return new PayeeQrStatus(PayeeQrImage.view(encoded),now);
     }
     @Transactional public void disableUser(Actor a,String id,boolean disabled){a.requireOfficial();a.roles("admin");require(db.disable(Inputs.identifier(id),disabled)==1,404,"用户不存在");auth.revoke(id,"user");audit.record(a.name(),disabled?"停用用户":"启用用户",id,"用户会话已撤销");}
-    public List<Map<String,Object>> settlements(Actor a){a.requireOfficial();a.roles("admin","finance");return ledger.incomes(null).stream().map(OrderViews::income).toList();}
+    public List<Map<String,Object>> settlements(Actor a){a.roles("admin","finance");return ledger.clubIncomes(a.clubId()).stream().map(OrderViews::income).toList();}
     public List<Audit> audit(Actor a){a.requireOfficial();a.roles("admin");return List.of();}
     private LocalDate date(long value){return Instant.ofEpochMilli(value).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();}
     private int net(Order o){return o.paidAt==null?0:o.amount-(o.refundStatus.equals("refunded")&&o.refundAmount!=null?o.refundAmount:0);}
@@ -93,7 +93,7 @@ public class AdminService {
         for(int i=6;i>=0;i--){LocalDate d=today.minusDays(i);long from=d.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DayTotals day=orders.dayTotals(a.clubId(),from,from+86_400_000);trend.add(map("label",d.toString().substring(5).replace('-','/'),"revenue",day.revenue,"orders",day.orders));}
         List<Map<String,Object>> distribution=CatalogService.GAMES.stream().map(g->map("name",g.get("name"),"color",g.get("color"),"orders",orders.paidGameCount(a.clubId(),(String)g.get("id")))).toList();
 
-        return map("todayRevenue",totals.todayRevenue,"todayOrders",totals.todayOrders,"liveOrders",totals.liveOrders,"refundPending",totals.refundPending,"pendingApplications",catalog.pendingApplicationCount(a.clubId()),"pendingClubs",a.official()&&a.role().equals("admin")?db.pendingClubCount():0,"pendingWithdrawals",a.official()?wallets.pendingWithdrawalCount():0,"onlinePlayers",members.stream().filter(p->p.available).count(),"totalPlayers",members.size(),"availablePlayers",members.stream().filter(p->p.available).count(),"unassigned",totals.unassigned,"pendingPayout",a.official()?ledger.realPending():0,"revenueTrend",trend,"gameDistribution",distribution,"recentOrders",orders.recent(a.clubId()).stream().map(views::view).toList(),"activity",List.of());
+        return map("todayRevenue",totals.todayRevenue,"todayOrders",totals.todayOrders,"liveOrders",totals.liveOrders,"refundPending",totals.refundPending,"pendingApplications",catalog.pendingApplicationCount(a.clubId()),"pendingClubs",a.official()&&a.role().equals("admin")?db.pendingClubCount():0,"pendingWithdrawals",wallets.pendingWithdrawalCount(a.clubId()),"onlinePlayers",members.stream().filter(p->p.available).count(),"totalPlayers",members.size(),"availablePlayers",members.stream().filter(p->p.available).count(),"unassigned",totals.unassigned,"pendingPayout",ledger.realPending(a.clubId()),"revenueTrend",trend,"gameDistribution",distribution,"recentOrders",orders.recent(a.clubId()).stream().map(views::view).toList(),"activity",List.of());
     }
 
     public List<SecurityMapper.Ban> bans(Actor a){a.requireOfficial();a.roles("admin");return security.bans();}

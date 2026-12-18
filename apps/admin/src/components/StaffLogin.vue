@@ -22,7 +22,7 @@ async function submit(){
 
 <template>
   <main class="staff-login">
-    <div class="staff-login-brand"><span>✳</span><div>{{CLUB_NAME}}<small>{{CLUB_NAME_EN}}</small></div></div>
+    <div class="staff-login-brand"><span>✳</span><div>{{props.official?'君茂后台':CLUB_NAME}}<small>{{CLUB_NAME_EN}}</small></div></div>
     <section class="staff-login-card">
       <p class="staff-login-kicker">CLUB WORKSPACE</p><h1>{{props.title}}</h1>
       <p class="staff-login-intro">{{props.official?'仅限官方管理员登录。':'使用管理账号登录，处理俱乐部日常事务。'}}</p>

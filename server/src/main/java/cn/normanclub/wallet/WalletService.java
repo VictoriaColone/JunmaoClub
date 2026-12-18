@@ -69,12 +69,18 @@ public class WalletService {
     private Map<String,Object> bankView(WalletMapper.Bank b){return b==null?null:map("bankName",b.bankName,"lastFour",b.lastFour,"maskedHolder",ResidentIdentity.maskedName(crypto.decrypt(b.holderCipher)),"updatedAt",b.updatedAt,"verification",bankVerificationStatus(b.verificationProvider));}
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> summary(Actor a){
         member(a);var b=db.balance(a.playerId(),clock.millis());
-        // Automatic credit is visible while the withdrawal hold is still in effect.
-        long balance=b.pending+b.available;
-        return map("total",b.total,"balance",balance,"pending",b.pending,"available",b.available,"frozen",b.frozen,"settled",b.paid,"simulation",b.simulation,
-            "virtualPending",b.virtualPending,"virtualHolding",b.virtualHolding,"holdHours",0L,"virtualHoldDays",VIRTUAL_HOLD_DAYS,
-            "wechatQrConfigured",db.hasWechatPayeeQr(a.playerId()),
-            "bank",bankView(db.bank(a.playerId())),"withdrawals",db.withdrawals(a.playerId()).stream().map(this::view).toList(),"entries",db.entries(a.playerId()));
+        var result=balanceView(b);
+        result.putAll(map("holdHours",0L,"virtualHoldDays",VIRTUAL_HOLD_DAYS,"wechatQrConfigured",db.hasWechatPayeeQr(a.playerId()),
+            "bank",bankView(db.bank(a.playerId())),"withdrawals",db.withdrawals(a.playerId()).stream().map(this::view).toList(),"entries",db.entries(a.playerId())));
+        result.put("clubs",db.clubBalances(a.playerId(),clock.millis()).stream().map(row->{
+            var club=balanceView(row);club.put("clubId",row.clubId);club.put("clubName",row.clubName);return club;
+        }).toList());
+        return result;
+    }
+    private Map<String,Object> balanceView(WalletMapper.Balance b){
+        // Automatic credit is visible while channel or club funding remains pending.
+        return map("total",b.total,"balance",b.pending+b.available,"pending",b.pending,"available",b.available,"frozen",b.frozen,
+            "settled",b.paid,"simulation",b.simulation,"virtualPending",b.virtualPending,"virtualHolding",b.virtualHolding);
     }
     Map<String,Object> verificationStatus(Actor actor) {
         actor.user();
@@ -151,14 +157,16 @@ public class WalletService {
         return bankView(bank);
     }
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> withdraw(Actor a,Map<String,Object> body,String key){
-        a.user();Inputs in=new Inputs(body,"amount","password","channel");
+        a.user();Inputs in=new Inputs(body,"amount","password","channel","clubId");
         String channel=in.has("channel")?in.text("channel",1,16):CHANNEL_BANK;
+        String clubId=in.has("clubId")?Inputs.identifier(in.text("clubId",1,48)):Actor.OFFICIAL;
         require(CHANNEL_BANK.equals(channel)||CHANNEL_WECHAT_QR.equals(channel),400,"不支持的提现方式");
         password(a,in.secret("password",1,72));Profile p=member(a);
         require(key!=null&&key.matches("[A-Za-z0-9_-]{8,80}"),400,"提现需要有效的 Idempotency-Key");long amount=in.integer("amount",100,5_000_000);
-        var prior=db.request(a.id(),key);if(prior!=null){String priorCh=prior.channel==null?CHANNEL_BANK:prior.channel;require(prior.amount==amount&&priorCh.equals(channel),409,"同一请求号不能用于不同提现金额");return view(prior);}
+        var prior=db.request(a.id(),key);if(prior!=null){String priorCh=prior.channel==null?CHANNEL_BANK:prior.channel;require(prior.amount==amount&&priorCh.equals(channel)&&clubId.equals(prior.clubId),409,"同一请求号不能用于不同俱乐部、提现金额或方式");return view(prior);}
         abuse.limit("wallet-withdraw",a.id(),20,86_400_000);
-        WalletMapper.Withdrawal w=new WalletMapper.Withdrawal();w.id=Crypto.id("WD_");w.userId=a.id();w.playerId=p.id;w.playerName=p.name;w.requestKey=key;w.channel=channel;w.amount=amount;w.status="pending";
+        WalletMapper.Withdrawal w=new WalletMapper.Withdrawal();w.id=Crypto.id("WD_");w.userId=a.id();w.playerId=p.id;w.playerName=p.name;w.requestKey=key;w.channel=channel;w.amount=amount;w.status="pending";w.clubId=clubId;w.clubName=db.clubName(clubId);
+        require(w.clubName!=null,404,"俱乐部不存在");
         byte[] snapshotQr=null;
         if(CHANNEL_WECHAT_QR.equals(channel)){
             var payeeQr=db.wechatPayeeQr(p.id);
@@ -170,27 +178,27 @@ public class WalletService {
             require(BankVerificationProvider.SOURCE.equals(bank.verificationProvider), 409, "请先核验本人收款银行卡再申请提现");
             w.holderCipher=bank.holderCipher;w.numberCipher=bank.numberCipher;w.bankName=bank.bankName;w.lastFour=bank.lastFour;
         }
-        require(db.balance(a.playerId(),clock.millis()).available>=amount,409,"可提现余额不足，待结算与模拟收入不能提现");
+        require(db.clubBalance(a.playerId(),clubId,clock.millis()).available>=amount,409,"当前俱乐部可提现余额不足，待结算与模拟收入不能提现");
         w.createdAt=clock.millis();w.updatedAt=w.createdAt;db.insertWithdrawal(w);
         if(snapshotQr!=null)db.insertWithdrawalWechatQr(w.id,snapshotQr);
-        long left=amount;for(var i:db.available(p.id,clock.millis())){long part=Math.min(left,i.amount-i.frozen-i.paid);if(part<=0)continue;i.frozen+=part;db.updateIncome(i);db.allocate(w.id,i.incomeId,part);left-=part;if(left==0)break;}require(left==0,409,"钱包余额已更新，请重试");
-        entry(p.id,"real","freeze",w.id,amount);audit.record(a.name(),CHANNEL_WECHAT_QR.equals(channel)?"申请提现到微信":"申请提现",w.id,amount+" 分；余额已冻结");return view(w);
+        long left=amount;for(var i:db.available(p.id,clubId,clock.millis())){long part=Math.min(left,i.amount-i.frozen-i.paid);if(part<=0)continue;i.frozen+=part;db.updateIncome(i);db.allocate(w.id,i.incomeId,part);left-=part;if(left==0)break;}require(left==0,409,"钱包余额已更新，请重试");
+        entry(p.id,clubId,"real","freeze",w.id,amount);audit.record(a.name(),CHANNEL_WECHAT_QR.equals(channel)?"申请提现到微信":"申请提现",w.id,clubId+" · "+amount+" 分；余额已冻结");return view(w);
     }
     public Map<String,Object> view(WalletMapper.Withdrawal w){
         String channel=w.channel==null?CHANNEL_BANK:w.channel;
         boolean wechatQr=CHANNEL_WECHAT_QR.equals(channel);
-        return map("id",w.id,"playerId",w.playerId,"playerName",w.playerName,"channel",channel,"amount",w.amount,"status",w.status,
+        return map("id",w.id,"clubId",w.clubId,"clubName",w.clubName,"playerId",w.playerId,"playerName",w.playerName,"channel",channel,"amount",w.amount,"status",w.status,
             "bankName",wechatQr?"微信收款码":w.bankName,"lastFour",w.lastFour==null?"":w.lastFour,
             "maskedHolder",w.holderCipher==null?"":ResidentIdentity.maskedName(crypto.decrypt(w.holderCipher)),
             "reviewNote",w.reviewNote,"paymentReference",w.paymentReference,"paymentNote",w.paymentNote,"createdAt",w.createdAt,"updatedAt",w.updatedAt,"paidAt",w.paidAt);
     }
-    public List<Map<String,Object>> list(Actor a){a.requireOfficial();a.roles("admin","finance","viewer");return db.withdrawals(null).stream().map(this::view).toList();}
-    private WalletMapper.Withdrawal locked(String id){var snapshot=db.withdrawal(Inputs.identifier(id));require(snapshot!=null,404,"提现记录不存在");require(profiles.lockProfile(snapshot.playerId)!=null,409,"成员档案缺失");return db.withdrawal(id);}
+    public List<Map<String,Object>> list(Actor a){a.roles("admin","finance","viewer");return db.clubWithdrawals(a.clubId()).stream().map(this::view).toList();}
+    private WalletMapper.Withdrawal locked(Actor a,String id){var snapshot=db.withdrawal(Inputs.identifier(id));require(snapshot!=null,404,"提现记录不存在");a.requireClub(snapshot.clubId);require(profiles.lockProfile(snapshot.playerId)!=null,409,"成员档案缺失");var current=db.withdrawal(id);a.requireClub(current.clubId);return current;}
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> cancel(Actor a,String id){a.user();throw new ApiException(409,"提现提交后进入待付款，如需退回请联系后台拒绝");}
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> details(Actor a,String id,Map<String,Object> body){
-        a.requireOfficial();a.roles("admin","finance");
+        a.roles("admin","finance");
         if(body!=null&&!body.isEmpty())new Inputs(body,"password");
-        var w=locked(id);
+        var w=locked(a,id);
         audit.record(a.name(),"查看提现付款账户",w.id,"敏感账户信息仅本次展示，不记入日志");
         String channel=w.channel==null?CHANNEL_BANK:w.channel;
         if(CHANNEL_WECHAT_QR.equals(channel)){
@@ -198,14 +206,14 @@ public class WalletService {
             byte[] qr=snapshot==null?null:snapshot.qrImage;
             if(qr==null){var current=db.wechatPayeeQr(w.playerId);qr=current==null?null:current.qrImage;}
             require(qr!=null&&qr.length>0,409,"该提现缺少微信收款二维码记录");
-            return map("channel",CHANNEL_WECHAT_QR,"playerName",w.playerName,"qrCode",PayeeQrImage.view(qr),"amount",w.amount);
+            return map("channel",CHANNEL_WECHAT_QR,"clubId",w.clubId,"playerName",w.playerName,"qrCode",PayeeQrImage.view(qr),"amount",w.amount);
         }
-        return map("channel",CHANNEL_BANK,"holder",crypto.decrypt(w.holderCipher),"bankNumber",crypto.decrypt(w.numberCipher),"bankName",w.bankName,"amount",w.amount);
+        return map("channel",CHANNEL_BANK,"clubId",w.clubId,"holder",crypto.decrypt(w.holderCipher),"bankNumber",crypto.decrypt(w.numberCipher),"bankName",w.bankName,"amount",w.amount);
     }
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> action(Actor a,String id,String action,Map<String,Object> body){
-        a.requireOfficial();a.roles("admin","finance");
+        a.roles("admin","finance");
         Inputs in=new Inputs(body==null?Map.of():body,"note","password","reference","confirm");
-        var w=locked(id);
+        var w=locked(a,id);
         String note=in.optional("note",500);
         switch(action){
             case "paid" -> {
@@ -216,8 +224,8 @@ public class WalletService {
                 }
                 require(w.status.equals("pending"),409,"仅待付款提现可标记已付款");
                 if(!reference.isEmpty())require(db.referenceOwner(reference)==null,409,"该银行流水已用于其他提现");
-                for(var x:db.allocations(w.id)){var i=db.income(x.incomeId);require(i.frozen>=x.amount,409,"提现冻结记录不一致");i.frozen-=x.amount;i.paid+=x.amount;db.updateIncome(i);if(i.paid==i.amount)db.syncIncome(i.incomeId,(int)i.amount,"paid",clock.millis());}
-                w.status="paid";w.paymentReference=reference.isEmpty()?null:reference;w.paymentNote=note.isEmpty()?null:note;w.paidAt=clock.millis();entry(w.playerId,"real","paid",w.id,w.amount);
+                for(var x:checkedAllocations(w)){var i=allocatedIncome(w,x);i.frozen-=x.amount;i.paid+=x.amount;db.updateIncome(i);if(i.paid==i.amount)db.syncIncome(i.incomeId,(int)i.amount,"paid",clock.millis());}
+                w.status="paid";w.paymentReference=reference.isEmpty()?null:reference;w.paymentNote=note.isEmpty()?null:note;w.paidAt=clock.millis();entry(w.playerId,w.clubId,"real","paid",w.id,w.amount);
             }
             case "reject" -> {
                 if(w.status.equals("rejected"))return view(w);
@@ -229,8 +237,18 @@ public class WalletService {
         }
         w.updatedAt=clock.millis();db.updateWithdrawal(w);audit.record(a.name(),"提现："+action,w.id,w.amount+" 分；"+w.status);return view(w);
     }
-    private void release(WalletMapper.Withdrawal w,String status){for(var x:db.allocations(w.id)){var i=db.income(x.incomeId);require(i.frozen>=x.amount,409,"冻结余额异常");i.frozen-=x.amount;db.updateIncome(i);}w.status=status;w.updatedAt=clock.millis();db.updateWithdrawal(w);entry(w.playerId,"real","unfreeze",w.id,w.amount);}
-    private void entry(String player,String mode,String kind,String reference,long amount){var e=new WalletMapper.Entry();e.id=Crypto.id("WE_");e.playerId=player;e.fundMode=mode;e.kind=kind;e.referenceId=reference;e.amount=amount;e.createdAt=clock.millis();db.entry(e);}
+    private List<WalletMapper.Allocation> checkedAllocations(WalletMapper.Withdrawal w){
+        var allocations=db.allocations(w.id);
+        require(allocations.stream().mapToLong(x->x.amount).sum()==w.amount,409,"提现冻结金额不一致");
+        return allocations;
+    }
+    private WalletMapper.Income allocatedIncome(WalletMapper.Withdrawal w,WalletMapper.Allocation allocation){
+        var income=db.income(allocation.incomeId);
+        require(income!=null&&w.clubId.equals(income.clubId)&&w.playerId.equals(income.playerId)&&income.frozen>=allocation.amount,409,"提现冻结归属或金额不一致");
+        return income;
+    }
+    private void release(WalletMapper.Withdrawal w,String status){for(var x:checkedAllocations(w)){var i=allocatedIncome(w,x);i.frozen-=x.amount;db.updateIncome(i);}w.status=status;w.updatedAt=clock.millis();db.updateWithdrawal(w);entry(w.playerId,w.clubId,"real","unfreeze",w.id,w.amount);}
+    private void entry(String player,String clubId,String mode,String kind,String reference,long amount){var e=new WalletMapper.Entry();e.id=Crypto.id("WE_");e.playerId=player;e.clubId=clubId;e.fundMode=mode;e.kind=kind;e.referenceId=reference;e.amount=amount;e.createdAt=clock.millis();db.entry(e);}
     public static String incomeFundMode(Payment payment){
         if(payment==null||!"paid".equals(payment.status))return "simulation";
         if(WechatVirtualPaymentGateway.CHANNEL.equals(payment.channel))return "virtual_pending";
@@ -239,17 +257,24 @@ public class WalletService {
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> financeOverview(Actor a,int page){
-        a.requireOfficial();a.roles("admin","finance","viewer");
+        a.roles("admin","finance","viewer");
         require(page>=1,400,"页码须大于等于 1");
-        var sources=db.platformSources();
+        var sources=db.platformSources(a.clubId());
         long amount=sources.stream().mapToLong(row->row.amount).sum();
         long net=sources.stream().mapToLong(row->row.orderNet).sum();
         long cost=sources.stream().mapToLong(row->row.memberCost).sum();
-        var members=db.memberFundTotals();
+        long profit=sources.stream().mapToLong(row->row.profit).sum();
+        long clubReceivable=sources.stream().mapToLong(row->row.clubReceivable).sum();
+        long clubUnsettled=sources.stream().mapToLong(row->row.clubUnsettled).sum();
+        long clubSettled=sources.stream().mapToLong(row->row.clubSettled).sum();
+        long unpricedCount=sources.stream().mapToLong(row->row.unpricedCount).sum();
+        var members=db.memberFundTotals(a.clubId());
         long offset=(page-1L)*MEMBER_FUNDS_PAGE_SIZE;
-        List<WalletMapper.MemberFunds> items=offset>=members.totalCount?List.of():db.memberFunds(MEMBER_FUNDS_PAGE_SIZE,offset);
-        return map("platform",map("amount",amount,"orderNet",net,"memberCost",cost,"profit",net-cost,"sources",sources),
-            "members",map("sources",db.memberSources(),"balance",members.balance,"withdrawing",members.withdrawing,"withdrawn",members.withdrawn,
+        List<WalletMapper.MemberFunds> items=offset>=members.totalCount?List.of():db.memberFunds(a.clubId(),MEMBER_FUNDS_PAGE_SIZE,offset);
+        return map("platform",map("amount",amount,"orderNet",net,"memberCost",cost,"profit",profit,"clubReceivable",clubReceivable,
+                "clubUnsettled",clubUnsettled,"clubSettled",clubSettled,
+                "unpricedCount",unpricedCount,"sources",sources),
+            "members",map("sources",db.memberSources(a.clubId()),"balance",members.balance,"withdrawing",members.withdrawing,"withdrawn",members.withdrawn,
                 "items",items,"totalCount",members.totalCount,"page",page,"pageSize",MEMBER_FUNDS_PAGE_SIZE));
     }
 
@@ -272,7 +297,7 @@ public class WalletService {
         if(snapshot==null||"cancelled".equals(snapshot.status))return true;
         if(!"completed".equals(snapshot.status)||Set.of("pending","processing").contains(snapshot.refundStatus))return false;
         var booking=db.orderIncome(orderId);
-        if(booking.stream().noneMatch(income->"virtual_pending".equals(income.fundMode)&&income.amount>0))return true;
+        if(!needsVirtualAllocation(snapshot,booking))return true;
         if(!settlementVerifier.enabled())return false;
         var context=originalVirtualContext(snapshot);
         String scope=settlementVerifier.payerScope(context.appId,context.offerId,context.openidCipher);
@@ -328,7 +353,7 @@ public class WalletService {
         if(order==null||"cancelled".equals(order.status))return true;
         if(!"completed".equals(order.status)||Set.of("pending","processing").contains(order.refundStatus))return false;
         var outstanding=db.orderIncome(id);
-        if(outstanding.stream().noneMatch(income->"virtual_pending".equals(income.fundMode)&&income.amount>0))return true;
+        if(!needsVirtualAllocation(order,outstanding))return true;
         var context=originalVirtualContext(order);
         require(scope.equals(settlementVerifier.payerScope(context.appId,context.offerId,context.openidCipher)),409,"订单付款来源已变更");
         List<Member> members=orders.members(id);
@@ -337,35 +362,64 @@ public class WalletService {
             require(profiles.lockProfile(playerId)!=null,409,"订单成员档案不存在");
         }
         var incomes=db.lockOrderIncome(id);
-        long amount=verifiedVirtualEarnedAmount(order,members,incomes);
+        long memberAmount=verifiedVirtualEarnedAmount(order,members,incomes);
+        require(memberAmount==order.earnings,409,"订单成员报酬合计与账务状态不一致");
+        Integer clubAmount=CommissionAmounts.clubReward(order,memberAmount);
+        long amount=memberAmount+(clubAmount==null?0:clubAmount);
         if(amount<=0)return true;
-        var receipts=db.lockAvailableReceipts(context.appId,context.offerId,scope,order.bossId,order.paidAt);
-        long remaining=amount;
-        Map<WalletMapper.SettlementReceipt,Long> matches=new LinkedHashMap<>();
-        for(var receipt:receipts.stream().sorted(Comparator.comparingLong((WalletMapper.SettlementReceipt row)->row.paidAt).reversed()).toList()){
-            long defensible=eligibleCashSource(receipt,order.bossId)?receipt.amount:historicalCapacity(receipt,historical.get(receipt.sourceId));
-            long allocation=Math.min(remaining,defensible-receipt.allocated);
-            if(allocation<=0)continue;
-            matches.put(receipt,allocation);
-            remaining-=allocation;
-            if(remaining==0)break;
-        }
-        if(remaining!=0)return false;
         long now=clock.millis();
+        long recorded=db.virtualAllocationTotal(id);
+        require(recorded<=amount&&db.validVirtualAllocationTotal(id,now)==recorded,409,"原到账凭证已变更，请人工核对");
+        long memberGap=Math.max(0,memberAmount-recorded);
+        long totalGap=amount-recorded;
+        long remaining=totalGap;
+        Map<WalletMapper.SettlementReceipt,Long> matches=new LinkedHashMap<>();
+        if(totalGap>0){
+            var receipts=db.lockAvailableReceipts(context.appId,context.offerId,scope,order.bossId,order.paidAt);
+            for(var receipt:receipts.stream().sorted(Comparator.comparingLong((WalletMapper.SettlementReceipt row)->row.paidAt).reversed()).toList()){
+                long defensible=eligibleCashSource(receipt,order.bossId)?receipt.amount:historicalCapacity(receipt,historical.get(receipt.sourceId));
+                long allocation=Math.min(remaining,defensible-receipt.allocated);
+                if(allocation<=0)continue;
+                matches.put(receipt,allocation);
+                remaining-=allocation;
+                if(remaining==0)break;
+            }
+        }
+        // Verify the member's whole share first. The club's additional receivable beyond
+        // member pay can be reserved later, in full, without using the same receipt amount twice.
+        long capacity=totalGap-remaining;
+        long allocateNow=remaining==0?totalGap:capacity>=memberGap?memberGap:0;
+        if(allocateNow<memberGap)return false;
+        long left=allocateNow;
         for(var part:matches.entrySet()){
+            if(left==0)break;
             var receipt=part.getKey();
-            require(db.allocateVirtualReceipt(receipt.id,part.getValue())==1,409,"到账凭证可用额度已经变化");
+            long value=Math.min(left,part.getValue());
+            require(db.allocateVirtualReceipt(receipt.id,value)==1,409,"到账凭证可用额度已经变化");
             var allocation=new WalletMapper.SettlementAllocation();
-            allocation.orderId=id;allocation.receiptId=receipt.id;allocation.amount=part.getValue();
+            allocation.orderId=id;allocation.receiptId=receipt.id;allocation.amount=value;
             allocation.releasedBy="SYSTEM";allocation.releasedAt=now;
-            db.insertVirtualAllocation(allocation);
+            if(db.addVirtualAllocation(allocation)==0)db.insertVirtualAllocation(allocation);
+            left-=value;
         }
+        require(left==0,409,"订单到账凭证分配金额不一致");
+        boolean released=false;
         for(var income:incomes){
+            if(!"virtual_pending".equals(income.fundMode))continue;
             require(db.releaseVirtualIncome(income.incomeId,now)==1,409,"成员收入状态已变更，请稍后重试");
-            if(income.amount>0)entry(income.playerId,"real","virtual_release",income.incomeId,income.amount);
+            if(income.amount>0)entry(income.playerId,order.clubId,"real","virtual_release",income.incomeId,income.amount);
+            released=true;
         }
-        audit.record("系统","微信虚拟支付成员收入对账",id,"核实 "+matches.size()+" 笔到账来源，释放 "+amount+" 分");
-        return true;
+        if(allocateNow>0||released)audit.record("系统","微信虚拟支付收入对账",id,
+            "成员报酬已覆盖 "+memberAmount+" 分，订单到账凭证累计分配 "+(recorded+allocateNow)+" / "+amount+" 分");
+        return recorded+allocateNow>=amount;
+    }
+
+    private boolean needsVirtualAllocation(Order order,List<WalletMapper.Income> booking){
+        if(booking.stream().anyMatch(income->"virtual_pending".equals(income.fundMode)&&income.amount>0))return true;
+        Integer reward=CommissionAmounts.clubReward(order,order.earnings);
+        return reward!=null&&reward>0&&booking.stream().anyMatch(income->Set.of("virtual_pending","real").contains(income.fundMode))
+            &&db.virtualAllocationTotal(order.id)<(long)order.earnings+reward;
     }
 
     private boolean validProof(VerifiedCash verified,WechatVirtualPaymentMapper.Context scope,String payerScope,long orderPaidAt){
@@ -440,7 +494,8 @@ public class WalletService {
             var wallet=byPlayer.get(member.playerId);
             var income=ledger.income(order.id,member.playerId);
             require(wallet!=null&&income!=null&&wallet.incomeId.equals(member.settlementId)&&wallet.incomeId.equals(income.id)
-                &&"virtual_pending".equals(wallet.fundMode)&&wallet.frozen==0&&wallet.paid==0&&!wallet.blocked
+                &&order.clubId.equals(wallet.clubId)&&!wallet.blocked
+                &&("real".equals(wallet.fundMode)||("virtual_pending".equals(wallet.fundMode)&&wallet.frozen==0&&wallet.paid==0))
                 &&wallet.amount==income.amount&&wallet.amount==CommissionAmounts.share(order,members,index),
                 409,"订单成员收入与微信金币账务状态不一致");
             amount+=wallet.amount;
@@ -459,15 +514,15 @@ public class WalletService {
             releaseAt=order.finishedAt;
         }
         for(var m:members){var income=ledger.income(order.id,m.playerId);if(income==null||db.income(income.id)!=null)continue;
-            var i=new WalletMapper.Income();i.incomeId=income.id;i.orderId=order.id;i.playerId=m.playerId;i.fundMode=mode;i.amount=income.amount;i.releaseAt=releaseAt;db.insertIncome(i);entry(m.playerId,mode,"credit",income.id,i.amount);
+            var i=new WalletMapper.Income();i.incomeId=income.id;i.orderId=order.id;i.playerId=m.playerId;i.clubId=order.clubId;i.fundMode=mode;i.amount=income.amount;i.releaseAt=releaseAt;db.insertIncome(i);entry(m.playerId,order.clubId,mode,"credit",income.id,i.amount);
         }
     }
     public boolean refundable(Order o){var incomes=db.orderIncome(o.id);incomes.stream().map(i->i.playerId).distinct().sorted().forEach(profiles::lockProfile);return !incomes.isEmpty()&&db.orderIncome(o.id).stream().allMatch(i->i.paid==0&&i.frozen==0);}
     public void refundState(Order o,OrderMapper orders){
         var income=db.orderIncome(o.id);income.stream().map(i->i.playerId).distinct().sorted().forEach(profiles::lockProfile);
         var members=orders.members(o.id);
-        for(var i:db.orderIncome(o.id)){i.blocked=Set.of("pending","processing").contains(o.refundStatus);
-            if("refunded".equals(o.refundStatus)){require(i.paid==0&&i.frozen==0,409,"存在已提现资金，须先核对退款冲账");int index=0;while(index<members.size()&&!members.get(index).playerId.equals(i.playerId))index++;require(index<members.size(),409,"订单成员缺失");long amount=CommissionAmounts.share(o,members,index);long delta=amount-i.amount;i.amount=amount;db.syncIncome(i.incomeId,(int)amount,amount==0?"paid":"credited",amount==0?clock.millis():null);if(delta!=0)entry(i.playerId,i.fundMode,"refund",i.incomeId,delta);}
+        for(var i:db.orderIncome(o.id)){require(o.clubId.equals(i.clubId),409,"订单成员收入归属不一致");i.blocked=Set.of("pending","processing").contains(o.refundStatus);
+            if("refunded".equals(o.refundStatus)){require(i.paid==0&&i.frozen==0,409,"存在已提现资金，须先核对退款冲账");int index=0;while(index<members.size()&&!members.get(index).playerId.equals(i.playerId))index++;require(index<members.size(),409,"订单成员缺失");long amount=CommissionAmounts.share(o,members,index);long delta=amount-i.amount;i.amount=amount;db.syncIncome(i.incomeId,(int)amount,amount==0?"paid":"credited",amount==0?clock.millis():null);if(delta!=0)entry(i.playerId,o.clubId,i.fundMode,"refund",i.incomeId,delta);}
             db.updateIncome(i);
         }
     }

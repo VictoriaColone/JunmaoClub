@@ -73,5 +73,5 @@ public class OrderViews {
         return actor!=null&&o.memberCommission&&o.playerId==null&&!actor.staff()&&!o.bossId.equals(actor.id())&&actor.playerId()!=null;
     }
 
-    public static Map<String,Object> income(Income i){return Rows.map("id",i.id,"playerId",i.playerId,"playerName",i.playerName,"orderIds",List.of(i.orderId),"amount",i.amount,"status",i.status,"createdAt",i.createdAt,"paidAt",i.paidAt);}
+    public static Map<String,Object> income(Income i){return Rows.map("id",i.id,"clubId",i.clubId,"playerId",i.playerId,"playerName",i.playerName,"orderIds",List.of(i.orderId),"amount",i.amount,"status",i.status,"createdAt",i.createdAt,"paidAt",i.paidAt);}
 }

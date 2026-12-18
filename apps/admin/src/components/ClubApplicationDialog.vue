@@ -3,6 +3,8 @@ import {computed, reactive, ref} from 'vue';
 import {ArrowRight, CircleCheck, Clock, Warning} from '@element-plus/icons-vue';
 import {ApiError, type ClubApplicationInput, type OperatingClub} from '@stellar/core';
 import {clubApplicationStatus,readClubApplicationReceipt,saveClubApplicationReceipt,submitClubApplication} from '../store';
+import {clubPayoutInput,emptyClubPayout} from '../club-payout';
+import ClubPayoutFields from './ClubPayoutFields.vue';
 
 defineProps<{disabled:boolean}>();
 const emit=defineEmits<{submitted:[account:string]}>();
@@ -19,14 +21,16 @@ function remember(value:string){
   receipt.value=value;
   saveClubApplicationReceipt(value);
 }
-const initial=():ClubApplicationInput=>({name:'',ownerName:'',merchantId:'',username:'',password:''});
+const initial=()=>({name:'',ownerName:'',username:'',password:'',rate:20 as number|undefined});
 const form=reactive(initial());
-const open=ref(false),busy=ref(false),error=ref(''),status=ref<Status>();
+const payout=ref(emptyClubPayout());
+const open=ref(false),busy=ref(false),encoding=ref(false),error=ref(''),status=ref<Status>();
 const isForm=computed(()=>!receipt.value);
 const canReapply=computed(()=>status.value==='rejected'||status.value==='removed');
 const title=computed(()=>isForm.value?'俱乐部入驻':'入驻进度');
 function resetForm(){
   Object.assign(form,initial());
+  payout.value=emptyClubPayout();
   error.value='';
 }
 function show(){
@@ -48,13 +52,12 @@ async function refresh(){
   }finally{busy.value=false;}
 }
 async function submit(){
-  if(busy.value||!isForm.value)return;
+  if(busy.value||encoding.value||!isForm.value)return;
   error.value='';
   const name=form.name.trim(),ownerName=form.ownerName.trim(),username=form.username.trim();
-  const merchantId=form.merchantId?.trim();
   if(name.length<2){error.value='请填写至少 2 个字的俱乐部名称';return;}
   if(ownerName.length<2){error.value='请填写主理人姓名，至少 2 个字';return;}
-  if(merchantId&&!/^\d{6,20}$/.test(merchantId)){error.value='商户号应为 6 到 20 位数字';return;}
+  if(form.rate==null||!Number.isFinite(form.rate)||form.rate<0||form.rate>100){error.value='请填写 0～100% 的默认抽佣比例';return;}
   if(!/^[a-zA-Z0-9_.-]{3,64}$/.test(username)){error.value='管理账号需为 3 到 64 位，支持字母、数字、点、下划线和短横线';return;}
   if(form.password.length<8||!/[a-zA-Z]/.test(form.password)||!/[0-9]/.test(form.password)
       ||new TextEncoder().encode(form.password).length>72){
@@ -62,7 +65,9 @@ async function submit(){
   }
   busy.value=true;
   try{
-    const result=await submitClubApplication({name,ownerName,username,password:form.password,merchantId:merchantId||undefined});
+    const input:ClubApplicationInput={name,ownerName,username,password:form.password,
+      defaultCommissionBps:Math.round(form.rate*100),...clubPayoutInput(payout.value)};
+    const result=await submitClubApplication(input);
     remember(result.receipt);
     status.value=result.status;
     emit('submitted',username);
@@ -80,15 +85,18 @@ async function submit(){
     </button>
   </div>
   <el-dialog v-model="open" :title="title" width="min(488px, 92vw)" align-center append-to-body
-    :show-close="!busy" :close-on-press-escape="!busy" :close-on-click-modal="false" destroy-on-close @closed="resetForm">
+    :show-close="!busy&&!encoding" :close-on-press-escape="!busy&&!encoding" :close-on-click-modal="false" destroy-on-close @closed="resetForm">
     <form v-if="isForm" id="apply-club" class="application-form" @submit.prevent="submit">
       <p>官方审核通过后，即可用下方账号登录。</p>
       <label for="club-name">俱乐部名称</label>
       <el-input id="club-name" v-model="form.name" placeholder="请输入俱乐部全称" size="large" autocomplete="organization" :maxlength="40" :disabled="busy"/>
       <label for="owner-name">主理人姓名</label>
       <el-input id="owner-name" v-model="form.ownerName" placeholder="请输入主理人姓名" size="large" autocomplete="name" :maxlength="60" :disabled="busy"/>
-      <label for="merchant-id">微信支付商户号 <span>选填</span></label>
-      <el-input id="merchant-id" v-model="form.merchantId" placeholder="仅登记商户号，无需提供密钥" size="large" inputmode="numeric" autocomplete="off" :maxlength="20" :disabled="busy"/>
+      <label for="club-default-commission">默认佣金（俱乐部抽佣比例）</label>
+      <el-input-number id="club-default-commission" v-model="form.rate" :precision="2" :min="0" :max="100" :controls="false" size="large" :disabled="busy"/>
+      <span class="commission-note"> % · 入驻后可在俱乐部管理后台修改。</span>
+      <label>俱乐部收款资料</label>
+      <ClubPayoutFields v-model="payout" id-prefix="application" :disabled="busy" @processing="encoding=$event"/>
       <label for="applicant-username">管理账号</label>
       <el-input id="applicant-username" v-model="form.username" autocomplete="username" placeholder="设置登录名，至少 3 位" size="large" :maxlength="64" :disabled="busy"/>
       <label for="applicant-password">登录密码</label>
@@ -108,8 +116,8 @@ async function submit(){
     <el-alert v-if="error" class="apply-error" :title="error" type="error" :closable="false" show-icon role="alert"/>
     <template #footer>
       <div class="apply-actions">
-        <el-button :disabled="busy" @click="open=false">返回登录</el-button>
-        <el-button v-if="isForm" type="primary" form="apply-club" native-type="submit" :loading="busy">提交入驻申请</el-button>
+        <el-button :disabled="busy||encoding" @click="open=false">返回登录</el-button>
+        <el-button v-if="isForm" type="primary" form="apply-club" native-type="submit" :loading="busy" :disabled="encoding">提交入驻申请</el-button>
         <el-button v-else-if="canReapply" type="primary" @click="reapply" :disabled="busy">重新申请</el-button>
         <el-button v-else-if="!status||status==='pending'" type="primary" :loading="busy" @click="refresh">刷新进度</el-button>
       </div>
@@ -127,6 +135,7 @@ async function submit(){
 .application-form p,.progress p{margin:0;color:var(--club-secondary);line-height:1.65}
 .application-form label{display:block;margin:16px 0 7px;font-weight:500;color:var(--club-text)}
 .application-form label span{font-weight:400;color:var(--club-secondary);margin-left:5px;font-size:12px}
+.commission-note{font-size:12px;color:var(--club-secondary)}
 .progress{text-align:center;padding:10px 0}
 .progress .el-icon{font-size:36px;color:var(--club-primary)}
 .progress .warning{color:var(--club-warning)}

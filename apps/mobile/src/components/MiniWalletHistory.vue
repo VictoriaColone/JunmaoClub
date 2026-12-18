@@ -3,9 +3,10 @@ import {backToParent} from '../services/navigation';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import { ApiError, time, withdrawalLabels, type MemberWallet } from '@stellar/core';
-import { api, useIdentity } from '../store';
+import { accountServiceAvailable, api, useIdentity } from '../store';
 import { accountHeaderStyle, accountPageStyle, getPlatformLayout } from '../services/platform';
 import { cashAmount } from '../services/mobile-amounts';
+import { memberWalletClubs, walletClubName } from '../services/wallet-clubs';
 
 const props = defineProps<{
   kind: 'withdrawals' | 'entries';
@@ -17,9 +18,20 @@ const wallet = ref<MemberWallet | null>(null);
 const loading = ref(true);
 const error = ref('');
 const title = computed(() => props.kind === 'withdrawals' ? '提现记录' : '收支明细');
+const selectedClub=ref('');
+const clubs=computed(()=>{
+  const options=new Map(memberWalletClubs(wallet.value).map(club=>[club.clubId,club.clubName]));
+  for(const record of [...(wallet.value?.withdrawals||[]),...(wallet.value?.entries||[])]){
+    const id=record.clubId||'official';
+    if(!options.has(id))options.set(id,walletClubName(wallet.value,id,record.clubName));
+  }
+  return [...options].map(([id,name])=>({id,name}));
+});
+const withdrawals=computed(()=>(wallet.value?.withdrawals||[]).filter(item=>!selectedClub.value||(item.clubId||'official')===selectedClub.value));
+const entries=computed(()=>(wallet.value?.entries||[]).filter(item=>!selectedClub.value||(item.clubId||'official')===selectedClub.value));
 const entryLabels: Record<string, string> = {
   credit: '订单收入', refund: '退款调整', freeze: '申请提现', unfreeze: '提现解冻', paid: '提现已付款',
-  virtual_release: '金币收入对账',
+  virtual_release: '金币收入对账', club_release: '俱乐部结算解冻',
 };
 let revision = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +50,7 @@ async function load() {
     if (!identity.session) throw new Error('请先返回首页登录。');
     const profile = await identity.refreshProfile();
     if (current !== revision) return;
-    if (!profile?.escort) {
+    if (!profile || profile.userId!==identity.session?.userId || (!accountServiceAvailable&&!profile.escort)) {
       wallet.value = null;
       error.value = '仅已取得服务资格的成员可查看钱包记录。';
       return;
@@ -46,6 +58,7 @@ async function load() {
     const result = await api.memberWallet();
     if (current !== revision) return;
     wallet.value = result;
+    if (selectedClub.value&&!clubs.value.some(club=>club.id===selectedClub.value)) selectedClub.value='';
     error.value = '';
   } catch (e) {
     if (current !== revision) return;
@@ -62,6 +75,7 @@ watch(() => [props.visible, identity.session?.userId] as const, () => {
   revision++;
   clearTimeout(timer);
   wallet.value = null;
+  selectedClub.value = '';
   error.value = '';
   if (props.visible) void load();
 }, { immediate: true, flush: 'sync' });
@@ -83,10 +97,16 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
         </view>
         <view v-if="loading" class="account-subpage-feedback" role="status">正在加载{{title}}…</view>
         <template v-else-if="wallet">
+          <view v-if="clubs.length>1" class="account-subpage-group club-filter" aria-label="筛选俱乐部">
+            <button hover-class="club-pressed" :class="{selected:!selectedClub}" :aria-pressed="!selectedClub" @tap="selectedClub=''">全部俱乐部</button>
+            <button v-for="club in clubs" :key="club.id" hover-class="club-pressed" :class="{selected:selectedClub===club.id}"
+              :aria-pressed="selectedClub===club.id" @tap="selectedClub=club.id">{{club.name}}</button>
+          </view>
           <view v-if="kind==='withdrawals'" class="account-subpage-group records">
-            <view v-if="!wallet.withdrawals.length" class="account-subpage-feedback" role="status">暂无提现记录</view>
-            <view v-for="w in wallet.withdrawals" :key="w.id" class="record">
+            <view v-if="!withdrawals.length" class="account-subpage-feedback" role="status">暂无提现记录</view>
+            <view v-for="w in withdrawals" :key="w.id" class="record">
               <view class="record-head"><text>{{cashAmount(w.amount)}}</text><text class="badge">{{withdrawalLabels[w.status]}}</text></view>
+              <view class="record-club">{{walletClubName(wallet,w.clubId,w.clubName)}}</view>
               <view class="account-subpage-note">{{w.channel==='wechat_qr'?'提现到微信':(w.bankName+' · 尾号'+w.lastFour)}} · {{time(w.createdAt)}}</view>
               <view v-if="w.reviewNote" class="account-subpage-note">审核说明：{{w.reviewNote}}</view>
               <view v-if="w.paymentNote" class="account-subpage-note">付款说明：{{w.paymentNote}}</view>
@@ -94,12 +114,13 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
             </view>
           </view>
           <view v-else class="account-subpage-group records">
-            <view v-if="!wallet.entries.length" class="account-subpage-feedback" role="status">暂无收支明细</view>
-            <view v-for="e in wallet.entries" :key="e.id" class="record">
+            <view v-if="!entries.length" class="account-subpage-feedback" role="status">暂无收支明细</view>
+            <view v-for="e in entries" :key="e.id" class="record">
               <view class="record-head">
                 <text>{{entryLabels[e.kind] || e.kind}}</text>
                 <text>{{e.amount<0?'−':''}}{{cashAmount(Math.abs(e.amount))}}</text>
               </view>
+              <view class="record-club">{{walletClubName(wallet,e.clubId,e.clubName)}}</view>
               <view class="account-subpage-note">{{time(e.createdAt)}}<text v-if="e.kind==='virtual_release'"> · 转入人民币收益</text><text v-else-if="e.fundMode==='simulation'"> · 模拟</text><text v-else-if="e.fundMode==='virtual_pending'"> · 待渠道对账</text></view>
             </view>
           </view>
@@ -114,6 +135,10 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
 .account-subpage-back { flex-basis:44px;min-height:44px; }
 .account-subpage-feedback > button { min-height:44px; }
 .records { padding:0 16px; }
+.club-filter { display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px; margin-bottom:12px; }
+.club-filter > button { min-height:36px; padding:6px 10px; border-radius:8px; background:var(--club-raised); color:var(--club-secondary); font-size:12px; overflow-wrap:anywhere; }
+.club-filter > button.selected { background:var(--club-green-bg); color:var(--club-primary); }
+.record-club { color:var(--club-text); font-size:12px; font-weight:550; margin-bottom:2px; overflow-wrap:anywhere; }
 .record { padding:14px 0; }
 .record+.record { border-top:1px solid var(--club-border); }
 .record-head { display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;font-size:15px;font-weight:600; }

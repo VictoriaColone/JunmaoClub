@@ -40,7 +40,7 @@ public class MemberEnrollmentService {
         var enrollment = catalog.enrollment(profile.id);
         return Rows.map("clubs",catalog.activeClubs(),"userId",actor.id(),"memberNickname",enrollment == null ? null : profile.name,
                 "memberPhone",enrollment == null || enrollment.phoneCipher == null ? null : crypto.decrypt(enrollment.phoneCipher),
-                "qrConfigured",qualified(profile) && wallet.hasWechatPayeeQr(profile.id));
+                "qrConfigured",walletEligible(profile) && wallet.hasWechatPayeeQr(profile.id));
     }
 
     // Called inside the application transaction, after taking the service_profile lock.
@@ -84,13 +84,17 @@ public class MemberEnrollmentService {
         require(actor.id().equals(input.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开钱包");
         var profile = catalog.lockProfile(actor.playerId());
         require(profile != null && actor.id().equals(profile.userId) && catalog.activeAccount(actor.id()) > 0,403,"当前账号不可用");
-        require(qualified(profile),403,"仅通过考核的成员可以维护收款码");
+        require(walletEligible(profile),403,"仅通过考核或仍有待结算报酬的成员可以维护收款码");
         replaceQr(actor,profile,input);
         return get(actor);
     }
 
     private boolean qualified(Rows.Profile profile) {
         return profile.approved && !catalog.qualifications(profile.id).isEmpty();
+    }
+
+    private boolean walletEligible(Rows.Profile profile) {
+        return qualified(profile) || wallet.hasWalletObligations(profile.id);
     }
 
     private void replaceQr(Actor actor, Rows.Profile profile, Inputs input) {

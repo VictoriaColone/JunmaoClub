@@ -403,7 +403,7 @@ function resetAccountView(){
   statusFilter.value='all';tab.value='home';
 }
 async function logout(){await run(()=>identity.logout());}
-const walletVisible=computed(()=>isWeixinMiniProgram || !!identity.profile?.escort);
+const walletVisible=computed(()=>isWeixinMiniProgram || (identity.profile?.walletEligible ?? !!identity.profile?.escort));
 function openWallet(){if(walletVisible.value)uni.navigateTo({url:'/pages/account/wallet'});}
 const nativeCheckout=isWeixinMiniProgram&&httpMode;
 function paymentUrl(orderId:string){return '/pages/account/wechat-pay?orderId='+encodeURIComponent(orderId);}

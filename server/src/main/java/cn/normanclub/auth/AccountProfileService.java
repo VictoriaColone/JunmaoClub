@@ -11,6 +11,7 @@ import cn.normanclub.common.Inputs;
 import cn.normanclub.common.ServiceText;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
+import cn.normanclub.wallet.WalletMapper;
 import static cn.normanclub.business.Rows.map;
 import static cn.normanclub.common.ApiException.require;
 
@@ -21,14 +22,16 @@ public class AccountProfileService {
     private final AccountProfileMapper profiles;
     private final PresenceUpdates presence;
     private final Crypto crypto;
+    private final WalletMapper wallets;
 
     public AccountProfileService(AuthMapper accounts, CatalogMapper catalog,
-            AccountProfileMapper profiles, PresenceUpdates presence, Crypto crypto) {
+            AccountProfileMapper profiles, PresenceUpdates presence, Crypto crypto, WalletMapper wallets) {
         this.accounts = accounts;
         this.catalog = catalog;
         this.profiles = profiles;
         this.presence = presence;
         this.crypto = crypto;
+        this.wallets = wallets;
     }
 
     @Transactional(readOnly=true)
@@ -133,6 +136,7 @@ public class AccountProfileService {
                 "avatar",AvatarImage.view(avatars == null ? null : avatars.userJpeg),
                 "defaultWechat",account.defaultWechatCipher == null ? "" : crypto.decrypt(account.defaultWechatCipher));
         result.put("escort",escort);
+        result.put("walletEligible",escort!=null||(profile!=null&&wallets.hasWalletObligations(profile.id)));
         return result;
     }
 }

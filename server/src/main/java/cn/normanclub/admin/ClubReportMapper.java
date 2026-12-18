@@ -1,5 +1,6 @@
 package cn.normanclub.admin;
 
+import cn.normanclub.business.CatalogMapper;
 import cn.normanclub.business.RevenueSql;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
@@ -9,8 +10,9 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface ClubReportMapper {
     class Filter {
-        public String clubId,term,source;
-        public long offset;
+        public String clubId,term,source,orderId;
+        public long offset,now;
+        public Long finishedBefore;
         public int size;
     }
     class Attribution {
@@ -30,10 +32,15 @@ public interface ClubReportMapper {
         public String orderId,productTitle,source;
         public long amount,orderNet,memberCost,finishedAt;
         public Integer platformBps;
-        public Long platformProfit,clubProfit;
+        public Long platformProfit,clubProfit,clubReceivable;
+        public long clubUnsettled,clubSettled;
+        public boolean selfOperated,settlementEligible;
+        public String settlementBlockReason;
     }
     class Totals {
-        public long totalCount,amount,orderNet,memberCost,platformProfit,clubProfit,unpricedCount;
+        public long totalCount,amount,orderNet,memberCost,platformProfit,clubProfit,clubReceivable,unpricedCount,clubUnsettled,clubSettled;
+        public long settlementEligibleCount,settlementEligibleAmount;
+        public long ownProfit;
     }
 
     String PLAYERS = """
@@ -62,6 +69,7 @@ public interface ClubReportMapper {
 
     String ORDERS = " FROM club_order o JOIN operating_club c ON c.id=o.club_id " + RevenueSql.PAYMENT + """
          WHERE (#{clubId} IS NULL OR o.club_id=#{clubId})
+           AND (#{orderId} IS NULL OR o.id=#{orderId})
            AND (#{source}='all' OR
         """ + RevenueSql.SOURCE + """
              =#{source})
@@ -77,25 +85,62 @@ public interface ClubReportMapper {
         """ + RevenueSql.SOURCE + " AS source " + ORDERS + " ORDER BY o.created_at DESC,o.id DESC LIMIT #{size} OFFSET #{offset}")
     List<OrderRow> orders(Filter filter);
 
-    // Convert basis points before multiplying so integer multiplication cannot overflow.
-    // A missing historical partner rate stays unpriced. Never substitute the current club agreement.
+    // The payment proof and every member's linked wallet entry must already be booked.
+    String MEMBER_BOOKED = """
+        (EXISTS (SELECT 1 FROM order_member m WHERE m.order_id=o.id)
+         AND NOT EXISTS (SELECT 1 FROM order_member m
+           LEFT JOIN income_entry i ON i.id=m.settlement_id AND i.order_id=m.order_id AND i.player_id=m.player_id
+           LEFT JOIN wallet_income w ON w.income_id=i.id AND w.order_id=m.order_id AND w.player_id=m.player_id
+           WHERE m.order_id=o.id AND (w.income_id IS NULL OR w.amount<>i.amount OR w.fund_mode='simulation' OR w.club_id<>o.club_id))
+         AND (SELECT COUNT(*) FROM wallet_income w WHERE w.order_id=o.id)=(SELECT COUNT(*) FROM order_member m WHERE m.order_id=o.id)
+         AND (SELECT COALESCE(SUM(w.amount),0) FROM wallet_income w WHERE w.order_id=o.id)=o.earnings)
+        """;
+    // A missing or inconsistent historical partner rate stays unpriced.
     String REVENUE = """
-         FROM (SELECT base.*,
-           CASE WHEN club_id='official' THEN order_net-member_cost
-                ELSE FLOOR(order_net * 0.0001 * platform_bps) END platform_profit
-         FROM (SELECT o.club_id,c.name club_name,c.club_no,o.id order_id,o.product_title,o.finished_at,
-           o.amount,o.platform_bps,o.earnings member_cost,
-        """ + RevenueSql.NET + " AS order_net," + RevenueSql.SOURCE + " AS source " + ORDERS
-        + " AND " + RevenueSql.COMPLETED + ") base) income ";
+        FROM (SELECT income.*,
+          GREATEST(COALESCE(club_receivable,0)-club_settled,0) club_unsettled,
+          CASE WHEN self_operated=TRUE THEN '自营订单无需合作俱乐部结算'
+               WHEN club_settled>0 AND (refund_status IN ('pending','processing') OR (source='mini' AND virtual_allocated<club_receivable))
+                   THEN '俱乐部已结算，渠道退款或到账凭证发生变化，请人工核对'
+               WHEN club_settled>0 THEN '俱乐部报酬已付款'
+               WHEN club_receivable IS NULL THEN '订单结算比例或金额待核对'
+               WHEN club_receivable<=0 THEN '无待结俱乐部报酬'
+               WHEN NOT payout_configured THEN '俱乐部缺少有效收款资料'
+               WHEN refund_status IN ('pending','processing') THEN '退款处理中'
+               WHEN NOT member_booked THEN '成员报酬尚未完整记账'
+               WHEN source='mini' AND virtual_allocated<club_receivable
+                   THEN '渠道到账净额尚未足额核验'
+               ELSE NULL END settlement_block_reason
+        FROM (SELECT base.*,order_net-member_cost-platform_profit club_profit,
+             CASE WHEN self_operated=TRUE THEN 0 ELSE order_net-platform_profit END club_receivable
+          FROM (SELECT o.club_id,c.name club_name,c.club_no,o.id order_id,o.product_title,o.finished_at,
+            o.amount,o.platform_bps,o.earnings member_cost,o.self_operated,o.refund_status,
+        """ + RevenueSql.NET + " AS order_net," + RevenueSql.SOURCE + " AS source, "
+        + RevenueSql.PLATFORM_PROFIT + " AS platform_profit, " + MEMBER_BOOKED + " AS member_booked, "
+        + RevenueSql.VIRTUAL_ALLOCATED + " AS virtual_allocated, "
+        + CatalogMapper.PAYOUT_CONFIGURED + " AS payout_configured, "
+        + "COALESCE((SELECT s.amount FROM club_service_settlement s WHERE s.order_id=o.id),0) AS club_settled "
+        + ORDERS + " AND " + RevenueSql.COMPLETED + " AND (#{finishedBefore} IS NULL OR o.finished_at<#{finishedBefore})) base) income) revenue ";
     @Select("""
         SELECT COUNT(*) total_count,COALESCE(SUM(amount),0) amount,COALESCE(SUM(order_net),0) order_net,
           COALESCE(SUM(member_cost),0) member_cost,
           COALESCE(SUM(platform_profit),0) platform_profit,
-          COALESCE(SUM(order_net-member_cost-platform_profit),0) club_profit,
+          COALESCE(SUM(club_profit),0) club_profit,
+          COALESCE(SUM(CASE WHEN self_operated=TRUE THEN platform_profit ELSE club_profit END),0) own_profit,
+          COALESCE(SUM(club_receivable),0) club_receivable,
+          COALESCE(SUM(club_unsettled),0) club_unsettled,COALESCE(SUM(club_settled),0) club_settled,
+          COALESCE(SUM(CASE WHEN settlement_block_reason IS NULL THEN 1 ELSE 0 END),0) settlement_eligible_count,
+          COALESCE(SUM(CASE WHEN settlement_block_reason IS NULL THEN club_unsettled ELSE 0 END),0) settlement_eligible_amount,
           COUNT(*)-COUNT(platform_profit) unpriced_count
         """ + REVENUE)
     Totals totals(Filter filter);
-    @Select("SELECT income.*,order_net-member_cost-platform_profit club_profit " + REVENUE
+    @Select("SELECT revenue.*,settlement_block_reason IS NULL settlement_eligible " + REVENUE
         + " ORDER BY finished_at DESC,order_id DESC LIMIT #{size} OFFSET #{offset}")
     List<RevenueRow> revenue(Filter filter);
+
+    @Select("SELECT revenue.*,settlement_block_reason IS NULL settlement_eligible " + REVENUE + " LIMIT 1")
+    RevenueRow settlementCandidate(Filter filter);
+
+    @Select("SELECT "+CatalogMapper.PAYOUT_CONFIGURED+" FROM operating_club WHERE id=#{clubId} FOR UPDATE")
+    Boolean lockPayoutConfigured(String clubId);
 }

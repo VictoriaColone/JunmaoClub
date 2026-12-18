@@ -21,4 +21,29 @@ public final class RevenueSql {
     public static final String COMPLETED = """
          o.status='completed' AND o.finished_at IS NOT NULL AND
         """ + SOURCE + " <> 'unknown' ";
+
+    public static final String PLATFORM_COMMISSION = "FLOOR((" + NET + ") * 0.0001 * o.platform_bps)";
+
+    // The contractual split excludes channel costs; those are paid out of the platform's share.
+    public static final String PLATFORM_PROFIT = "CASE WHEN (" + NET + ")<o.earnings THEN NULL "
+        + "WHEN o.self_operated=TRUE THEN (" + NET + ")-o.earnings "
+        + "WHEN " + PLATFORM_COMMISSION + "<=(" + NET + ")-o.earnings THEN " + PLATFORM_COMMISSION + " ELSE NULL END";
+
+    public static final String CLUB_PROFIT = "("+NET+")-o.earnings-("+PLATFORM_PROFIT+")";
+    public static final String CLUB_RECEIVABLE = "CASE WHEN o.self_operated=TRUE THEN 0 ELSE ("+NET+")-("+PLATFORM_PROFIT+") END";
+    public static final String POSITIVE_PARTNER_REWARD = "(o.self_operated=FALSE AND ("+CLUB_PROFIT+")>0)";
+
+    public static final String VIRTUAL_ALLOCATED = """
+        (SELECT COALESCE(SUM(a.amount),0) FROM wechat_virtual_settlement_allocation a
+         JOIN wechat_virtual_settlement_receipt v ON v.id=a.receipt_id
+         JOIN wechat_virtual_payment_context ctx ON ctx.offer_id=v.offer_id AND ctx.app_id=v.app_id
+         WHERE a.order_id=o.id AND ctx.payment_id=o.payment_id AND v.allocated>=a.amount AND v.amount>=a.amount AND v.paid_at<=o.paid_at
+          AND v.settled_at<=#{now} AND a.released_at<=#{now}
+          AND NOT EXISTS (SELECT 1 FROM wechat_virtual_recharge r WHERE r.id=v.source_id
+            AND (r.cash_refund_id IS NOT NULL OR r.status NOT IN ('paid','credited') OR r.channel_order_id IS NULL
+              OR UPPER(r.channel_order_id)<>v.reference))
+          AND NOT EXISTS (SELECT 1 FROM wechat_coin_wallet_recharge r WHERE r.id=v.source_id
+            AND (r.cash_refund_id IS NOT NULL OR r.status<>'paid' OR r.channel_order_id IS NULL
+              OR UPPER(r.channel_order_id)<>v.reference)))
+        """;
 }

@@ -124,6 +124,13 @@ class MemberWechatPayeeQrTest {
         db.update("INSERT INTO club_user(id,name,password_hash,disabled,created_at) VALUES('u_pro','打手一号',?,FALSE,1)", passwords.encode(userPass));
         db.update("INSERT INTO service_profile(id,user_id,name,subtitle,game_ids,tags,rating,completed,price,commission_bps,color,avatar,available,approved,bio,created_at) VALUES('p_pro','u_pro','打手一号','三角洲','[\"delta\"]','[]',5.0,10,10000,2000,'#d9fd88','',TRUE,TRUE,'',1)");
         db.update("INSERT INTO service_qualification(player_id,service_type,game_id,granted_at) VALUES('p_pro','escort','delta',1)");
+        db.update("""
+            INSERT INTO club_order(id,boss_id,boss_name,game_id,game_name,region,service_type,task,unit_price,quantity,amount,
+                commission_bps,earnings,status,note,created_at,expires_at,paid_at,finished_at,settlement_id)
+            VALUES('ORD_QR_1','u_ord','普通用户','delta','三角洲','国服','escort','',10000,1,10000,2000,8000,'completed','',1,600001,2,3,'INC_QR_1')
+            """);
+        db.update("INSERT INTO order_member(order_id,player_id,name,position,settlement_id,commission_bps) VALUES('ORD_QR_1','p_pro','打手一号',0,'INC_QR_1',2000)");
+        db.update("INSERT INTO income_entry(id,order_id,player_id,player_name,amount,status,created_at) VALUES('INC_QR_1','ORD_QR_1','p_pro','打手一号',8000,'credited',3)");
         db.update("INSERT INTO wallet_income(income_id,order_id,player_id,fund_mode,amount,frozen,paid,release_at,blocked) VALUES('INC_QR_1','ORD_QR_1','p_pro','real',8000,0,0,0,FALSE)");
 
         Actor playerActor = new Actor("u_pro", "打手一号", "user", "p_pro", "tok_pro", "user", false);

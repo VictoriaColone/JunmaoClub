@@ -31,6 +31,15 @@ public final class PayeeQrImage {
     }
 
     public static byte[] decode(String value) {
+        return decode(value, MAX_STORED_BYTES);
+    }
+
+    /** Allows the stored image to be returned and accepted by a subsequent full-form update. */
+    public static byte[] decodeEditable(String value) {
+        return decode(value, MAX_INPUT_BYTES);
+    }
+
+    private static byte[] decode(String value, int storageLimit) {
         if (value == null || value.isEmpty()) return null;
         String base64;
         if (value.startsWith(JPEG_PREFIX)) base64 = value.substring(JPEG_PREFIX.length());
@@ -50,7 +59,7 @@ public final class PayeeQrImage {
                     int w = reader.getWidth(0), h = reader.getHeight(0);
                     require(w >= 32 && h >= 32 && w <= MAX_DIMENSION && h <= MAX_DIMENSION,
                         400, "收款二维码尺寸需在 32 至 960 像素之间");
-                    return reencodeCleanJpeg(reader.read(0));
+                    return reencodeCleanJpeg(reader.read(0), storageLimit);
                 } finally {
                     reader.dispose();
                 }
@@ -60,7 +69,7 @@ public final class PayeeQrImage {
         }
     }
 
-    private static byte[] reencodeCleanJpeg(BufferedImage source) throws IOException {
+    private static byte[] reencodeCleanJpeg(BufferedImage source, int storageLimit) throws IOException {
         int w = source.getWidth(), h = source.getHeight();
         var rgb = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         var g = rgb.createGraphics();
@@ -73,7 +82,7 @@ public final class PayeeQrImage {
         }
         for (float quality : new float[]{0.86f, 0.74f, 0.60f, 0.46f}) {
             byte[] encoded = writeJpeg(rgb, quality);
-            if (encoded.length <= MAX_STORED_BYTES) return encoded;
+            if (encoded.length <= storageLimit) return encoded;
         }
         throw new ApiException(400, "收款二维码图片过大，请裁剪后重新上传");
     }

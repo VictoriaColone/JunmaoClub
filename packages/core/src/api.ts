@@ -3,7 +3,7 @@ import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './b
 import { isClubProduct } from './types';
 import type {SocialCounts,SocialList,SocialPage,ClubBanner,ClubBannerSettings,ClubBannerInput} from './types';
 import type {CatalogClub,ClubFollows,CatalogQuery,ProductPage,HomeRanking,HomeRankingKind,RankingOption} from './types';
-import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,OperatingClub,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
+import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,ClubBatchSettlementInput,ClubBatchSettlementResult,OperatingClub,ClubPayout,ClubDefaultCommission,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
 import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
 export class ClubApi {
@@ -116,11 +116,31 @@ export class ClubApi {
   updateClubRate(id:string,platformBps:number,expectedPlatformBps:number){
     return this.request<void>('PATCH','/v1/admin/clubs/'+encodeURIComponent(id),{platformBps,expectedPlatformBps});
   }
+  setClubSelfOperated(id:string,selfOperated:boolean){
+    return this.request<void>('PATCH','/v1/admin/clubs/'+encodeURIComponent(id),{selfOperated});
+  }
+  clubPayout(id:string){
+    return this.request<ClubPayout>('GET','/v1/admin/clubs/'+encodeURIComponent(id)+'/payout');
+  }
+  updateClubPayout(id:string,payout:ClubPayout){
+    return this.request<void>('PATCH','/v1/admin/clubs/'+encodeURIComponent(id)+'/payout',payout);
+  }
+  clubDefaultCommission(){return this.request<ClubDefaultCommission>('GET','/v1/admin/club-default-commission');}
+  updateClubDefaultCommission(defaultCommissionBps:number){
+    return this.request<ClubDefaultCommission>('PATCH','/v1/admin/club-default-commission',{defaultCommissionBps});
+  }
+  settleClubRevenue(orderId:string,amount:number,reference?:string){
+    return this.request<unknown>('POST','/v1/admin/clubs/reports/revenue/'+encodeURIComponent(orderId)+'/settle',{amount,reference});
+  }
+  settleClubRevenueBatch(input:ClubBatchSettlementInput){
+    return this.request<ClubBatchSettlementResult>('POST','/v1/admin/clubs/reports/revenue/batch-settle',input);
+  }
   clubReport(section:ClubReportSection,filters:ClubReportFilters,own=false){
     const path=own?'/v1/admin/wallet/revenue':'/v1/admin/clubs/reports/'+section;
     const params=new URLSearchParams({page:String(filters.page),source:filters.source});
     if(filters.clubId&&!own)params.set('clubId',filters.clubId);
     if(filters.q.trim())params.set('q',filters.q.trim());
+    if(filters.cutoffDate&&section==='revenue'&&!own)params.set('cutoffDate',filters.cutoffDate);
     return this.request<ClubReport>('GET',path+'?'+params.toString());
   }
   platformSwitches(){return this.request<PlatformSwitches>('GET','/v1/admin/switches');}
@@ -186,7 +206,9 @@ export class ClubApi {
   }
   wechatWalletRecharges(){return this.request<WechatWalletRecharge[]>('GET','/v1/wallet/wechat-coins/recharges');}
   wechatWalletRecharge(id:string){return this.request<WechatWalletRecharge>('GET',`/v1/wallet/wechat-coins/recharges/${id}`);}
-  withdraw(amount:number,password:string,key:string,channel:WithdrawalChannel='bank'){return this.request<Withdrawal>('POST','/v1/wallet/withdrawals',channel==='bank'?{amount,password}:{amount,password,channel},key);}
+  withdraw(amount:number,password:string,key:string,channel:WithdrawalChannel='bank',clubId?:string){
+    return this.request<Withdrawal>('POST','/v1/wallet/withdrawals',{amount,password,...(channel==='bank'?{}:{channel}),...(clubId?{clubId}:{})},key);
+  }
   cancelWithdrawal(id:string){return this.request<Withdrawal>('POST',`/v1/wallet/withdrawals/${id}/cancel`);}
   withdrawals(){return this.request<Withdrawal[]>('GET','/v1/admin/withdrawals');}
   adminWalletOverview(page=1){return this.request<AdminWalletOverview>('GET',`/v1/admin/wallet/overview?page=${page}`);}

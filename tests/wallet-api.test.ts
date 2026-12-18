@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ClubApi,createHttpTransport,createMockTransport,ApiError,type Transport} from '../packages/core/src/index';
 import {createUniHttpTransport} from '../apps/mobile/src/services/transport';
+import {memberWalletClubs,walletClubName} from '../apps/mobile/src/services/wallet-clubs';
 
 const bankInput={holder:'测试姓名',bankName:'测试银行',bankNumber:'4111111111111111',password:'fixture-password',consent:true};
 
@@ -19,6 +20,33 @@ test('原生提现也透传显式请求号，服务端仍决定余额',async()=>
  const old=(globalThis as any).uni;let header:any;
  try{(globalThis as any).uni={request(options:any){header=options.header;options.success({statusCode:200,data:{code:0,data:{id:'w'}}});}};await new ClubApi(createUniHttpTransport('https://api.example.com',true)).withdraw(100,'fixture-password','wallet-native-key');assert.equal(header['Idempotency-Key'],'wallet-native-key');}
  finally{(globalThis as any).uni=old;}
+});
+
+test('指定俱乐部提现透传俱乐部编号且保持既有请求格式',async()=>{
+ const calls:{body:unknown;key:string|undefined}[]=[];
+ const transport:Transport=async<T>(_method,_path,body,_token,key)=>{calls.push({body,key});return {id:'w'} as T;};
+ const api=new ClubApi(transport);
+ await api.withdraw(100,'fixture-password','wallet-old-key');
+ await api.withdraw(100,'fixture-password','wallet-club-key','bank','c_fixture');
+ await api.withdraw(150,'fixture-password','wallet-qr-key','wechat_qr','official');
+ assert.deepEqual(calls,[
+   {body:{amount:100,password:'fixture-password'},key:'wallet-old-key'},
+   {body:{amount:100,password:'fixture-password',clubId:'c_fixture'},key:'wallet-club-key'},
+   {body:{amount:150,password:'fixture-password',channel:'wechat_qr',clubId:'official'},key:'wallet-qr-key'},
+ ]);
+});
+
+test('钱包按俱乐部显示独立余额，旧钱包兼容官方余额',()=>{
+ const wallet={total:250,available:150,pending:100,frozen:0,settled:0,simulation:0,holdHours:0,entries:[],withdrawals:[]};
+ const legacy=memberWalletClubs(wallet);
+ assert.equal(legacy[0].clubId,'official');
+ assert.equal(legacy[0].available,150);
+ const clubs=[{...legacy[0],clubId:'c_a',clubName:'甲俱乐部',available:50},{...legacy[0],clubId:'c_b',clubName:'乙俱乐部',available:100}];
+ const current={...wallet,clubs};
+ assert.deepEqual(memberWalletClubs(current).map(club=>club.available),[50,100]);
+ assert.equal(walletClubName(current,'c_b'),'乙俱乐部');
+ assert.equal(walletClubName(wallet),'君茂电竞');
+ assert.deepEqual(memberWalletClubs({...wallet,clubs:[]}),[]);
 });
 
 test('H5银行卡核验复用浏览器会话，在提交时携带CSRF',async()=>{

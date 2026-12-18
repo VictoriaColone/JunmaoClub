@@ -9,6 +9,8 @@ public interface CatalogMapper {
     class ClubOption {
         public String id, clubNo, name;
         @com.fasterxml.jackson.annotation.JsonIgnore public Integer platformBps;
+        @com.fasterxml.jackson.annotation.JsonIgnore public int defaultCommissionBps;
+        @com.fasterxml.jackson.annotation.JsonIgnore public boolean selfOperated,checkoutEnabled,payoutConfigured;
     }
     @Select("SELECT id,club_no,name FROM operating_club WHERE status='active' ORDER BY CASE WHEN id='official' THEN 0 ELSE 1 END, name")
     List<ClubOption> activeClubs();
@@ -45,13 +47,26 @@ public interface CatalogMapper {
     void followClub(String user,String club,long now);
     @Delete("DELETE FROM club_follow WHERE user_id=#{user} AND club_id=#{club}")
     void unfollowClub(String user,String club);
-    @Select("SELECT id,club_no,name FROM operating_club WHERE id='official' AND status='active'")
+    String PAYOUT_CONFIGURED = """
+        ((bank_name IS NOT NULL AND bank_holder IS NOT NULL AND bank_card IS NOT NULL)
+            OR wechat_qr IS NOT NULL OR alipay_qr IS NOT NULL)
+        """;
+    String CHECKOUT_ENABLED = "(status='active' AND (self_operated OR (platform_bps IS NOT NULL AND "+PAYOUT_CONFIGURED+")))";
+    String CLUB_TERMS="id,club_no,name,platform_bps,default_commission_bps,self_operated,"+CHECKOUT_ENABLED+" AS checkout_enabled,"+PAYOUT_CONFIGURED+" AS payout_configured";
+    @Select("SELECT "+CLUB_TERMS+" FROM operating_club WHERE id='official' AND status='active'")
     ClubOption officialClub();
-    @Select("SELECT id,club_no,name,platform_bps FROM operating_club WHERE id=#{id} AND status='active' FOR UPDATE")
+    @Select("SELECT "+CLUB_TERMS+" FROM operating_club WHERE id=#{id} AND status='active' FOR UPDATE")
     ClubOption lockActiveClub(String id);
+    @Select("SELECT "+CLUB_TERMS+" FROM operating_club WHERE id=#{id} AND status IN ('active','paused') FOR UPDATE")
+    ClubOption lockClubTerms(String id);
+    @Select("SELECT "+CHECKOUT_ENABLED+" FROM operating_club WHERE id=#{id}")
+    Boolean checkoutEnabled(String id);
     @Select("SELECT id FROM operating_club WHERE club_no=#{number} AND status='active'") String activeClubId(String number);
-    @Insert("INSERT INTO club_member_setting(club_id,player_id) VALUES(#{club},#{id}) ON DUPLICATE KEY UPDATE club_id=#{club}")
-    void initSetting(String club,String id);
+    @Insert("""
+        INSERT INTO club_member_setting(club_id,player_id,available,commission_bps) VALUES(#{club},#{id},FALSE,#{bps})
+        ON DUPLICATE KEY UPDATE available=FALSE,commission_bps=#{bps}
+        """)
+    void initSetting(String club,String id,int bps);
     @Update("UPDATE club_member_setting SET available=#{available},commission_bps=#{bps} WHERE club_id=#{club} AND player_id=#{id}")
     void updateSetting(String club,String id,boolean available,int bps);
     @Delete("DELETE FROM service_qualification WHERE player_id=#{id} AND club_id=#{club}")

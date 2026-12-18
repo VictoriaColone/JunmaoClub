@@ -8,16 +8,35 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/v1/admin/clubs")
+@RequestMapping("/v1/admin")
 public class ClubAdminController {
     private final ClubService service;
     public ClubAdminController(ClubService service){this.service=service;}
-    @GetMapping ApiResponse<?> list(@AuthenticationPrincipal Actor actor,HttpServletRequest request){
+    @GetMapping("/clubs") ApiResponse<?> list(@AuthenticationPrincipal Actor actor,HttpServletRequest request){
         return ApiResponse.ok(service.list(actor),request);
     }
-    @PatchMapping("/{id}") ApiResponse<?> change(@AuthenticationPrincipal Actor actor,@PathVariable String id,
+    @PatchMapping("/clubs/{id}") ApiResponse<?> change(@AuthenticationPrincipal Actor actor,@PathVariable String id,
             @RequestBody Map<String,Object> body,HttpServletRequest request){
         service.change(actor,id,body);
         return ApiResponse.ok(null,request);
+    }
+    @GetMapping("/clubs/{id}/payout")
+    ApiResponse<?> payout(@AuthenticationPrincipal Actor actor,@PathVariable String id,HttpServletRequest request){
+        return ApiResponse.ok(service.payout(actor,id),request);
+    }
+    @PatchMapping("/clubs/{id}/payout")
+    ApiResponse<?> updatePayout(@AuthenticationPrincipal Actor actor,@PathVariable String id,
+            @RequestBody Map<String,Object> body,HttpServletRequest request){
+        service.updatePayout(actor,id,body);
+        return ApiResponse.ok(null,request);
+    }
+    @GetMapping("/club-default-commission")
+    ApiResponse<?> defaultCommission(@AuthenticationPrincipal Actor actor,HttpServletRequest request){
+        return ApiResponse.ok(service.defaultCommission(actor),request);
+    }
+    @PatchMapping("/club-default-commission")
+    ApiResponse<?> updateDefaultCommission(@AuthenticationPrincipal Actor actor,@RequestBody Map<String,Object> body,
+            HttpServletRequest request){
+        return ApiResponse.ok(service.updateDefaultCommission(actor,body),request);
     }
 }

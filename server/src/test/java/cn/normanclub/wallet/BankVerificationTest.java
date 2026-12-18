@@ -111,6 +111,14 @@ class BankVerificationTest {
         verify(provider).verify(HOLDER,ID,CARD);
         assertEquals(BankVerificationProvider.SOURCE,walletDb.bank(mini.playerId()).verificationProvider);
         assertEquals("verified", ((Map<?,?>)wallets.summary(web).get("bank")).get("verification"));
+        db.update("INSERT INTO club_user(id,name,created_at) VALUES('fixture-buyer','测试买家',1)");
+        db.update("""
+            INSERT INTO club_order(id,boss_id,boss_name,game_id,game_name,region,service_type,task,unit_price,quantity,amount,
+                commission_bps,earnings,status,note,created_at,expires_at,paid_at,finished_at,settlement_id)
+            VALUES('fixture-order','fixture-buyer','测试买家','delta','三角洲','国服','escort','',125,1,125,2000,100,'completed','',1,600001,2,3,'fixture-income')
+            """);
+        db.update("INSERT INTO order_member(order_id,player_id,name,position,settlement_id,commission_bps) VALUES('fixture-order',?,'打手',0,'fixture-income',2000)",mini.playerId());
+        db.update("INSERT INTO income_entry(id,order_id,player_id,player_name,amount,status,created_at) VALUES('fixture-income','fixture-order',?,'打手',100,'credited',3)",mini.playerId());
         db.update("INSERT INTO wallet_income(income_id,order_id,player_id,fund_mode,amount,release_at) VALUES(?,?,?,'real',100,0)",
             "fixture-income","fixture-order",mini.playerId());
         var request=wallets.withdraw(web,take,"web-sample");

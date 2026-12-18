@@ -10,7 +10,6 @@ const amount=(fen:number)=>`¥${money(fen)}`;
 const settlementTime=new Intl.DateTimeFormat('zh-CN',{
   timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
 });
-const totalPending=computed(()=>overview.value?.pendingOrders.reduce((total,item)=>total+item.memberAmount,0)??0);
 const remaining=computed(()=>overview.value?.receipts.reduce((total,item)=>total+item.remaining,0)??0);
 let version=0,timer:ReturnType<typeof setInterval>|undefined;
 
@@ -59,14 +58,13 @@ onUnmounted(()=>{
     <p>微信结算状态只在已连接正式支付渠道的后台展示。</p>
   </section>
   <div v-else class="virtual-settlement">
-    <p class="settlement-intro">微信虚拟支付结算由系统自动核验；只要微信接口确认已结算并对账通过，成员收入立即解冻可提现。</p>
+    <p class="settlement-intro">微信虚拟支付结算由系统自动核验。合作俱乐部服务报酬在渠道核验完成后办理结算。</p>
     <div v-if="loadError" class="settlement-error settlement-feedback" role="alert">
       <span>{{loadError}}</span>
       <el-button :loading="loading" @click="load">重新加载</el-button>
     </div>
     <div v-if="overview" class="summary-strip">
       <div><span>待对账订单</span><strong>{{overview.pendingOrders.length}} <small>笔</small></strong></div>
-      <div><span>待对账成员收入</span><strong>{{amount(totalPending)}}</strong></div>
       <div><span>微信结算单剩余额度</span><strong>{{amount(remaining)}}</strong></div>
     </div>
     <section class="panel settlement-panel" aria-labelledby="virtual-receipts-title" :aria-busy="loading">
@@ -91,10 +89,11 @@ onUnmounted(()=>{
       <div class="panel-heading"><h2 id="virtual-orders-title">待对账订单</h2></div>
       <ul v-if="overview?.pendingOrders.length" class="settlement-rows">
         <li v-for="item in overview.pendingOrders" :key="item.orderId" class="settlement-row">
-          <div><strong>{{item.orderId}}</strong><span class="settlement-meta">完成于 {{settlementTime.format(item.finishedAt)}} · {{item.memberCount}} 位成员</span></div>
+          <div><strong>{{item.orderId}}</strong><span class="settlement-meta">完成于 {{settlementTime.format(item.finishedAt)}}</span></div>
           <dl class="settlement-values">
             <div><dt>订单金额</dt><dd>{{amount(item.orderAmount)}}</dd></div>
-            <div><dt>待对账成员收入</dt><dd>{{amount(item.memberAmount)}}</dd></div>
+            <div v-if="item.allocatedAmount!=null"><dt>已核验金额</dt><dd>{{amount(item.allocatedAmount)}}</dd></div>
+            <div v-if="item.requiredAmount!=null"><dt>需核验总额</dt><dd>{{amount(item.requiredAmount)}}</dd></div>
             <div><dt>最早可解冻时间</dt><dd>{{settlementTime.format(item.withdrawableAt)}}</dd></div>
           </dl>
         </li>
