@@ -1,4 +1,4 @@
-import { ApiError, createMockTransport, createAcceptanceTransport, createHttpTransport, apiRequestUrl, requestKey, type ApiResponse, type Transport } from '@stellar/core';
+import { ApiError, createMockTransport, createAcceptanceTransport, createHttpTransport, apiRequestUrl, gatewayResponseError, requestKey, type ApiResponse, type Transport } from '@stellar/core';
 import {createUniStorage} from './storage';
 import {isIosMini} from './order-platform';
 import {isWeixinMiniProgram} from './platform';
@@ -15,7 +15,11 @@ export function createUniHttpTransport(baseUrl:string,miniProgram=isWeixinMiniPr
           resolve(result.data);
           return;
         }
-        const message=path==='/v1/club'?'加载失败，请稍后重试':result?.message||'服务暂时不可用';
+        if(typeof result?.code!=='number'){
+          reject(gatewayResponseError(response.statusCode));
+          return;
+        }
+        const message=path==='/v1/club'?'加载失败，请稍后重试':result.message||'服务暂时不可用';
         reject(new ApiError(result?.code||response.statusCode,message));
       },
       fail(){reject(new ApiError(503,'网络连接失败，请稍后重试'));}

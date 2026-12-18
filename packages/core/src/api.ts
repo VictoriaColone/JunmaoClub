@@ -230,12 +230,27 @@ export function createAcceptanceTransport(baseUrl:string,audience:'user'|'staff'
     return http<T>(method,path,body,token,idempotencyKey);
   };
 }
+// A gateway rejection can be HTML or empty. Keep its HTTP status without
+// displaying the response body or reporting a disconnected client.
+export function gatewayResponseError(status:number):ApiError {
+  const code=status>=400&&status<600?status:502;
+  const message=code===403?'请求被拒绝，请刷新后重试':
+    code===429?'操作过于频繁，请稍后重试':
+    code===401?'登录已失效，请重新登录':'服务暂时不可用，请稍后重试';
+  return new ApiError(code,message);
+}
 export function createHttpTransport(baseUrl:string,audience:'user'|'staff'='user'):Transport {
   return async<T>(method:string,path:string,body?:unknown,token?:string,idempotencyKey?:string):Promise<T>=>{
     const csrf=csrfToken(audience);const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);
     try{
       const response=await fetch(apiRequestUrl(baseUrl,path),{method,credentials:'include',redirect:'error',cache:'no-store',signal:controller.signal,headers:{'Content-Type':'application/json','X-Session-Audience':audience,'X-Client-Type':'h5',...(csrf?{'X-CSRF-Token':csrf}:{}),...(token?{Authorization:`Bearer ${token}`}:{}) ,...(method==='POST'&&(path==='/v1/orders'||path==='/v1/wallet/withdrawals'||path.endsWith('/payment-attempts'))?{'Idempotency-Key':idempotencyKey||requestKey()}:{})},body:body===undefined?undefined:JSON.stringify(body)});
-      const result=await response.json();if(!response.ok||result.code!==0)throw new ApiError(result.code||response.status,result.message||'请求失败');return result.data as T;
+      const result=await response.json().catch((error:unknown)=>{
+        if(!response.ok||error instanceof SyntaxError)throw gatewayResponseError(response.status);
+        throw error;
+      });
+      if(typeof result?.code!=='number')throw gatewayResponseError(response.status);
+      if(!response.ok||result.code!==0)throw new ApiError(result.code||response.status,result.message||'请求失败');
+      return result.data as T;
     }catch(error){if(error instanceof ApiError)throw error;throw new ApiError(503,'网络连接失败，请稍后重试');}finally{clearTimeout(timer);}
   };
 }

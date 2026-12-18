@@ -160,6 +160,20 @@ http {{
         request("api","POST","/api/v1/account/profile",200,{"nickname":"小队"},
                 headers={"x-http-method-override":"PATCH","x-client-type":"mini-program"})
         request("api","POST","/api/v1/orders",403,{},headers=patch)
+        # Real client field names, synthetic IDs, loopback echo upstream only.
+        social = "/api/v1/account/social"
+        follow = {"expectedUserId": "u_" + "a" * 32, "profileId": "p_" + "b" * 32}
+        for host, client, peer in [("www", "h5", "127.0.0.3"), ("api", "mini-program", "127.0.0.6")]:
+            headers = {"X-Session-Audience": "user", "X-Client-Type": client}
+            if host == "www":
+                headers["Origin"] = "https://www.veteranclub.test"
+                headers["X-Junmao-Origin"] = "fixture-only"
+            for state in (True, False):
+                request(host, "POST", social, 200, {**follow, "following": state}, headers=headers, peer=peer)
+            # CRS 930120 must still inspect values, adjacent keys and other paths.
+            request(host, "POST", social, 403, {**follow, "profileId": "json.profileId"}, headers=headers, peer=peer)
+            request(host, "POST", social, 403, {**follow, "profileExtra": "test"}, headers=headers, peer=peer)
+            request(host, "POST", "/api/v1/auth/logout", 403, follow, headers=headers, peer=peer)
         request("www","PATCH","/api/v1/account/profile",200,{"nickname":"护航成员"})
         request("api","POST","/api/v1/orders",200,{"gameId":"delta","quantity":1})
         request("www","GET","/api/v1/auth/wechat/h5/callback?code=private-fixture&state=test",200)
