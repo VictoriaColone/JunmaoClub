@@ -1,23 +1,21 @@
 import type {ClubOption,ServiceType} from '@stellar/core';
 import {gestureAxis,type TouchPoint} from './gesture-axis';
 
-export type CatalogFeed = 'recommended'|'following';
 export const homeTabs=[
   {id:'recommended',label:'招募'},
   {id:'clubs',label:'推荐'},
   {id:'members',label:'大神'},
-  {id:'following',label:'收藏'},
 ] as const;
 export type HomeTab=typeof homeTabs[number]['id'];
-export function isProductFeed(tab:HomeTab):tab is CatalogFeed {
-  return tab==='recommended'||tab==='following';
+export function isProductFeed(tab:HomeTab):tab is 'recommended' {
+  return tab==='recommended';
 }
 export function homeIndex(tab:HomeTab){return homeTabs.findIndex(item=>item.id===tab);}
 export function emptyFilters(){
   return {serviceType:'hourly' as ServiceType,gameId:'all',search:'',clubIds:[] as string[]};
 }
 export type CatalogFilters=ReturnType<typeof emptyFilters>;
-export function homeFilters(){return {recommended:emptyFilters(),following:emptyFilters()};}
+export function homeFilters(){return {recommended:emptyFilters()};}
 
 export const VISIBLE_OPTIONS = 3;
 
@@ -72,10 +70,10 @@ export function toggleClub(ids:string[], id:string) {
   return [...ids,id];
 }
 
-// null allows every club. An empty following list must never turn into an unfiltered feed.
-export function catalogScope(feed:CatalogFeed, selection:string[], followed:string[]):string[]|null {
-  if (feed==='recommended') return selection.length ? selection : null;
-  return selection.length ? selection.filter(id=>followed.includes(id)) : followed;
+// Keep the user's saved order. A closed club is absent from the public directory.
+export function favoriteClubs<T extends ClubOption>(clubs:T[],ids:string[]){
+  const byId=new Map(clubs.map(c=>[c.id,c]));
+  return ids.flatMap(id=>byId.get(id)??[]);
 }
 
 // Both public directories arrive in the platform's advertising order. Never re-sort on the client.

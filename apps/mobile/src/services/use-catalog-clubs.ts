@@ -1,11 +1,13 @@
+import {useSocialLogin} from './club-page';
+import {withUserSession} from './user-action';
 import {inject,onUnmounted,provide,ref,watch,type InjectionKey} from 'vue';
 import type {CatalogClub,ClubFollows} from '@stellar/core';
 import {api,useIdentity} from '../store';
 
-// One directory and one in-flight favorite mutation for all four mounted pages.
+// One directory and one in-flight favorite mutation for the mounted panels.
 const directory:InjectionKey<ReturnType<typeof createDirectory>>=Symbol('catalog-clubs');
-export function provideCatalogClubs(login:()=>void){
-  const state=createDirectory(login);
+export function provideCatalogClubs(){
+  const state=createDirectory(useSocialLogin());
   provide(directory,state);
   return state;
 }
@@ -52,17 +54,25 @@ function createDirectory(login:()=>void) {
       if(token===followRevision)status.value='error';
     }
   }
-  async function setFollow(clubId:string, following:boolean){
-    const userId=identity.session?.userId;
-    if(!userId||saving.value||status.value!=='ready')return;
+  async function follow(clubId:string){
+    if(saving.value||status.value==='loading')return;
     const token=++followRevision;
     saving.value=clubId;
     try{
-      const result=await api.setClubFollow(userId,clubId,following);
-      if(token!==followRevision||userId!==identity.session?.userId)return;
-      apply(result,userId);
-      void loadDirectory();
-      uni.showToast({title:following?'已收藏俱乐部':'已取消收藏',icon:'none'});
+      await withUserSession(identity,login,async userId=>{
+        if(token!==followRevision)return;
+        if(status.value==='error'){
+          const current=await api.clubFollows();
+          if(token!==followRevision||userId!==identity.session?.userId)return;
+          apply(current,userId);
+          uni.showToast({title:'已刷新收藏状态，请重新操作',icon:'none'});
+          return;
+        }
+        const result=await api.setClubFollow(userId,clubId,!followed.value.includes(clubId));
+        if(token!==followRevision||userId!==identity.session?.userId)return;
+        apply(result,userId);
+        void loadDirectory();
+      });
     }catch(cause){
       if(token!==followRevision)return;
       uni.showToast({title:cause instanceof Error?cause.message:'收藏更新失败，请重试',icon:'none'});
@@ -71,15 +81,6 @@ function createDirectory(login:()=>void) {
     }
   }
   const refreshClubs=()=>Promise.all([loadDirectory(),loadFollows()]);
-  function follow(id:string){
-    if(!identity.session){login();return;}
-    if(status.value==='error'){
-      uni.showToast({title:'正在重新获取收藏状态',icon:'none'});
-      void loadFollows();
-      return;
-    }
-    void setFollow(id,!followed.value.includes(id));
-  }
   watch(()=>identity.session?.userId,userId=>{
     followRevision++;
     followed.value=[];

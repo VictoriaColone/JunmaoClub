@@ -4,7 +4,7 @@ import VoiceRecorder from '../../components/VoiceRecorder.vue';
 import {backToParent} from '../../services/navigation';
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue';
 import {onHide, onLoad, onResize, onShow} from '@dcloudio/uni-app';
-import {ApiError, type AccountProfile, type AccountProfileInput} from '@stellar/core';
+import {ApiError, type AccountProfile, type MemberGender, type AccountProfileInput} from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import ProfileAvatarField from '../../components/ProfileAvatarField.vue';
 import {accountServiceAvailable, api, useIdentity} from '../../store';
@@ -24,12 +24,14 @@ const voiceEditor=ref<InstanceType<typeof VoiceRecorder>>();
 const voiceDraft=ref<string|null>(null),recording=ref(false);
 const locked=computed(()=>recording.value||loading.value||saving.value||selecting.value!==null);
 const initial=computed(()=>Array.from(nickname.value.trim())[0]||'✳');
+const gender=ref<MemberGender>('unknown');
+const genderOptions=[{id:'unknown',label:'未设置'},{id:'male',label:'男'},{id:'female',label:'女'}] as const;
 const bioLength=computed(()=>Array.from(bio.value.trim()).length);
 const dirty=computed(()=>{
   const old=details.value;
   return !!old&&(nickname.value.trim()!==old.nickname.trim()||avatar.value!==old.avatar||
     defaultWechat.value.trim()!==(old.defaultWechat||'').trim()||
-    !!old.escort&&(voiceDraft.value!==null||escortAvatar.value!==old.escort.avatar||bio.value.trim()!==old.escort.bio.trim()));
+    !!old.escort&&(gender.value!==(old.escort.gender||'unknown')||voiceDraft.value!==null||escortAvatar.value!==old.escort.avatar||bio.value.trim()!==old.escort.bio.trim()));
 });
 let visible=false, disposed=false, generation=0;
 useButtonKeys('.profile-editor uni-button[role="button"]');
@@ -58,12 +60,14 @@ function populate(value:AccountProfile){
   if(!old||defaultWechat.value.trim()===(old.defaultWechat||'').trim())defaultWechat.value=value.defaultWechat||'';
   if(!old?.escort||!value.escort||escortAvatar.value===old.escort.avatar)escortAvatar.value=value.escort?.avatar||'';
   if(!old?.escort||!value.escort||bio.value.trim()===old.escort.bio.trim())bio.value=value.escort?.bio||'';
+  if(!old?.escort||!value.escort||gender.value===(old.escort.gender||'unknown'))gender.value=value.escort?.gender||'unknown';
   details.value=value;
 }
 function clear(){
   voiceEditor.value?.cancel();voiceDraft.value=null;
   generation++;
   details.value=null;
+  gender.value='unknown';
   nickname.value=avatar.value=defaultWechat.value=escortAvatar.value=bio.value=error.value=nicknameError.value=defaultWechatError.value='';
   selecting.value=null;
   saving.value=false;
@@ -179,6 +183,7 @@ async function save(){
     const changed:NonNullable<AccountProfileInput['escort']>={};
     if(escortAvatar.value!==old.escort.avatar)changed.avatar=escortAvatar.value;
     if(bio.value.trim()!==old.escort.bio.trim())changed.bio=bio.value.trim();
+    if(gender.value!==(old.escort.gender||'unknown'))changed.gender=gender.value;
     if(voiceDraft.value!==null)changed.voicePcm=voiceDraft.value;
     if(Object.keys(changed).length)input.escort=changed;
   }
@@ -247,6 +252,7 @@ async function bindMiniProgram(verification:string|{phoneCode:string}){
   if(current()&&refreshed&&refreshed.userId===userId){
     identity.applySavedProfile(refreshed);
     details.value=null;
+  gender.value='unknown';
     populate(refreshed);
   }
   if(current())uni.showToast({title:'已绑定当前微信',icon:'success'});
@@ -399,6 +405,11 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
             <view class="profile-title" role="heading" aria-level="2">护航公开资料</view>
             <view class="account-subpage-group profile-card">
               <view v-if="details.escort.name" class="profile-label" @longpress.stop="copyText(details.escort.name)">入驻昵称 · {{details.escort.name}}</view>
+              <view class="profile-label">公开性别</view>
+              <view class="profile-genders" role="group" aria-label="公开性别">
+                <button v-for="opt in genderOptions" :key="opt.id" role="button" tabindex="0" hover-class="club-pressed"
+                  :class="{chosen:gender===opt.id}" :disabled="locked" :aria-pressed="gender===opt.id" @tap="gender=opt.id">{{opt.label}}</button>
+              </view>
               <ProfileAvatarField label="护航头像" :initial="details.escort.name?.slice(0,1)||initial" :value="escortAvatar" :disabled="locked" :processing="selecting==='escort'" @choose="choose('escort')" @remove="escortAvatar=''"/>
               <view class="profile-label">个人简介</view>
               <textarea v-model="bio" class="profile-textarea" aria-label="个人简介" :disabled="locked" :maxlength="-1"
@@ -425,6 +436,9 @@ onUnmounted(()=>document.removeEventListener('visibilitychange',recheckBrowserSe
 .profile-card { padding:16px; }
 .profile-title { margin:0 0 10px; font-size:16px; font-weight:650; }
 .profile-card + .profile-title { margin-top:22px; }
+.profile-genders { display:flex;gap:8px;margin:8px 0 18px; }
+.profile-genders button { flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0;background:var(--club-bg);color:var(--club-secondary);border:1px solid var(--club-border);border-radius:10px;font-size:14px; }
+.profile-genders button.chosen { background:var(--club-green-bg);color:var(--club-primary);border-color:var(--club-primary); }
 .profile-label { border-top:1px solid var(--club-border); padding-top:14px; margin-bottom:8px; color:var(--club-text); font-size:14px; font-weight:600; }
 .profile-note { margin-top:6px; color:var(--club-secondary); font-size:12px; line-height:1.6; }
 .profile-input,.profile-textarea { display:block; width:100%; padding:10px 12px; border:1px solid var(--club-border); border-radius:8px; background:var(--club-bg); color:var(--club-text); font-size:16px; line-height:1.5; }

@@ -44,8 +44,8 @@ public class ClubController {
     @GetMapping("/catalog/escorts") ApiResponse<?> escorts(@AuthenticationPrincipal Actor a,
             @RequestParam(required=false) String gameId,@RequestParam(required=false) String serviceType,
             @RequestParam(required=false) String query,@RequestParam(required=false) String clubId,
-            @RequestParam(defaultValue="false") boolean following,HttpServletRequest r){
-        return ApiResponse.ok(catalog.escorts(a,gameId,serviceType,query,clubId,following),r);
+            @RequestParam(defaultValue="false") boolean following,@RequestParam(required=false) String gender,HttpServletRequest r){
+        return ApiResponse.ok(catalog.escorts(a,gameId,serviceType,query,clubId,following,gender),r);
     }
     @GetMapping("/catalog/escorts/{id}") ApiResponse<?> escort(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){
         return ApiResponse.ok(catalog.escort(a,id),r);

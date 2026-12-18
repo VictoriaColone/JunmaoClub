@@ -5,7 +5,8 @@ import type {ApplicationInput,MemberEnrollment} from '@stellar/core';
 import {copyText} from '../services/display';
 import {backToParent} from '../services/navigation';
 import {isIosMini,orderNeedsSupport,reservationOnly,showOrderSupport} from '../services/order-platform';
-import { computed, onMounted, onUnmounted, nextTick, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, nextTick, provide, ref, watch } from 'vue';
+import {socialLoginKey} from '../services/club-page';
 import {getPlatformLayout,isWeixinMiniProgram} from '../services/platform';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import CheckoutQuantity from './CheckoutQuantity.vue';
@@ -47,6 +48,7 @@ const flow=props.flow;
 const recruitFlow=isRecruitmentFlow(flow);
 const identity=useIdentity();
 const recruitment=useRecruitmentEntry();
+provide(socialLoginKey,()=>navigate('me'));
 const wechatCallback=httpMode&&!personalView&&!flow&&typeof window!=='undefined'?takeWechatCallback():null;
 const checkoutAfterWechat=restoreWechatCheckout(wechatCallback);
 watch(()=>identity.session?.userId,(id,previous)=>{
@@ -238,7 +240,17 @@ function copyMiniProgramName(){
   });
 }
 const profileOwner=computed(()=>!personalView&&!flow&&tab.value==='me'?identity.session?.userId:undefined);
-function refreshDisplayedProfile(){if(profileOwner.value)void identity.refreshProfile().catch(()=>{});}
+const socialCounts=ref<Awaited<ReturnType<typeof api.socialCounts>>>();
+let socialRequest=0;
+function refreshDisplayedProfile(){
+  const owner=profileOwner.value,token=++socialRequest;
+  if(owner!==socialCounts.value?.userId)socialCounts.value=undefined;
+  if(!owner)return;
+  void identity.refreshProfile().catch(()=>{});
+  void api.socialCounts().then(counts=>{
+    if(token===socialRequest&&owner===profileOwner.value&&counts.userId===owner)socialCounts.value=counts;
+  }).catch(()=>{if(token===socialRequest)socialCounts.value=undefined;});
+}
 watch(profileOwner,refreshDisplayedProfile,{immediate:true});
 const icpBeian=computed(()=>{
   if(settings.value?.icpBeian)return settings.value.icpBeian;
@@ -596,7 +608,7 @@ function switchFeed(next:HomeTab){
   if(next===catalogFeed.value)return;
   stopVoice();
   catalogFeed.value=next;
-  if(next==='clubs'||next==='following'&&identity.session)void catalogComponent.value?.refreshClubs();
+  if(next==='clubs')void catalogComponent.value?.refreshClubs();
 }
 function navigate(next:'home'|'me'){
   if(next==='home'&&activeMobileView.value==='home')catalogComponent.value?.scrollToTop();
@@ -665,7 +677,7 @@ function hidePage(){
   stopVoice();
   appVisible=false;stopTimers();
 }
-defineExpose({handleBack,showPage,hidePage,resizePage});
+defineExpose({handleBack,showPage,hidePage,resizePage,openAccount:()=>navigate('me')});
 onMounted(async()=>{
   listenWebViewport(true);mounted=true;startTimers();
   if(checkoutAfterWechat){
@@ -712,7 +724,6 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
               @tap="switchFeed(item.id)">{{item.label}}</button>
             <view class="catalog-tab-line" aria-hidden="true" :style="{transform:'translateX('+activeIndex*100+'%)'}"/>
           </view>
-          <button v-if="guestHome" class="catalog-account" hover-class="club-pressed" role="button" tabindex="0" @tap="navigate('me')">登录</button>
         </view>
         <view v-else-if="personalView||flow" class="club-nav" :style="topbarStyle">
           <button hover-class="club-pressed" class="club-nav-control" aria-label="返回上一页" @tap="leaveScreen">
@@ -730,9 +741,9 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
 
         <view v-if="activeMobileView==='home'&&!loading&&(!iosCatalog||settings)" class="catalog-area">
           <CatalogPager ref="catalogComponent" :feed="catalogFeed" :filters="filters" :games="games"
-            :guest="guestHome" :icp-beian="icpBeian" :reservation-only="hideProducts" :error="error"
+            :icp-beian="icpBeian" :reservation-only="hideProducts" :error="error"
             :refreshable="!!pullSection" :refreshing="pullRefreshing" @refresh="refreshSection" @retry="load()"
-            @feed="switchFeed" @filters="filters=$event" @account="navigate('me')" @book="book"/>
+            @feed="switchFeed" @filters="filters=$event" @book="book"/>
         </view>
         <scroll-view v-else :key="activeMobileView" class="page-scroll club-scroll" scroll-y :scroll-top="contentScrollTop" :show-scrollbar="false"
           :refresher-enabled="!!pullSection" :refresher-triggered="pullRefreshing"
@@ -991,7 +1002,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
             :payment-label="nativeCheckout?'查看支付':'去付款'" :native-checkout="nativeCheckout"
             @filter="selectStatus" @open="openOrder" @pay="payOrder" @release="releaseOrder" @assistants="openAssistants" @browse="browse"/>
           <SmsLogin v-else-if="tab==='me'&&!identity.session" :wechat-notice="wechatNotice" :icp-beian="icpBeian" @authenticated="load()"/>
-          <ClubAccountOverview v-else-if="tab==='me'&&identity.session" :name="workerView?(me?.name||identity.profile?.escort?.name||identity.session.name):(identity.profile?.nickname||identity.session.name)"
+          <ClubAccountOverview :counts="socialCounts" v-else-if="tab==='me'&&identity.session" :name="workerView?(me?.name||identity.profile?.escort?.name||identity.session.name):(identity.profile?.nickname||identity.session.name)"
             :avatar="workerView&&identity.profile?.escort?identity.profile.escort.avatar:identity.profile?.avatar" :bio="identity.profile?.escort?.bio"
             :role="identity.workspace" :can-work="canOpenWorkerView"
             :shortcuts="orderShortcuts" :wallet-visible="walletVisible"

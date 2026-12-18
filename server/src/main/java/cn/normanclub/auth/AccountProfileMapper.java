@@ -30,6 +30,9 @@ public interface AccountProfileMapper {
     @Update("UPDATE service_profile SET name=#{name} WHERE user_id=#{id} AND NOT EXISTS (SELECT 1 FROM member_enrollment e WHERE e.player_id=service_profile.id)")
     void escortName(String id, String name);
 
+    @Update("UPDATE service_profile SET gender=#{gender} WHERE user_id=#{id}")
+    void escortGender(String id, String gender);
+
     @Update("UPDATE service_profile SET bio=#{bio} WHERE user_id=#{id}")
     void escortBio(String id, String bio);
 }

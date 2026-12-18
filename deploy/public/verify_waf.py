@@ -140,6 +140,11 @@ http {{
         res = request("www","GET","/api/v1/club",200,headers={**spoof,"X-Junmao-Origin":"fixture-only"},peer="127.0.0.3")
         assert res.getheader("X-Real-IP") == "192.0.2.2"
         request("ops","POST","/api/v1/auth/staff/login",200,{"username":"fixture","password":"private-fixture"})
+        request("ops","POST","/api/v1/admin/club-banners",200,
+                {"cover":"data:image/jpeg;base64,"+"A"*100000,"activity":"data:image/jpeg;base64,"+"B"*400000})
+        request("ops","GET","/api/v1/catalog/clubs/official/banners/ad_1/cover",200)
+        request("ops","GET","/api/v1/catalog/clubs/official/banners/ad_1/activity",200)
+        request("www","GET","/api/v1/admin/club-banners",404)
         request("api","POST","/api/v1/orders/fixture/accept",200)
         request("www","POST","/api/v1/auth/logout",200)
         request("api","GET","/api/v1/players/events",200,headers={"Accept":"text/event-stream"})

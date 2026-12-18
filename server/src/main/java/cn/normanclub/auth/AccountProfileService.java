@@ -45,13 +45,15 @@ public class AccountProfileService {
         var input = new Inputs(fields,"expectedUserId","nickname","avatar","defaultWechat","escort");
         require(actor.id().equals(input.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开资料");
         var escort = escortInput(fields,input);
-        require(input.has("nickname") || input.has("avatar") || input.has("defaultWechat") || escort.has("avatar") || escort.has("bio") || escort.has("voicePcm"),
+        require(input.has("nickname") || input.has("avatar") || input.has("defaultWechat") || escort.has("avatar") || escort.has("bio") || escort.has("voicePcm") || escort.has("gender"),
                 400,"请填写要修改的资料");
         String nickname = input.has("nickname") ? input.text("nickname",1,32) : null;
         require(nickname == null || nickname.chars().noneMatch(Character::isISOControl),400,"昵称不能包含控制字符");
         String defaultWechat = input.has("defaultWechat") ? input.text("defaultWechat",0,64) : null;
         require(defaultWechat == null || defaultWechat.codePoints().noneMatch(Character::isISOControl),400,"默认微信号不能包含控制字符");
         String bio = escort.has("bio") ? escort.text("bio",0,200) : null;
+        String gender = escort.has("gender") ? escort.text("gender",1,8) : null;
+        require(gender == null || java.util.Set.of("unknown","male","female").contains(gender),400,"性别选项无效");
         ServiceText.check(nickname, bio);
         byte[] userJpeg = input.has("avatar") ? AvatarImage.decode(input.text("avatar",0,AvatarImage.MAX_TEXT)) : null;
         byte[] escortJpeg = escort.has("avatar") ? AvatarImage.decode(escort.text("avatar",0,AvatarImage.MAX_TEXT)) : null;
@@ -80,6 +82,10 @@ public class AccountProfileService {
                 catalog.saveVoice(profile.id,clip.wav(),clip.durationMs());
             }
         }
+        if (gender != null) {
+            profiles.escortGender(account.id,gender);
+            profile.gender = gender;
+        }
         if (bio != null) {
             profiles.escortBio(account.id,bio);
             profile.bio = bio;
@@ -105,7 +111,7 @@ public class AccountProfileService {
             escort.put((String) field.getKey(),field.getValue());
         }
         require(!escort.isEmpty(),400,"请填写要修改的护航者资料");
-        return new Inputs(escort,"avatar","bio","voicePcm");
+        return new Inputs(escort,"avatar","bio","voicePcm","gender");
     }
 
     private boolean qualified(Profile profile) {
@@ -115,7 +121,7 @@ public class AccountProfileService {
     private Map<String,Object> view(AuthMapper.User account, Profile profile) {
         var avatars = profiles.avatars(account.id);
         var escort = qualified(profile) ? map("avatar",AvatarImage.view(avatars == null ? null : avatars.escortJpeg),
-                "bio",profile.bio,"name",profile.name) : null;
+                "bio",profile.bio,"name",profile.name,"gender",profile.gender) : null;
         if (escort != null) {
             Integer ms = catalog.voiceDuration(profile.id);
             if (ms != null) {

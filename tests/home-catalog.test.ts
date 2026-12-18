@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {catalogProducts,ClubApi,createMockServer,STORAGE_KEY,type CatalogQuery,type ProductPage,createMockTransport,MemoryStorage,type EscortProfile,type Product} from '../packages/core/src/index';
 import {clubsFromProducts} from '../packages/core/src/club-products';
-import {catalogScope,catalogShortcuts,createFeedSwipe,homeFilters,homeIndex,homeTabs,isProductFeed,searchClubs,toggleClub,type HomeTab} from '../apps/mobile/src/services/home-catalog';
+import {favoriteClubs,catalogShortcuts,createFeedSwipe,homeFilters,homeIndex,homeTabs,isProductFeed,searchClubs,toggleClub,type HomeTab} from '../apps/mobile/src/services/home-catalog';
 import {escortProducts,memberClubs,memberOffer,scopedMember} from '../apps/mobile/src/services/escort-catalog';
 
 const base:Product={id:'one',clubId:'official',clubNo:'000001',sellerType:'club',sellerName:'君茂电竞',
@@ -27,10 +27,10 @@ test('游戏和俱乐部只展示三个快捷项，保留已选项和原排序',
 const touch=(clientX:number,clientY:number)=>({touches:[{clientX,clientY}],changedTouches:[]});
 const release=(clientX:number,clientY:number)=>({touches:[],changedTouches:[{clientX,clientY}]});
 
-test('首页四个栏目按显示顺序切换，滑到两端不循环，标题栏每次只切一页',()=>{
-  assert.deepEqual(homeTabs.map(tab=>tab.label),['招募','推荐','大神','收藏']);
-  assert.deepEqual(homeTabs.map(tab=>homeIndex(tab.id)),[0,1,2,3]);
-  assert.deepEqual(homeTabs.map(tab=>isProductFeed(tab.id)),[true,false,false,true]);
+test('首页三个栏目按显示顺序切换，滑到两端不循环，标题栏每次只切一页',()=>{
+  assert.deepEqual(homeTabs.map(tab=>tab.label),['招募','推荐','大神']);
+  assert.deepEqual(homeTabs.map(tab=>homeIndex(tab.id)),[0,1,2]);
+  assert.deepEqual(homeTabs.map(tab=>isProductFeed(tab.id)),[true,false,false]);
   let feed:HomeTab='recommended';
   const changes:HomeTab[]=[];
   const swipe=createFeedSwipe(()=>feed,next=>{feed=next;changes.push(next);});
@@ -40,7 +40,7 @@ test('首页四个栏目按显示顺序切换，滑到两端不循环，标题�
     swipe.end(release(160+dx,210));
     swipe.end(release(160-dx,210));
   }
-  assert.deepEqual(changes,['clubs','members','following','members','clubs','recommended']);
+  assert.deepEqual(changes,['clubs','members','clubs','recommended']);
 });
 
 test('标题栏轻触、纵向滚动、斜滑、多指、取消、刷新或中途切换栏目不触发横滑',()=>{
@@ -53,15 +53,14 @@ test('标题栏轻触、纵向滚动、斜滑、多指、取消、刷新或中�
   swipe.start(touch(220,100));swipe.move({touches:touch(180,100).touches.concat(touch(20,100).touches),changedTouches:[]});
   swipe.end(release(40,100));
   swipe.start(touch(220,100));swipe.cancel();swipe.end(release(40,100));
-  swipe.start(touch(220,100));current='following';swipe.end(release(40,100));
+  swipe.start(touch(220,100));current='members';swipe.end(release(40,100));
   current=null;swipe.start(touch(220,100));current='recommended';swipe.end(release(40,100));
 });
 
-test('招募与收藏保留各自的筛选，账号切换后新状态不继承旧选择',()=>{
+test('收藏移至个人页，首页仅保存招募筛选，切换账号后重置',()=>{
   const filters=homeFilters();
   filters.recommended.clubIds.push('official');
-  filters.following.gameId='lol';
-  assert.deepEqual(filters.following.clubIds,[]);
+  assert.deepEqual(Object.keys(filters),['recommended']);
   assert.equal(filters.recommended.gameId,'all');
   assert.deepEqual(homeFilters().recommended.clubIds,[]);
 });
@@ -82,15 +81,17 @@ test('首页可以继续选择第四家，取消后可以重新选',()=>{
   assert.deepEqual(selected,['official','forest','river']);
 });
 
-test('招募和收藏都按俱乐部、游戏、类型和搜索词取交集，未收藏时不显示招募商品',async()=>{
+test('招募商品按俱乐部、游戏、类型和搜索词取交集，收藏页只显示已收藏的营业中俱乐部',async()=>{
   const games=await new ClubApi(createMockTransport(new MemoryStorage(),0)).games();
   const ids=(scope:string[]|null,term='',game='all')=>catalogProducts(catalog,games,game,'hourly',term,scope).map(p=>p.id);
-  assert.deepEqual(ids(catalogScope('recommended',[],['forest'])),['one','two','three']);
-  assert.deepEqual(ids(catalogScope('recommended',['official'],[])),['one']);
-  assert.deepEqual(ids(catalogScope('following',[],[])),[]);
-  assert.deepEqual(ids(catalogScope('following',['official'],['forest'])),[]);
-  assert.deepEqual(ids(catalogScope('following',[],['forest']),' 森林 ','delta'),['two']);
-  assert.deepEqual(ids(catalogScope('following',['forest'],['official','forest']),'英雄联盟'),['three']);
+  assert.deepEqual(ids(null),['one','two','three']);
+  assert.deepEqual(ids(['official']),['one']);
+  assert.deepEqual(ids([]),[]);
+  assert.deepEqual(ids(['forest'],' 森林 ','delta'),['two']);
+  assert.deepEqual(ids(['forest'],'英雄联盟'),['three']);
+  const clubs=clubsFromProducts(catalog);
+  assert.deepEqual(favoriteClubs(clubs,[]),[]);
+  assert.deepEqual(favoriteClubs(clubs,['forest','closed','official']).map(c=>c.id),['forest','official']);
   assert.deepEqual(ids(null,'134567'),['two','three']);
   assert.deepEqual(ids(null,'灵活'),['one','two','three']);
   assert.deepEqual(clubsFromProducts(catalog).map(c=>c.id),['official','forest']);
@@ -110,6 +111,12 @@ test('大神起价仅使用同一俱乐部、游戏、类型的在售商品，�
     {...second,price:100},{...second,gameId:'lol',price:200},{...second,serviceType:'escort',price:300}]);
   const clubs=new Map(cards.map(club=>[club.id,club]));
   assert.deepEqual(memberOffer(member,clubs),{gameId:'delta',serviceType:'hourly',minPrice:5200});
+  const inClub=scopedMember(member,['forest'],'delta')!;
+  assert.deepEqual(inClub.qualifications,['escort']);
+  assert.deepEqual(inClub.gameIds,['delta']);
+  assert.deepEqual(memberOffer(inClub,clubs),{gameId:'delta',serviceType:'escort',minPrice:300});
+  assert.equal(scopedMember(member,['forest'],'lol')?.available,false);
+  assert.equal(scopedMember(member,['forest'],'valorant'),null);
   clubs.delete('official');
   assert.deepEqual(memberOffer(member,clubs),{gameId:'delta',serviceType:'escort',minPrice:300});
   assert.equal(memberOffer({...member,memberships:undefined},clubs),undefined);

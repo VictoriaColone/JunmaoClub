@@ -62,10 +62,10 @@ function expand(){
             <text v-if="club.clubNo" class="club-code">ID {{club.clubNo}}</text>
           </view>
         </button>
-        <button class="club-follow" :class="{subscribed:followed.includes(club.id)}"
+        <button class="club-follow"
           role="button" tabindex="0" :aria-label="(followed.includes(club.id)?'取消收藏':'收藏')+club.name"
           :aria-pressed="followed.includes(club.id)" :aria-disabled="!!saving" hover-class="club-pressed" @tap="emit('follow',club.id)">
-          {{saving===club.id?'更新中':followed.includes(club.id)?'已收藏':'+ 收藏'}}
+          <view class="favorite-mark" :class="{'is-saved':followed.includes(club.id)}" aria-hidden="true"/>
         </button>
       </view>
       <view v-if="!rows.length" class="club-none" role="status">暂无匹配的俱乐部</view>
@@ -85,6 +85,7 @@ function expand(){
 <style scoped lang="scss">
 @use "../styles/press-feedback";
 @use "../styles/filter-chevron";
+@use "../styles/favorite-mark";
 .club-selector {margin:6px 0 15px;font-size:12px;color:var(--club-secondary)}
 .club-shortcuts,.club-expand,.club-search,.club-choice,.club-toggle,.club-check,.club-pager {display:flex;align-items:center}
 .club-shortcuts {gap:6px}
@@ -95,7 +96,7 @@ function expand(){
 .club-shortcuts.full .club-chip {flex:1 1 0;min-width:0;padding:0 5px;}
 .club-chip text {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .club-expand::before,.club-chip::before {position:absolute;content:'';inset:6px 0;border-radius:18px;border:1px solid var(--club-border);pointer-events:none}
-.club-selector .chosen,.club-done,.club-follow {color:var(--club-primary)}
+.club-selector .chosen,.club-done {color:var(--club-primary)}
 .chosen::before {background:#d9fd8810;border-color:#d9fd884d}
 .club-limit {flex:1;text-align:right;font-size:11px}
 .club-reset {color:var(--club-text)}
@@ -109,8 +110,7 @@ function expand(){
 .chosen .club-check {background:var(--club-primary);border-color:var(--club-primary)}
 .club-details {min-width:0;overflow-wrap:anywhere}
 .club-code {display:block;margin-top:2px;font-size:11px;color:var(--club-secondary)}
-.club-follow {flex:none;width:64px}
-.club-follow.subscribed {color:var(--club-secondary)}
+.club-follow {flex:none;width:44px}
 .club-pager {justify-content:center;gap:12px}
 .club-pager button {display:flex;justify-content:center;align-items:center}
 .club-pager button[aria-disabled="true"] {opacity:.45}

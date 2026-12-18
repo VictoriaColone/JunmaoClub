@@ -15,10 +15,18 @@ assert.equal(project.compileType,'miniprogram');
 assert.match(project.appid,/^(wx[0-9a-f]{16}|touristappid)$/);
 assert.equal(project.setting.urlCheck,true,'保留合法域名校验');
 const entry = 'pages/index/index';
-const accountPages = ['orders','profile','wallet','identity','security','wechat-pay','coin-payment','coin-recharge','wallet-withdrawals','wallet-entries'];
+const accountPages = ['orders','profile','connections','fans','favorites','wallet','identity','security','wechat-pay','coin-payment','coin-recharge','wallet-withdrawals','wallet-entries'];
 assert.equal(app.pages[0],entry,'首页需为默认启动页');
+// The native page container can show through before the first frame of WXSS.
+for(const page of app.pages){
+  const config=JSON.parse(readFileSync(path.join(root,page+'.json'),'utf8'));
+  assert.equal(config.backgroundColorContent,'#101218',page+' 需指定深色页面容器背景');
+  for(const key of ['backgroundColor','navigationBarBackgroundColor','backgroundColorTop','backgroundColorBottom']){
+    assert.equal(config[key]??app.window[key],'#101218',page+' 转场底色不一致 '+key);
+  }
+}
 assert.ok(!app.pages.includes('pages/account/products'),'小程序不应注册个人商品页面');
-for(const page of [entry,'pages/catalog/escort','pages/flow/index',...accountPages.map(name=>`pages/account/${name}`)]){
+for(const page of [entry,'pages/catalog/escort','pages/catalog/club','pages/catalog/activity','pages/flow/index',...accountPages.map(name=>`pages/account/${name}`)]){
   assert.ok(app.pages.includes(page),`缺少原生页面：${page}`);
   for(const ext of ['.js','.json','.wxml']){
     assert.ok(existsSync(path.join(root,page+ext)),`缺少页面文件：${page+ext}`);
@@ -52,9 +60,17 @@ for(const name of ['ClientPage','CatalogPager','ClubCatalog','HomeDirectory']){
   const markup=readFileSync(path.join(root,'components',name+'.wxml'),'utf8');
   assert.ok(!markup.includes('open-type="share"'),'首页只保留微信菜单分享');
 }
+const client=readFileSync(path.join(root,'components/ClientPage.wxml'),'utf8');
+assert.doesNotMatch(client,/catalog-account/,'首页不应展示独立登录按钮');
+const clubPage=readFileSync(path.join(root,'pages/catalog/club.wxml'),'utf8');
+assert.match(clubPage,/slide-dots/);
+assert.match(clubPage,/favorite-mark/);
+assert.match(clubPage,/gender-icon/);
+assert.match(readFileSync(path.join(root,'components/HomeDirectory.wxml'),'utf8'),/<member-follow\b/);
+assert.doesNotMatch(clubPage,/slide-controls|暂停轮播|播放轮播/);
 const pager=readFileSync(path.join(root,'components/CatalogPager.wxml'),'utf8');
 assert.ok(pager.includes('<swiper ')&&pager.includes('<swiper-item ')&&pager.includes('bindchange=')
-  &&pager.includes('bindrefresherrefresh=')&&pager.includes('bindscrolltolower='),'首页四个栏目应支持跟手滑动、下拉刷新和上拉加载');
+  &&pager.includes('bindrefresherrefresh=')&&pager.includes('bindscrolltolower='),'首页三个栏目应支持跟手滑动、下拉刷新和上拉加载');
 assert.ok(js.includes('openOfficialAccountProfile')&&js.includes('gh_6f722840e5c5'),'预约需要打开服务号主页');
 if(process.argv.includes('--check-api')){
   const apiBase=process.env.VITE_API_BASE_URL;

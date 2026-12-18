@@ -1597,6 +1597,109 @@ class ServerIntegrationTest {
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM club_follow WHERE user_id=?",Integer.class,buyer.actor.id()));
     }
 
+    @Test void socialCardsArePrivateReciprocalAndIndependentFromClubFavorites() throws Exception {
+        var fan=rawUser();
+        var member=qualified("hourly");
+        var other=rawUser();
+        String route="/v1/account/social",profile="/v1/account/profile";
+        var follow=map("expectedUserId",fan.actor.id(),"profileId",member.actor.playerId(),"following",true);
+        assertEquals(401,request("GET",route+"/fans",null,Map.of()).statusCode());
+        assertEquals(409,request("POST",route,follow,bearer(other)).statusCode());
+        assertEquals(400,request("POST",route,map("expectedUserId",fan.actor.id(),"profileId",fan.actor.playerId(),"following",true),bearer(fan)).statusCode());
+        var reciprocal=map("expectedUserId",member.actor.id(),"profileId",fan.actor.playerId(),"following",true);
+        assertEquals(404,request("POST",route,reciprocal,bearer(member)).statusCode());
+        for(int i=0;i<2;i++){
+            var stats=data(request("POST",route,follow,bearer(fan)));
+            assertEquals(1,stats.required("following").asInt());
+            assertEquals(0,stats.required("favorites").asInt());
+        }
+        String target="/v1/catalog/escorts/"+member.actor.playerId();
+        assertTrue(data(request("GET",target,null,bearer(fan))).required("following").asBoolean());
+        assertFalse(data(request("GET",target,null,Map.of())).required("following").asBoolean());
+        assertEquals(1,data(request("GET",route,null,bearer(member))).required("fans").asInt());
+        var card=data(request("GET",route+"/fans",null,bearer(member))).at("/items/0");
+        assertEquals(Set.of("name","id","avatar","following","member"),Set.copyOf(card.propertyNames()));
+        assertEquals(fan.actor.playerId(),card.required("id").asText());
+        assertFalse(card.required("member").asBoolean());
+        assertEquals(200,request("POST",route,reciprocal,bearer(member)).statusCode());
+        assertTrue(data(request("GET",route+"/fans",null,bearer(member))).at("/items/0/following").asBoolean());
+        assertEquals(0,data(request("GET",route+"/following",null,bearer(other))).required("items").size());
+        assertEquals(400,request("GET",route+"/fans?cursor=invalid",null,bearer(member)).statusCode());
+        follow.put("following",false);
+        assertEquals(0,data(request("POST",route,follow,bearer(fan))).required("following").asInt());
+        assertEquals(0,data(request("GET",route+"/fans",null,bearer(member))).required("items").size());
+        assertEquals(403,request("PATCH",profile,map("expectedUserId",fan.actor.id(),"escort",map("gender","male")),bearer(fan)).statusCode());
+        for(var gender:List.of("female","male","unknown","bad")){
+            var change=map("expectedUserId",member.actor.id(),"escort",map("gender",gender));
+            var response=request("PATCH",profile,change,bearer(member));
+            if(gender.equals("bad")){assertEquals(400,response.statusCode());continue;}
+            assertEquals(gender,data(response).at("/escort/gender").asText());
+            var filter=data(request("GET","/v1/catalog/escorts?clubId=official&gameId=delta&gender=female",null,Map.of()));
+            assertEquals(gender.equals("female"),filter.valueStream().anyMatch(v->v.get("id").asText().equals(member.actor.playerId())));
+        }
+        assertEquals(400,request("GET","/v1/catalog/escorts?gender=bad",null,Map.of()).statusCode());
+        closure.deleteUser(operator,fan.actor.id(),map("confirm",true));
+        assertEquals(0,data(request("GET",route,null,bearer(member))).required("following").asInt());
+    }
+
+    @Autowired ClubBannerService banners;
+    @Test void clubBannerScopeSixSlotsAndPublicImages() throws Exception {
+        var member=qualified("escort");
+        var buyer=rawUser();
+        String username="banner_"+unique();
+        clubs.register(map("username",username,"ownerName","主理人","password",PASSWORD,"name","轮播测试"+unique()));
+        var club=authDb.staffByUsername(username).clubId;
+        clubs.change(operator,club,map("status","active","platformBps",500));
+        var manager=new Actor("b"+unique(),"主理人","admin",null,"","staff",false,club);
+        var login=request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of());
+        var headers=cookieHeaders(login,true);
+        var finance=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of()),true);
+        String admin="/v1/admin/club-banners",path="/v1/catalog/clubs/official/banners";
+        var out=new java.io.ByteArrayOutputStream();
+        var img=new java.awt.image.BufferedImage(480,180,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var random=new Random(3);
+        for(int i=0;i<img.getWidth();i++)for(int j=0;j<img.getHeight();j++)img.setRGB(i,j,random.nextInt());
+        javax.imageio.ImageIO.write(img,"JPEG",out);
+        String jpeg="data:image/jpeg;base64,"+Base64.getEncoder().encodeToString(out.toByteArray());
+        assertTrue(jpeg.length()>65_536);
+        var ad=map("clubId","official","kind","member","positionNo",1,"playerId",member.actor.playerId(),"cover",jpeg);
+        assertEquals(403,request("GET",admin,null,bearer(buyer)).statusCode());
+        assertEquals(403,request("POST",admin,ad,finance).statusCode());
+        assertEquals(404,assertThrows(ApiException.class,()->banners.save(manager,ad)).status);
+        ad.put("clubId",club);
+        assertEquals(400,assertThrows(ApiException.class,()->banners.save(manager,ad)).status);
+        ad.put("clubId","official");
+        assertEquals(400,request("POST",admin,map("clubId","official","positionNo",1,"kind","activity","cover",jpeg),headers).statusCode());
+        assertEquals(400,request("POST",admin,map("clubId","official","positionNo",1,"kind","activity","cover","bad","activity",jpeg),headers).statusCode());
+        try{
+            assertEquals(200,request("POST",admin,ad,headers).statusCode());
+            var saved=data(request("GET",path,null,Map.of()));
+            assertEquals(member.actor.playerId(),saved.at("/0/playerId").asText());
+            String first=saved.at("/0/id").asText();
+            assertEquals(404,assertThrows(ApiException.class,()->banners.remove(manager,first)).status);
+            assertEquals(409,request("POST",admin,ad,headers).statusCode());
+            for(int n=2;n<=7;n++){
+                var activity=map("clubId","official","positionNo",n,"kind","activity","cover",jpeg,"activity",jpeg);
+                assertEquals(n==7?400:200,request("POST",admin,activity,headers).statusCode());
+            }
+            var list=data(request("GET",path,null,Map.of()));
+            assertEquals(6,list.size());
+            String activityId=list.at("/1/id").asText();
+            assertFalse(list.get(1).has("activityJpeg"));
+            assertEquals("image/jpeg",request("GET",path+"/"+activityId+"/activity",null,Map.of()).headers().firstValue("Content-Type").orElseThrow());
+            assertEquals(404,request("GET",path+"/"+first+"/activity",null,Map.of()).statusCode());
+            assertEquals(404,request("GET","/v1/catalog/clubs/"+club+"/banners/"+activityId+"/cover",null,Map.of()).statusCode());
+            var edit=map("clubId","official","positionNo",2,"expectedId",activityId,"kind","activity","cover",jpeg);
+            assertEquals(200,request("POST",admin,edit,headers).statusCode());
+            assertEquals(404,request("GET",path+"/"+activityId+"/activity",null,Map.of()).statusCode());
+            assertEquals(409,request("POST",admin,edit,headers).statusCode());
+            jdbc.update("DELETE FROM service_qualification WHERE player_id=?",member.actor.playerId());
+            assertEquals(5,data(request("GET",path,null,Map.of())).size());
+            assertEquals(404,request("GET",path+"/"+first+"/cover",null,Map.of()).statusCode());
+            assertEquals(200,request("DELETE",admin+"/"+first,null,headers).statusCode());
+        }finally{jdbc.update("DELETE FROM club_banner WHERE club_id='official'");}
+    }
+
     @Test void clubApplicationBelongsToGuestStaffPortalOnly() throws Exception {
         var oldUser=user();
         assertEquals(403,request("POST",APPLY_CLUB,Map.of(),bearer(oldUser)).statusCode());

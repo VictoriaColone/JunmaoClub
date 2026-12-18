@@ -183,6 +183,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     }
     if(route==='/v1/catalog/games'&&method==='GET')return {code:0,message:'ok',data:db.games,requestId:id('req-')};
     const catalogClubs=[{id:'official',name:'君茂电竞',clubNo:'000001'}];
+    if(route==='/v1/catalog/clubs/official/banners'&&method==='GET')return {code:0,message:'ok',data:[],requestId:id('req-')};
     if(route==='/v1/catalog/clubs'&&method==='GET'){
       const offers=clubsFromProducts(db.products??[]).find(c=>c.id==='official')?.offers??[];
       const favoriteCount=Object.values(db.clubFollows??{}).filter(ids=>ids.includes('official')).length;
@@ -231,10 +232,12 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       check(query.length<=100,'搜索内容过长');
       const scope=directoryScope();
       const showOfficial=!scope||scope.includes('official');
-      const escorts=db.players.filter(p=>showOfficial&&p.userId!==s?.userId&&hasQualification(p)&&p.name.toLowerCase().includes(query)
+      const gender=q.get('gender');
+      check(!gender||gender==='male'||gender==='female','请选择有效性别');
+      const escorts=db.players.filter(p=>showOfficial&&(!gender||gender===p.gender)&&p.userId!==s?.userId&&hasQualification(p)&&p.name.toLowerCase().includes(query)
         &&(!requestedId||requestedId===p.id)&&p.qualifications.some(direction=>(!type||type===direction)
           &&qualifiedGames(p,direction).some(id=>!game||game===id))).map(p=>({
-            id:p.id,name:p.name,gameIds:[...new Set(p.qualifications.flatMap(direction=>qualifiedGames(p,direction)))],
+            id:p.id,name:p.name,gender:p.gender||'unknown',following:!!s?.playerId&&!!db.userFollows?.[s.playerId]?.includes(p.id),gameIds:[...new Set(p.qualifications.flatMap(direction=>qualifiedGames(p,direction)))],
             qualifications:p.qualifications,qualificationGames:Object.fromEntries(p.qualifications.map(direction=>[direction,qualifiedGames(p,direction)])),
             available:p.available,busy:busyPlayer(db,p.id),bio:p.bio,...voiceInfo(p.userId),avatarUrl:avatarDb[p.userId]?.escort||''
           }));
@@ -247,7 +250,31 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       if(qrCode)payeeQrDb[playerId]={qrCode,updatedAt:clock()};
       else delete payeeQrDb[playerId];
     }
-    if(route==='/v1/account/club-follows'&&(method==='GET'||method==='POST')){
+    if((route==='/v1/account/social'&&(method==='GET'||method==='POST'))||
+      (method==='GET'&&(route==='/v1/account/social/fans'||route==='/v1/account/social/following'))){
+      check(!isStaff(s.role)&&profile,'请使用用户账号操作',403);
+      const all=db.userFollows??(db.userFollows={}),mine=new Set(all[profile.id]||[]);
+      const people=db.players.filter(p=>!closedAccounts.includes(p.userId)&&p.id!==profile.id);
+      const fans=people.filter(p=>all[p.id]?.includes(profile.id));
+      if(method==='POST'){
+        check(body.expectedUserId===s.userId,'登录账号已变化',409);
+        check(typeof body.following==='boolean','请指定关注状态');
+        const person=people.find(p=>p.id===body.profileId);
+        check(person&&(!body.following||hasQualification(person)||fans.includes(person)),'不能关注该用户',400);
+        if(body.following)mine.add(person.id);else mine.delete(person.id);
+        all[profile.id]=Array.from(mine);
+        save(db);
+      }
+      const following=people.filter(p=>mine.has(p.id));
+      if(route==='/v1/account/social'){
+        data={userId:s.userId,following:following.length,fans:fans.length,favorites:db.clubFollows?.[s.userId]?.length||0};
+      }else{
+        const rows=route.endsWith('/fans')?fans:following;
+        data={userId:s.userId,items:rows.map(p=>({id:p.id,name:accounts[p.userId]||p.name,avatar:avatarDb[p.userId]?.user||'',
+          member:hasQualification(p),following:mine.has(p.id)}))};
+      }
+    }
+    else if(route==='/v1/account/club-follows'&&(method==='GET'||method==='POST')){
       check(!isStaff(s.role),'请使用用户账号操作',403);
       const follows=db.clubFollows??(db.clubFollows={});
       const ids=new Set(follows[s.userId]||[]);
@@ -298,7 +325,11 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           check(eligible,'取得接单资格后可编辑护航者资料',403);
           check(body.escort&&typeof body.escort==='object'&&!Array.isArray(body.escort),'护航者资料格式无效');
           const fields=Object.keys(body.escort);
-          check(fields.length&&fields.every(key=>['avatar','bio','voicePcm'].includes(key)),'请填写要修改的护航者资料');
+          check(fields.length&&fields.every(key=>['avatar','bio','voicePcm','gender'].includes(key)),'请填写要修改的护航者资料');
+          if('gender' in body.escort){
+            check(['male','female','unknown'].includes(body.escort.gender),'请选择有效性别');
+            profile.gender=body.escort.gender;
+          }
           if('avatar' in body.escort)avatars.escort=mockAvatar(body.escort.avatar);
           if('voicePcm' in body.escort){
             const clip=body.escort.voicePcm;
@@ -314,7 +345,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         avatarDb[s.userId]=avatars;
         save(db);
       }
-      data={userId:s.userId,nickname:s.name,avatar:avatars.user||'',defaultWechat:defaultWechatDb[s.userId]||'',escort:eligible?{name:profile.name,...voiceInfo(s.userId),avatar:avatars.escort||'',bio:profile.bio}:null};
+      data={userId:s.userId,nickname:s.name,avatar:avatars.user||'',defaultWechat:defaultWechatDb[s.userId]||'',escort:eligible?{name:profile.name,gender:profile.gender||'unknown',...voiceInfo(s.userId),avatar:avatars.escort||'',bio:profile.bio}:null};
     }
     else if(route==='/v1/players'&&method==='GET'){data=db.players.filter(p=>!closedAccounts.includes(p.userId)&&(isStaff(s.role)||p.approved||p.userId===s.userId)&&(!q.get('gameId')||p.gameIds.includes(q.get('gameId')!))).map(p=>({...p,busy:db.orders.some(o=>orderMembers(o).some(m=>m.playerId===p.id)&&['accepted','serving','confirming'].includes(o.status))}));}
     else if(route==='/v1/admin/users'&&method==='GET'){
@@ -373,6 +404,11 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           member.qualifications=[];
           member.qualificationGames={};
           member.bio='';
+          delete member.gender;
+          if(db.userFollows){
+            delete db.userFollows[member.id];
+            for(const [id,ids] of Object.entries(db.userFollows))db.userFollows[id]=ids.filter(v=>v!==member.id);
+          }
         }
         for(const application of db.applications.filter(a=>a.userId===userId&&['pending','assessment'].includes(a.status))){
           application.status='rejected';

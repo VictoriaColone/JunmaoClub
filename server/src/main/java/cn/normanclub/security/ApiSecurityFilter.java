@@ -36,8 +36,9 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         String requestId=UUID.randomUUID().toString();request.setAttribute("requestId",requestId);response.setHeader("X-Request-ID",requestId);response.setHeader("Cache-Control","no-store");
         try{
             require(Set.of("GET","POST","PATCH","DELETE","OPTIONS").contains(request.getMethod()),405,"请求方法不支持");
-            int bodyLimit = "/v1/account/profile".equals(request.getRequestURI())
-                && Set.of("POST","PATCH").contains(request.getMethod()) ? 768 * 1024 : 65_536;
+            boolean mediaWrite = ("/v1/account/profile".equals(request.getRequestURI()) && Set.of("POST","PATCH").contains(request.getMethod()))
+                || ("/v1/admin/club-banners".equals(request.getRequestURI()) && "POST".equals(request.getMethod()));
+            int bodyLimit = mediaWrite ? 768 * 1024 : 65_536;
             require(request.getContentLengthLong()<=bodyLimit,413,"请求内容过大");
             String origin=request.getHeader("Origin");require(origin==null||config.allowedOrigins.contains(origin),403,"请求来源不受信任");
             config.selectH5Site(request);

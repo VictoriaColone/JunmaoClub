@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import {copyText, previewPicture} from '../services/display';
 import {computed} from 'vue';
-import {CLUB_NAME} from '@stellar/core';
+import {CLUB_NAME,type SocialCounts} from '@stellar/core';
 import {useButtonKeys} from '../services/button-keys';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
-useButtonKeys('.club-account-role[role="button"], .club-account-edit[role="button"]');
+useButtonKeys('.club-account-role[role="button"], .club-account-edit[role="button"], .social-metric[role="button"]');
 type WorkRole='buyer'|'worker';
 
 const props=withDefaults(defineProps<{
@@ -15,6 +15,7 @@ const props=withDefaults(defineProps<{
   bio?:string;
   role:WorkRole;
   canWork:boolean;
+  counts?:SocialCounts;
   shortcuts:{status:string;label:string;count:number;icon:string}[];
   walletVisible:boolean;
   identityStatus:string;
@@ -35,6 +36,12 @@ const emit=defineEmits<{
   logout:[];
 }>();
 
+const metrics=[
+  {id:'following',label:'关注',page:'connections'},
+  {id:'fans',label:'粉丝',page:'fans'},
+  {id:'favorites',label:'收藏',page:'favorites'}
+] as const;
+function openList(page:string){uni.navigateTo({url:'/pages/account/'+page});}
 const roles=[{id:'buyer',label:'用户'},{id:'worker',label:'护航'}] as const;
 const isWorker=computed(()=>props.role==='worker');
 const initial=computed(()=>Array.from(props.name.trim())[0]||'✳');
@@ -56,6 +63,13 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
         </view>
         <button class="club-account-edit" role="button" :tabindex="busy?-1:0" :aria-disabled="busy" :disabled="busy"
           hover-class="club-pressed" @tap="emit('edit-profile')">编辑资料</button>
+      </view>
+      <view class="profile-metrics">
+        <button v-for="item in metrics" :key="item.id" class="social-metric" role="button" tabindex="0" :disabled="busy"
+          hover-class="club-pressed" @tap="openList(item.page)">
+          <text class="metric-value">{{counts?.[item.id]??'—'}}</text>
+          <text>{{item.label}}</text>
+        </button>
       </view>
       <view v-if="canWork" class="club-account-role-row">
         <text class="club-account-role-label">当前视图</text>
@@ -207,6 +221,10 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
 .club-account-profile-copy{min-width:0}
 .club-account-name{font-size:19px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
 .club-account-welcome{margin-top:5px;color:var(--club-secondary,#a2aaba);font-size:13px;line-height:1.5}
+.profile-metrics{display:flex;padding:0 15px 13px;gap:8px}
+.club-account .social-metric{display:flex;position:relative;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:54px;color:var(--club-secondary);font-size:13px;line-height:1.25}
+.social-metric+.social-metric::before{content:'';position:absolute;left:-4px;top:14px;height:24px;width:1px;background:var(--club-border)}
+.metric-value{font-size:20px;line-height:1.2;font-weight:680;font-variant-numeric:tabular-nums;color:var(--club-text)}
 .club-account-role-row{display:flex;align-items:center;gap:12px;padding:0 15px 15px}
 .club-account-role-label{flex:none;color:var(--club-secondary,#a2aaba);font-size:12px}
 .club-account-roles{display:flex;flex:1;min-width:0;gap:4px;padding:3px;border-radius:10px;background:var(--club-bg,#101218)}

@@ -15,6 +15,7 @@ export const useIdentity=defineStore('identity',()=>{
   const saved=persistSession?uni.getStorageSync(key):null;
   const session=ref<Session|null>(saved||null);api.session=session.value;
   const profile=ref<AccountProfile|null>(null);
+  const followChange=ref<{id:string;following:boolean}>();
   let profileRevision=0;
   const workspace=ref<ClubWorkspace>('buyer');
   let revision=0;
@@ -29,6 +30,7 @@ export const useIdentity=defineStore('identity',()=>{
     }
     if(value?.userId!==session.value?.userId){
       workspace.value='buyer';
+      followChange.value=undefined;
       profileRevision++;
       profile.value=null;
     }
@@ -108,5 +110,5 @@ export const useIdentity=defineStore('identity',()=>{
   }
   async function logout(){try{await api.logout();}catch(error){if(!(error instanceof ApiError&&error.code===401))throw error;}save(null);}
   function clear(){save(null);}
-  return {session,profile,workspace,phoneLogin,restore,logout,clear,refreshProfile,applySavedProfile,refreshWechatRefundSession};
+  return {session,profile,followChange,workspace,phoneLogin,restore,logout,clear,refreshProfile,applySavedProfile,refreshWechatRefundSession};
 });

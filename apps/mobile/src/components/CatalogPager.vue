@@ -3,15 +3,14 @@ import {computed,nextTick,reactive,ref,watch} from 'vue';
 import type {Game,Product} from '@stellar/core';
 import ClubCatalog from './ClubCatalog.vue';
 import HomeDirectory from './HomeDirectory.vue';
-import {emptyFilters,homeIndex,homeTabs,isProductFeed,type CatalogFeed,type CatalogFilters,type HomeTab} from '../services/home-catalog';
+import {emptyFilters,homeIndex,homeTabs,isProductFeed,type CatalogFilters,type HomeTab} from '../services/home-catalog';
 import {provideCatalogClubs} from '../services/use-catalog-clubs';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
 const props=defineProps<{
   feed:HomeTab;
-  filters:Record<CatalogFeed,CatalogFilters>;
+  filters:{recommended:CatalogFilters};
   games:Game[];
-  guest:boolean;
   reservationOnly:boolean;
   refreshable:boolean;
   refreshing:boolean;
@@ -20,13 +19,12 @@ const props=defineProps<{
 }>();
 const emit=defineEmits<{
   feed:[value:HomeTab];
-  filters:[value:Record<CatalogFeed,CatalogFilters>];
+  filters:[value:{recommended:CatalogFilters}];
   book:[value:Product];
-  account:[];
   refresh:[];
   retry:[];
 }>();
-const {clubs,refreshClubs}=provideCatalogClubs(()=>emit('account'));
+const {refreshClubs}=provideCatalogClubs();
 const index=computed(()=>homeIndex(props.feed));
 const catalogs=ref<InstanceType<typeof ClubCatalog>[]>([]);
 const directories=ref<InstanceType<typeof HomeDirectory>[]>([]);
@@ -64,13 +62,6 @@ async function scrollToTop(tab=props.feed){
   await nextTick();
   scrollTops[tab]=0;
 }
-function browseClub(clubId:string){
-  const offers=clubs.value?.find(club=>club.id===clubId)?.offers;
-  const serviceType=offers?.length&&offers.every(item=>item.serviceType==='escort')?'escort':'hourly';
-  patch('recommended',{...emptyFilters(),serviceType,clubIds:[clubId]});
-  void scrollToTop('recommended');
-  emit('feed','recommended');
-}
 function activePanel(){
   const panels=isProductFeed(props.feed)?catalogs.value:directories.value;
   return panels.find(panel=>panel.tab===props.feed);
@@ -100,15 +91,15 @@ defineExpose({
         @refresherrefresh="feed===item.id&&emit('refresh')">
         <view v-if="error" class="error-box">{{error}}<button hover-class="club-pressed" @tap="emit('retry')">重新加载</button></view>
         <view v-if="ready[item.id]" class="club-page-content catalog-content" :inert="item.id!==feed?true:undefined">
-          <ClubCatalog v-if="isProductFeed(item.id)" ref="catalogs" :feed="item.id" :guest="guest"
+          <ClubCatalog v-if="isProductFeed(item.id)" ref="catalogs" :feed="item.id"
             :games="games" :reservation-only="reservationOnly" :icp-beian="icpBeian"
             :service-type="filters[item.id].serviceType" :game-id="filters[item.id].gameId"
             :search="filters[item.id].search" :club-ids="filters[item.id].clubIds"
             @clubs="patch(item.id,{clubIds:$event})" @game="patch(item.id,{gameId:$event})"
             @service="patch(item.id,{serviceType:$event})" @search="patch(item.id,{search:$event})"
             @reset="patch(item.id,{...emptyFilters(),serviceType:filters[item.id].serviceType})"
-            @feed="emit('feed',$event)" @book="emit('book',$event)" @account="emit('account')"/>
-          <HomeDirectory v-else ref="directories" :tab="item.id" :games="games" :reservation-only="reservationOnly" @club="browseClub"/>
+            @book="emit('book',$event)"/>
+          <HomeDirectory v-else ref="directories" :tab="item.id" :games="games" :reservation-only="reservationOnly"/>
         </view>
       </scroll-view>
     </swiper-item>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import MemberFollow from '../../components/MemberFollow.vue';
 import VoicePlayer from '../../components/VoicePlayer.vue';
 import ReservationNotice from '../../components/ReservationNotice.vue';
 import MiniSharePreview from '../../components/MiniSharePreview.vue';
 import {enableSharing,isTimelinePreview,shareHome,shareMember,shareTimeline} from '../../services/mini-share';
 import {isIosMini,reservationOnly,visibleProducts} from '../../services/order-platform';
 import {copyText} from '../../services/display';
+import {memberDefaultType} from '../../services/club-page';
 import {stopVoice} from '../../services/voice';
 import {backToParent} from '../../services/navigation';
 import { computed, ref, watch } from 'vue';
@@ -28,6 +30,10 @@ const clubIds=ref<string[]|null>(null);
 const member=ref<EscortProfile|null>(null), products=ref<Product[]>([]), games=ref<Game[]>([]);
 const selected=ref(''), loading=ref(true), error=ref(''), navigating=ref(false);
 const preview=isTimelinePreview();
+const autoType=ref(false);
+function updateFollow(value:boolean){
+  if(member.value)member.value.following=value;
+}
 const hideProducts=ref(false);
 const share=computed(()=>member.value?shareMember(member.value.id,gameId.value,type.value):null);
 onShareAppMessage(()=>share.value?.friend??shareHome());
@@ -47,8 +53,8 @@ onLoad(query=>{
   if(query?.from==='timeline'&&!preview){uni.reLaunch({url:'/pages/index/index'});return;}
   const key=String(query?.id||''), game=String(query?.game||'all');
   if(query?.clubs)clubIds.value=String(query.clubs).split(',').filter(value=>/^[A-Za-z0-9_-]{1,48}$/.test(value));
-  if(/^[A-Za-z0-9_-]{1,48}$/.test(key) && /^[A-Za-z0-9_-]{1,24}$/.test(game) && ['hourly','escort'].includes(String(query?.type))){
-    id.value=key; gameId.value=game; type.value=query!.type as ServiceType;
+  if(/^[A-Za-z0-9_-]{1,48}$/.test(key) && /^[A-Za-z0-9_-]{1,24}$/.test(game) && ['hourly','escort','auto'].includes(String(query?.type))){
+    id.value=key; gameId.value=game; autoType.value=query?.type==='auto'; if(!autoType.value)type.value=query!.type as ServiceType;
   }
 });
 async function load() {
@@ -64,6 +70,7 @@ async function load() {
       visibleProducts(current,()=>api.products()),api.games(),current]);
     if(request!==revision) return;
     hideProducts.value=reservationOnly(settings,ios);
+    if(autoType.value)type.value=memberDefaultType(publicProfile,catalog,clubIds.value);
     const profile=scopedMember(publicProfile,clubIds.value,gameId.value,type.value);
     if(!profile)throw new Error('该成员当前没有符合条件的服务');
     const qualified=qualifiedGames(profile,type.value);
@@ -108,6 +115,8 @@ async function book() {
                 <view class="profile-name" @longpress.stop="copyText(member.name)">{{member.name}}</view>
                 <text class="profile-status" :class="{ready:member.available}">{{escortStatus(member)}}</text>
               </view>
+              <MemberFollow :profile-id="member.id" :name="member.name" :following="member.following"
+                @change="updateFollow"/>
             </view>
             <view v-if="qualifiedGameNames" class="profile-qualification">{{type==='hourly'?'组队服务':'护航服务'}} · {{qualifiedGameNames}}</view>
             <view v-if="member.voiceUrl" class="profile-voice">

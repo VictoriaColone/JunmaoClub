@@ -18,13 +18,23 @@ export function memberOffer(profile:EscortProfile,clubs:ReadonlyMap<string,Catal
 
 // Match the club, service and game on the same qualification. A member may be taking
 // orders in another club even when their membership here is paused.
-export function scopedMember(member:EscortProfile, clubs:string[]|null, game:string, type:ServiceType):EscortProfile|null {
-  if(!member.memberships)return !clubs||clubs.includes('official') ? member : null;
-  const memberships=member.memberships.filter(m=>(!clubs||clubs.includes(m.clubId))&&m.serviceType===type
+export function scopedMember(member:EscortProfile, clubs:string[]|null, game:string, type?:ServiceType):EscortProfile|null {
+  if(!member.memberships&&clubs&&!clubs.includes('official'))return null;
+  if(!member.memberships&&type)return member;
+  const memberships=member.memberships?.filter(m=>(!clubs||clubs.includes(m.clubId))&&(!type||m.serviceType===type)
     &&(game==='all'||m.gameId===game));
-  if(!memberships.length)return null;
-  const games=qualifiedGames(member,type).filter(id=>memberships.some(m=>m.gameId===id));
-  return {...member,memberships,available:memberships.some(m=>m.available),qualificationGames:{[type]:games}};
+  const qualificationGames:NonNullable<EscortProfile['qualificationGames']>={};
+  const qualifications=member.qualifications.filter(direction=>{
+    if(type&&type!==direction)return false;
+    const games=qualifiedGames(member,direction).filter(id=>(game==='all'||game===id)
+      &&(!memberships||memberships.some(m=>m.gameId===id&&m.serviceType===direction)));
+    if(!games.length)return false;
+    qualificationGames[direction]=games;
+    return true;
+  });
+  if(!qualifications.length)return null;
+  const gameIds=[...new Set(Object.values(qualificationGames).flat())];
+  return {...member,memberships,available:memberships?.some(m=>m.available)??member.available,gameIds,qualifications,qualificationGames};
 }
 
 export function escortProducts(profile: EscortProfile, products: Product[], gameId: string, type: ServiceType) {

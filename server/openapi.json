@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "君茂竞技 API",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "description": "金额为整数分，时间为 Unix 毫秒。未接入的支付渠道返回503。所有 Cookie 写请求均须对应 CSRF 头，原生用户端可用 Bearer。 H5写请求需可信Origin，跨站浏览器请求缺少可信来源时拒绝；生产必须HTTPS。支付通知需服务端验签并匹配渠道、商户、支付单、金额及币种， 1.0.1钱包支持人工审核提现；微信 JSAPI、H5 和 Native 适配默认关闭，待商户资料及真实联调。模拟及历史收入不得成为真实可提余额。"
   },
   "servers": [
@@ -2089,6 +2089,254 @@
               }
             }
           }
+        }
+      }
+    },
+    "/v1/account/social": {
+      "get": {
+        "summary": "读取本人的关注、粉丝及收藏的营业中俱乐部数量",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SocialCounts"}}}
+                  ]
+                }
+              }
+            }
+          },
+          "401": {"description": "请先登录"},
+          "403": {"description": "仅限用户账号"}
+        }
+      },
+      "post": {
+        "summary": "关注达人、回关粉丝或取消关注",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedUserId": {"type": "string", "minLength": 1, "maxLength": 48},
+                  "profileId": {"type": "string", "minLength": 1, "maxLength": 48},
+                  "following": {"type": "boolean"}
+                },
+                "required": ["expectedUserId", "profileId", "following"]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SocialCounts"}}}
+                  ]
+                }
+              }
+            }
+          },
+          "401": {"description": "请先登录"},
+          "403": {"description": "仅限用户账号"},
+          "400": {"description": "参数无效或关注自己"},
+          "404": {"description": "用户不可关注"},
+          "409": {"description": "登录账号已变化"}
+        }
+      }
+    },
+    "/v1/account/social/{kind}": {
+      "get": {
+        "summary": "读取本人关注或粉丝的用户卡片",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "enum": ["following", "fans"]}
+          },
+          {"name": "cursor", "in": "query", "schema": {"type": "string"}, "description": "下一页使用响应中的 nextCursor"}
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SocialPage"}}}
+                  ]
+                }
+              }
+            }
+          },
+          "401": {"description": "请先登录"},
+          "403": {"description": "仅限用户账号"},
+          "400": {"description": "无效列表或游标"}
+        }
+      }
+    },
+    "/v1/admin/club-banners": {
+      "get": {
+        "summary": "查询俱乐部轮播及本俱乐部可选成员",
+        "security": [{"StaffCookie": []}],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ClubBannerSettings"}}}
+                  ]
+                }
+              }
+            }
+          },
+          "401": {"description": "请先登录"},
+          "403": {"description": "仅限当前俱乐部管理员"}
+        }
+      },
+      "post": {
+        "summary": "按位置新增或替换俱乐部轮播",
+        "description": "新建时提交轮播图与活动长图或成员 ID。替换时必须提供该位置的 expectedId，未改动的图片可省略，切换到图文活动时须提供长图。",
+        "parameters": [
+          {"name": "X-Session-Audience", "in": "header", "schema": {"type": "string", "const": "staff"}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "security": [{"StaffCookie": []}],
+        "requestBody": {
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubBannerInput"}}},
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ClubBannerSettings"}}}
+                  ]
+                }
+              }
+            }
+          },
+          "401": {"description": "请先登录"},
+          "403": {"description": "仅限当前俱乐部管理员"},
+          "400": {"description": "图片、位置、模式或成员无效"},
+          "404": {"description": "俱乐部不可访问"},
+          "409": {"description": "俱乐部未营业或当前版本已变化"},
+          "413": {"description": "请求超过 768 KiB"}
+        }
+      }
+    },
+    "/v1/admin/club-banners/{id}": {
+      "delete": {
+        "summary": "删除本俱乐部指定版本的轮播",
+        "security": [{"StaffCookie": []}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1, "maxLength": 48}
+          },
+          {"name": "X-Session-Audience", "in": "header", "schema": {"type": "string", "const": "staff"}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ClubBannerSettings"}}}
+                  ]
+                }
+              }
+            }
+          },
+          "401": {"description": "请先登录"},
+          "403": {"description": "仅限当前俱乐部管理员"},
+          "404": {"description": "轮播已移除或更新"},
+          "409": {"description": "俱乐部未营业"}
+        }
+      }
+    },
+    "/v1/catalog/clubs/{club}/banners": {
+      "get": {
+        "summary": "按位置查询当前可见的俱乐部轮播",
+        "parameters": [
+          {
+            "name": "club",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1, "maxLength": 48}
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/Envelope"},
+                    {
+                      "type": "object",
+                      "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/ClubBanner"}, "maxItems": 6}}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {"description": "俱乐部标识无效"}
+        }
+      }
+    },
+    "/v1/catalog/clubs/{club}/banners/{id}/{part}": {
+      "get": {
+        "summary": "读取当前有效的俱乐部轮播图或活动长图",
+        "security": [],
+        "parameters": [
+          {
+            "name": "club",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1, "maxLength": 48}
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1, "maxLength": 48}
+          },
+          {
+            "name": "part",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "enum": ["cover", "activity"]}
+          }
+        ],
+        "responses": {
+          "200": {"description": "图片", "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}},
+          "404": {"description": "图片不存在或已下架"}
         }
       }
     },
@@ -10706,6 +10954,7 @@
           }
         ],
         "parameters": [
+          { "name": "gender", "in": "query", "schema": { "type": "string", "enum": ["male", "female"] } },
           {
             "name": "gameId",
             "in": "query",
@@ -11325,6 +11574,96 @@
         "type": "string",
         "pattern": "^[0-9]{6}$",
         "description": "公开的六位俱乐部 ID。君茂电竞为 000001。自动分配跳过六位相同数字。"
+      },
+      "MemberGender": {"type": "string", "enum": ["unknown", "male", "female"], "description": "达人自愿选择，未设置的成员仅在不筛选性别时展示。"},
+      "SocialCounts": {
+        "type": "object",
+        "properties": {
+          "userId": {"type": "string", "minLength": 1, "maxLength": 48},
+          "following": {"type": "integer", "minimum": 0},
+          "fans": {"type": "integer", "minimum": 0},
+          "favorites": {"type": "integer", "minimum": 0}
+        },
+        "required": ["userId", "following", "fans", "favorites"]
+      },
+      "SocialCard": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 48, "description": "公开资料 ID"},
+          "name": {"type": "string"},
+          "avatar": {"type": "string"},
+          "member": {"type": "boolean"},
+          "following": {"type": "boolean"}
+        },
+        "required": ["id", "name", "avatar", "member", "following"]
+      },
+      "SocialPage": {
+        "type": "object",
+        "properties": {
+          "userId": {"type": "string", "minLength": 1, "maxLength": 48},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/SocialCard"}, "maxItems": 12},
+          "nextCursor": {"type": ["string", "null"]}
+        },
+        "required": ["userId", "items"]
+      },
+      "ClubBanner": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 48},
+          "positionNo": {"type": "integer", "minimum": 1, "maximum": 6},
+          "kind": {"type": "string", "enum": ["activity", "member"]},
+          "playerId": {"type": ["string", "null"]}
+        },
+        "required": ["id", "positionNo", "kind"]
+      },
+      "ClubBannerSettings": {
+        "type": "object",
+        "properties": {
+          "clubId": {"type": "string", "minLength": 1, "maxLength": 48},
+          "banners": {"type": "array", "items": {"$ref": "#/components/schemas/ClubBanner"}, "maxItems": 6},
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 48}, "name": {"type": "string"}},
+              "required": ["id", "name"]
+            }
+          }
+        },
+        "required": ["clubId", "banners", "members"]
+      },
+      "ClubBannerInput": {
+        "type": "object",
+        "properties": {
+          "clubId": {"type": "string", "minLength": 1, "maxLength": 48},
+          "positionNo": {"type": "integer", "minimum": 1, "maximum": 6},
+          "expectedId": {"type": "string", "minLength": 1, "maxLength": 48},
+          "kind": {"type": "string", "enum": ["activity", "member"]},
+          "playerId": {"type": "string", "minLength": 1, "maxLength": 48},
+          "cover": {
+            "type": "string",
+            "pattern": "^data:image/jpeg;base64,",
+            "maxLength": 180000,
+            "description": "新建必填，JPEG 上限 128 KiB。"
+          },
+          "activity": {
+            "type": "string",
+            "pattern": "^data:image/jpeg;base64,",
+            "maxLength": 580000,
+            "description": "图文活动长图，JPEG 上限 420 KiB。"
+          }
+        },
+        "required": ["clubId", "positionNo", "kind"],
+        "additionalProperties": false,
+        "allOf": [{"if": {"required": ["expectedId"]}, "else": {"required": ["cover"]}}],
+        "oneOf": [
+          {"properties": {"kind": {"const": "member"}}, "required": ["playerId"], "not": {"required": ["activity"]}},
+          {
+            "properties": {"kind": {"const": "activity"}},
+            "anyOf": [{"required": ["expectedId"]}, {"required": ["activity"]}],
+            "not": {"required": ["playerId"]}
+          }
+        ]
       },
       "ClubFollowResponse": {
         "allOf": [
@@ -12145,6 +12484,7 @@
                     "description": "方形 JPEG data URL，原始 JPEG 不超过 20 KiB，边长最大 256 px。空字符串用于移除头像。",
                     "maxLength": 27331
                   },
+                  "gender": { "$ref": "#/components/schemas/MemberGender" },
                   "bio": {
                     "type": "string"
                   },
@@ -12209,6 +12549,7 @@
                 "description": "方形 JPEG data URL，原始 JPEG 不超过 20 KiB，边长最大 256 px。空字符串用于移除头像。",
                 "maxLength": 27331
               },
+              "gender": { "$ref": "#/components/schemas/MemberGender" },
               "bio": {
                 "type": "string",
                 "maxLength": 200
@@ -12230,6 +12571,8 @@
       "EscortProfile": {
         "type": "object",
         "properties": {
+          "gender": { "$ref": "#/components/schemas/MemberGender" },
+          "following": { "type": "boolean", "description": "当前登录用户是否已关注该成员" },
           "memberships": {
             "type": "array",
             "items": {

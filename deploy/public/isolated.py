@@ -32,6 +32,7 @@ map "$request_method:$uri" $jm_staff_route {
     ~^GET:/api/v1/(auth/session|club|catalog/games|players|applications|orders)$ 1;
     ~^GET:/api/v1/orders/[A-Za-z0-9_-]+$ 1;
     ~^POST:/api/v1/orders/[A-Za-z0-9_-]+/(assign|review-refund|refund|cancel)$ 1;
+    ~^GET:/api/v1/catalog/clubs/[A-Za-z0-9_-]+/banners/[A-Za-z0-9_-]+/(cover|activity)$ 1;
     ~^GET:/api/v1/catalog/escorts/[A-Za-z0-9_-]+/(avatar|voice)$ 1;
 }
 map $http_x_session_audience $jm_user_client {
@@ -195,7 +196,9 @@ def api_locations(kind, domain, waf):
         proxy_read_timeout {timeout}s;
     }}
 """
-    return location("") if kind == "ops" else (
+    if kind == "ops":
+        return location("admin/club-banners", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;") + location("")
+    return (
         location("account/profile", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;")
         + location("players/events", "\n        proxy_buffering off;\n        limit_conn jm_connections 64;\n        limit_conn jm_streams 24;", True)
         + location("")

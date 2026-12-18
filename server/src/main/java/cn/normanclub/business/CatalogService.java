@@ -114,8 +114,13 @@ public class CatalogService {
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> escorts(Actor visitor,String game,String type,String query,String club,boolean following){
+        return escorts(visitor,game,type,query,club,following,null);
+    }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> escorts(Actor visitor,String game,String type,String query,String club,boolean following,String gender){
+        require(gender==null||Set.of("male","female").contains(gender),400,"性别筛选无效");
         String search=query==null||query.isBlank()?null:Inputs.like(query.toLowerCase(Locale.ROOT));
-        return publicProfiles(visitor,null,game,type,search,directoryClubs(club),follower(visitor,following));
+        return publicProfiles(visitor,null,game,type,search,directoryClubs(club),follower(visitor,following),gender);
     }
     private static String follower(Actor visitor,boolean following) {
         if(!following)return null;
@@ -131,16 +136,16 @@ public class CatalogService {
         return clubs;
     }
     @Transactional(readOnly=true) public Map<String,Object> escort(Actor visitor,String id){
-        var profiles=publicProfiles(visitor,Inputs.identifier(id),null,null,null,null,null);
+        var profiles=publicProfiles(visitor,Inputs.identifier(id),null,null,null,null,null,null);
         require(!profiles.isEmpty(),404,"该护航者资料暂不可用");
         return profiles.getFirst();
     }
-    private List<Map<String,Object>> publicProfiles(Actor visitor,String id,String game,String type,String search,List<String> clubs,String follower){
+    private List<Map<String,Object>> publicProfiles(Actor visitor,String id,String game,String type,String search,List<String> clubs,String follower,String gender){
         if(game!=null)game(game);
         if(type!=null)type(type);
         var layout=id==null?rankings.layout("members"):null;
         var publicProfiles=db.escorts(visitor==null||visitor.staff()?null:visitor.id(),id,game,type,search,clubs,follower,
-                layout==null?null:layout.ids());
+                layout==null?null:layout.ids(),gender);
         if(publicProfiles.isEmpty())return List.of();
         if(layout!=null)publicProfiles=layout.arrange(publicProfiles,p->p.id);
         var qualifications=db.directoryQualifications(publicProfiles.stream().map(p->p.id).toList(),clubs,follower)
@@ -153,7 +158,7 @@ public class CatalogService {
             return map("id",p.id,"name",p.name,"gameIds",directions.values().stream().flatMap(List::stream).distinct().toList(),
                     "qualifications",new ArrayList<>(directions.keySet()),"qualificationGames",directions,
                     "memberships",memberships(entries),"available",entries.stream().anyMatch(v->v.available&&(game==null||v.gameId.equals(game))&&(type==null||v.serviceType.equals(type))),"busy",busy.contains(p.id),"bio",p.bio,
-                    "voiceDurationMs",p.voiceDurationMs,
+                    "gender",p.gender,"following",p.followed,"voiceDurationMs",p.voiceDurationMs,
                     "voiceUrl",p.voiceDurationMs==null?null:"/v1/catalog/escorts/"+p.id+"/voice",
                     "avatarUrl",p.hasAvatar?"/v1/catalog/escorts/"+p.id+"/avatar":"");
         }).toList();

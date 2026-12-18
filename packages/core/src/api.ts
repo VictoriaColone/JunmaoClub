@@ -1,6 +1,7 @@
 import { createMockTransport, ApiError } from './mock';
 import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import { isClubProduct } from './types';
+import type {SocialCounts,SocialList,SocialPage,ClubBanner,ClubBannerSettings,ClubBannerInput} from './types';
 import type {CatalogClub,ClubFollows,CatalogQuery,ProductPage,HomeRanking,HomeRankingKind,RankingOption} from './types';
 import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,OperatingClub,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
@@ -78,12 +79,25 @@ export class ClubApi {
   async logout(){await this.request('POST','/v1/auth/logout');this.session=null;}
   games(){return this.request<Game[]>('GET','/v1/catalog/games');}
   catalogClubs(){return this.request<CatalogClub[]>('GET','/v1/catalog/clubs');}
+  socialCounts(){return this.request<SocialCounts>('GET','/v1/account/social');}
+  socialList(list:SocialList,cursor?:string){
+    return this.request<SocialPage>('GET','/v1/account/social/'+list+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+  }
+  followUser(expectedUserId:string,profileId:string,following:boolean){
+    return this.request<SocialCounts>('POST','/v1/account/social',{expectedUserId,profileId,following});
+  }
+  clubBanners(clubId:string){
+    return this.request<ClubBanner[]>('GET','/v1/catalog/clubs/'+encodeURIComponent(clubId)+'/banners');
+  }
+  bannerSettings(){return this.request<ClubBannerSettings>('GET','/v1/admin/club-banners');}
+  saveBanner(input:ClubBannerInput){return this.request<ClubBannerSettings>('POST','/v1/admin/club-banners',input);}
+  removeBanner(id:string){return this.request<ClubBannerSettings>('DELETE','/v1/admin/club-banners/'+encodeURIComponent(id));}
   clubFollows(){return this.request<ClubFollows>('GET','/v1/account/club-follows');}
   setClubFollow(expectedUserId:string,clubId:string,following:boolean){
     return this.request<ClubFollows>('POST','/v1/account/club-follows',{expectedUserId,clubId,following});
   }
-  escorts(gameId?:string,serviceType?:ServiceType,query?:string,clubId?:string,following=false){
-    const params=Object.entries({gameId,serviceType,query,clubId,following:following?'true':undefined}).filter(([,value])=>value)
+  escorts(gameId?:string,serviceType?:ServiceType,query?:string,clubId?:string,following=false,gender?:'male'|'female'){
+    const params=Object.entries({gameId,serviceType,query,clubId,gender,following:following?'true':undefined}).filter(([,value])=>value)
       .map(([key,value])=>key+'='+encodeURIComponent(value!)).join('&');
     return this.request<EscortProfile[]>('GET','/v1/catalog/escorts'+(params?'?'+params:''));
   }

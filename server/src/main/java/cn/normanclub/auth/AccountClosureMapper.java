@@ -24,8 +24,10 @@ public interface AccountClosureMapper {
     @Delete("DELETE FROM member_wechat_payee_qr WHERE player_id=#{playerId}") void wechatPayeeQr(String playerId);
     @Select("SELECT COUNT(*) FROM withdrawal_request WHERE player_id=#{playerId} AND status IN ('pending','approved','processing')") int withdrawals(String playerId);
     @Delete("DELETE FROM login_identity WHERE user_id=#{userId}") void identities(String userId);
+    @Delete("DELETE FROM user_follow WHERE follower_id=#{id} OR target_id=#{id}") void social(String id);
+    @Delete("DELETE FROM club_banner WHERE player_id=#{id}") void banners(String id);
     @Delete("DELETE FROM club_follow WHERE user_id=#{userId}") void clubFollows(String userId);
-    @Update("UPDATE service_profile SET approved=FALSE,available=FALSE,bio='' WHERE user_id=#{userId}") void profile(String userId);
+    @Update("UPDATE service_profile SET approved=FALSE,available=FALSE,bio='',gender='unknown' WHERE user_id=#{userId}") void profile(String userId);
     @Delete("DELETE FROM account_avatar WHERE user_id=#{userId}") void avatars(String userId);
     @Delete("DELETE FROM service_qualification WHERE player_id=#{playerId}") void qualifications(String playerId);
     @Update("UPDATE qualification_application SET status='rejected',active_key=NULL,reviewed_at=#{now},review_note='账号已注销' WHERE user_id=#{userId} AND status IN ('pending','assessment')") void applications(String userId,long now);

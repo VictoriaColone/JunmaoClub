@@ -2,8 +2,8 @@
   "name": "君茂竞技",
   "appid": "",
   "description": "君茂竞技用户游戏协作平台",
-  "versionName": "2.1.0",
-  "versionCode": "101",
+  "versionName": "1.0.2",
+  "versionCode": "102",
   "vueVersion": "3",
   "h5": {
     "router": {

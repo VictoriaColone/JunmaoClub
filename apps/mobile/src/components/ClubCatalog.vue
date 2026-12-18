@@ -2,16 +2,15 @@
 import {computed,ref,watch} from 'vue';
 import { clubsFromProducts, money, type CatalogQuery, type Game, type Product, type ServiceType } from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
-import EscortDirectory from './EscortDirectory.vue';
 import ReservationNotice from './ReservationNotice.vue';
 import GameIcon from './GameIcon.vue';
 import ClubSelector from './ClubSelector.vue';
 import {useButtonKeys} from '../services/button-keys';
 import {miniOrderAmount} from '../services/mobile-amounts';
-import {catalogScope,catalogShortcuts,VISIBLE_OPTIONS,type CatalogFeed} from '../services/home-catalog';
+import {catalogShortcuts,VISIBLE_OPTIONS} from '../services/home-catalog';
 import {useCatalogClubs} from '../services/use-catalog-clubs';
 import {useProductPages} from '../services/product-pages';
-import {api,useIdentity} from '../store';
+import {api} from '../store';
 
 defineOptions({ options: { styleIsolation: 'apply-shared' } });
 useButtonKeys('.club-catalog uni-button[role="button"]:not(.rail-control):not(.directory-retry)');
@@ -21,10 +20,9 @@ const props = defineProps<{
   gameId: string;
   search: string;
   games: Game[];
-  feed: CatalogFeed;
+  feed: 'recommended'|'club';
   clubIds: string[];
   icpBeian?: string;
-  guest?: boolean;
   reservationOnly?: boolean;
 }>();
 
@@ -32,43 +30,31 @@ const emit = defineEmits<{
   service: [type: ServiceType];
   game: [id: string];
   search: [value: string];
-  feed: [value:CatalogFeed];
   clubs: [ids:string[]];
   book: [product: Product];
-  account: [];
   reset: [];
 }>();
 
-const directory = ref<InstanceType<typeof EscortDirectory>>();
-const identity=useIdentity();
-const {clubs,followed,status,saving,refreshClubs,follow}=useCatalogClubs();
-const following=computed(()=>props.feed==='following');
-const scope=computed(()=>catalogScope(props.feed,props.clubIds,followed.value));
-const showResults=computed(()=>!following.value||(!props.guest&&status.value==='ready'&&followed.value.length>0));
-const query=computed<CatalogQuery|null>(()=>!showResults.value||props.reservationOnly?null:{
+const {clubs,followed,saving,refreshClubs,follow}=useCatalogClubs();
+const scoped=computed(()=>props.feed==='club');
+const query=computed<CatalogQuery|null>(()=>props.reservationOnly||scoped.value&&!props.clubIds.length?null:{
   serviceType:props.serviceType,
   gameId:props.gameId==='all'?undefined:props.gameId,
   query:props.search.trim()||undefined,
   clubId:props.clubIds.join(',')||undefined,
-  following:following.value,
 });
-const revision=computed(()=>following.value?[identity.session?.userId,...followed.value].join(','):'');
 const {items:visible,cursor,loading,failed,appended,more,refresh,refreshFirst}=
-  useProductPages(query,revision,(input,after)=>api.productPage(input,after));
-const options=computed(()=>{
-  const all=clubs.value??clubsFromProducts(visible.value);
-  return following.value?all.filter(c=>followed.value.includes(c.id)):all;
-});
-
+  useProductPages(query,ref(''),(input,after)=>api.productPage(input,after));
+const options=computed(()=>clubs.value??clubsFromProducts(visible.value));
 watch(options,list=>{
-  if(!clubs.value||following.value&&status.value!=='ready')return;
+  if(scoped.value||!clubs.value)return;
   const valid=props.clubIds.filter(id=>list.some(club=>club.id===id));
   if(valid.length!==props.clubIds.length)emit('clubs',valid);
 });
 defineExpose({
   tab:props.feed,refreshFirst,
   loadMore:()=>{if(!failed.value)return more();},
-  refresh:()=>Promise.all([refreshClubs(),directory.value?.refresh(),refresh()])
+  refresh:()=>Promise.all([!scoped.value&&refreshClubs(),refresh()])
 });
 
 const services = [
@@ -94,9 +80,8 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
 </script>
 
 <template>
-  <view class="club-catalog">
-    <template v-if="showResults">
-      <view v-if="!reservationOnly" class="catalog-search">
+  <view class="club-catalog" :class="{scoped}">
+      <view v-if="!reservationOnly&&!scoped" class="catalog-search">
         <UniIcons type="search" color="#a2aaba" :size="19"/>
         <input @touchstart.stop :value="search" maxlength="100" placeholder="搜索商品、游戏或俱乐部" placeholder-class="catalog-placeholder"
           aria-label="搜索商品、游戏或俱乐部" confirm-type="search" @input="updateSearch"/>
@@ -115,7 +100,7 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
         </button>
       </view>
 
-      <view class="catalog-games" role="group" aria-label="按游戏筛选">
+      <view v-if="!scoped" class="catalog-games" role="group" aria-label="按游戏筛选">
         <button class="catalog-game" :class="{ active: gameId === 'all' }"
           role="button" tabindex="0" :aria-pressed="gameId === 'all'" hover-class="club-pressed" :aria-expanded="moreGames?gamesExpanded:undefined" @tap="selectGame('all')">
           <view class="catalog-all-icon" aria-hidden="true"><view/><view/><view/><view/></view>
@@ -132,7 +117,7 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
         </button>
       </view>
 
-      <ClubSelector v-if="options.length" :key="feed" :options="options" :selected="clubIds"
+      <ClubSelector v-if="!scoped&&options.length" :key="feed" :options="options" :selected="clubIds"
         :followed="followed" :saving="saving" @change="emit('clubs',$event)" @follow="follow"/>
 
       <ReservationNotice v-if="reservationOnly"/>
@@ -182,31 +167,11 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
         <view v-else-if="appended" class="catalog-end" role="status">已加载全部商品</view>
         <view v-else-if="!visible.length" class="catalog-empty" role="status">
           <text>暂无符合条件的商品</text>
-          <button v-if="search||clubIds.length||gameId!=='all'" class="catalog-link" hover-class="club-pressed" role="button" tabindex="0"
+          <button v-if="search||!scoped&&clubIds.length||gameId!=='all'" class="catalog-link" hover-class="club-pressed" role="button" tabindex="0"
             @tap="emit('reset')">清空筛选</button>
           <text v-else class="catalog-meta">试试切换招募类型</text>
         </view>
       </template>
-      <EscortDirectory v-if="following" ref="directory" :games="games" :game-id="gameId" :service-type="serviceType"
-        :club-ids="scope" :selected-clubs="clubIds" :following="following"/>
-    </template>
-    <view v-else class="catalog-empty catalog-follow-state" role="status">
-      <UniIcons type="heart" :size="30" color="#c4afff"/>
-      <template v-if="guest">
-        <text>登录后查看收藏的俱乐部</text>
-        <button class="catalog-link" hover-class="club-pressed" role="button" tabindex="0" @tap="emit('account')">去登录</button>
-      </template>
-      <template v-else-if="status==='error'">
-        <text>收藏列表加载失败</text>
-        <button class="catalog-link" hover-class="club-pressed" role="button" tabindex="0" @tap="refreshClubs">重新加载</button>
-      </template>
-      <text v-else-if="status==='loading'">正在加载收藏列表…</text>
-      <template v-else>
-        <text>暂时没有可展示的收藏</text>
-        <text class="catalog-meta">在「招募」中展开俱乐部列表，收藏后即可查看{{reservationOnly?'成员':'商品和成员'}}。</text>
-        <button class="catalog-link" hover-class="club-pressed" role="button" tabindex="0" @tap="emit('feed','recommended')">去招募</button>
-      </template>
-    </view>
     <!-- #ifdef H5 -->
     <view v-if="icpBeian" class="catalog-icp">
       <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{{ icpBeian }}</a>
@@ -373,7 +338,12 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
 .catalog-action {min-height:36px;margin-top:9px;border-radius:9px;justify-content:center;gap:4px;color:#192410;background:var(--club-primary);font-size:13px;font-weight:700;}
 .catalog-action.secondary {background:#d9fd8812;color:var(--club-primary);box-shadow:inset 0 0 0 1px #d9fd8844;}
 .catalog-empty {display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px 14px;text-align:center;background:var(--club-surface);border:1px solid var(--club-border);border-radius:var(--club-radius);font-size:15px;line-height:1.5;}
-.catalog-follow-state {padding:36px 20px;gap:10px;}
+.club-catalog.scoped {margin:0;}
+.scoped .recruit-switch {margin:0;gap:8px;}
+.scoped .recruit-option {min-height:44px;padding:6px 12px;border-radius:11px;}
+.scoped .recruit-option-title {font-size:14px;}
+.scoped .recruit-option-detail {display:none;}
+.scoped .catalog-section-title {font-size:16px;}
 @media(max-width:374px){
   .catalog-list {gap:10px 8px;}
   .catalog-body {padding:9px;}

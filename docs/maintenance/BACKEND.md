@@ -8,10 +8,10 @@
 
 | 项目 | 当前基线 |
 |---|---|
-| 产品版本 | **1.0.1**，前后端共用起始版本 |
+| 产品版本 | **1.0.2**，前后端共用开发版本 |
 | 发布状态 | **未冻结正式发布快照**；公网部署已通过入口与健康检查 |
-| 核对日期 / 初始源码基线 | 2026-12-17，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地源码 **V36**，最近部署记录 **V36** |
+| 核对日期 / 初始源码基线 | 2026-12-18，Asia/Shanghai / `33695dc` |
+| 数据库结构 | 本地源码 **V37**，最近部署记录 **V36** |
 | 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
@@ -149,9 +149,9 @@ ESA 免费版已开通并用临时主机验证双向 TLS。已删除临时主机
 
 ## 版本与文档维护约定
 
-正式发布前所有修改继续记在 **1.0.1**，不能因提交代码、修改接口、增加迁移或部署验收而升版本。每次修改更新对应章节，并追加文末开发记录。项目所有者明确正式发布后，冻结三份手册到 `docs/releases/1.0.1/`，记录发布提交、日期、构建模式、迁移版本和未接入能力；下一产品版本由所有者指定。完整规则见[前端手册](FRONTEND.md#阅读与版本维护规则)。
+正式发布前所有修改继续记在 **1.0.2**，不能因提交代码、修改接口、增加迁移或部署验收而升版本。每次修改更新对应章节，并追加文末开发记录。项目所有者明确正式发布后，冻结三份手册到 `docs/releases/1.0.2/`，记录发布提交、日期、构建模式、迁移版本和未接入能力；下一产品版本由所有者指定。完整规则见[前端手册](FRONTEND.md#阅读与版本维护规则)。
 
-当前 Maven 构建坐标仍为 `norman-server:1.0.0`，它是工程产物号；不代表已经正式发布，也不替代这里的 1.0.1 功能基线。本次文档整理不调整 JAR 名称或部署脚本。
+当前 Maven 构建坐标仍为 `norman-server:1.0.0`，它是工程产物号；不代表已经正式发布，也不替代这里的 1.0.2 功能基线。本次文档整理不调整 JAR 名称或部署脚本。
 
 ## 2026-10-31 身份与用户账号接口
 
@@ -289,7 +289,11 @@ flowchart LR
 | `GET /v1/account/club-follows` | 用户本人 | 返回会话用户 ID 和当前收藏的营业中俱乐部 ID 列表 |
 | `POST /v1/account/club-follows` | 用户本人，`expectedUserId,clubId,following` | 按指定布尔状态收藏或取消，返回更新后列表。同一设置可重试，账号变化或收藏未营业俱乐部返回 409 |
 | `GET /v1/catalog/products` | 必填 `serviceType`，可选 `gameId,query,clubId,following,cursor` | 每页最多 10 件在售商品。选择俱乐部和收藏范围先取交集，再搜索、排序和分页。「招募」匿名可读，`following=true` 仅用户本人可读 |
-| `GET /v1/catalog/escorts` | 可选 `gameId,serviceType,query,clubId,following` | 在同一条考核资格内匹配筛选条件，再取至多 200 名成员，仅读取本批成员在该范围内的公开资格 |
+| `GET /v1/catalog/clubs/{club}/banners` | 匿名可读 | 按位置列出有效活动和成员广告。公开图片用 `/{id}/cover` 或 `/{id}/activity` 读取，旧版本和无效目标返回 404 |
+| `GET、POST /v1/admin/club-banners` | 当前俱乐部管理员 | 查询配置及可选成员，或用位置 1 至 6 保存一条广告。编辑须带 expectedId，删除用 `DELETE /v1/admin/club-banners/{id}`。官方后台管理自营俱乐部 |
+| `GET、POST /v1/account/social` | 用户本人 | 查询关注数、粉丝数、收藏数，或用 expectedUserId、profileId 和 following 设置关注状态。目标须为公开达人或自己的粉丝。不能关注自己 |
+| `GET /v1/account/social/{kind}` | 用户本人，kind 取 following 或 fans | 用户卡仅含公开档案 ID、昵称、用户头像、是否可查看达人详情及本人是否已关注。每页 12 人，下页传 cursor |
+| `GET /v1/catalog/escorts` | 可选 `gameId,serviceType,query,clubId,following,gender` | 在同一条考核资格内匹配筛选条件，再取至多 200 名成员，仅读取本批成员在该范围内的公开资格 |
 | `GET /v1/products` | 匿名可读，`scope` 仅支持 `public`，可省略 | 兼容原数组返回值。确认招募可传 `productId` 精确读取一件在售商品 |
 | `GET /v1/applications` | 已登录 | 用户看本人的各店申请、员工仅看本店申请；返回审核进度和反馈 |
 | `GET /v1/account/enrollment` | 用户本人 | 返回 `clubs,userId,memberNickname,memberPhone,qrConfigured`，clubs 仅列出营业中的俱乐部，不返回收款图片 |
@@ -511,6 +515,16 @@ SSE 在实例内发送刷新信号，事务提交后每 300ms 合并，10 秒心
 ## 本人注册联系方式
 
 `GET /v1/auth/contact`：仅普通用户登录态，返回`{userId,phone}`，不接受目标用户ID，不提供员工代查。通过`login_identity`的本人phone身份解密注册号码，没有身份则返回空字符串。沿用API默认`Cache-Control: no-store`；登录/会话响应继续不携带完整手机号。订单的contactPhone依旧必须显式有效，用户可使用其他联系电话，不会因此修改登录身份。短信验证码登录/注册是当前正式登录方案；已有发送SDK、限流、验证码与注册实现，当时线上短信发送仍待配置，后续 PNVS 配置见 2026-12-05 记录。
+
+## 1.0.2 开发记录（未正式发布）
+
+### 2026-12-18 俱乐部轮播与用户关注（本地 V37）
+
+- 产品版本与 OpenAPI 调整至 1.0.2，Maven 坐标保持不变。
+
+- [轮播服务](../../server/src/main/java/cn/normanclub/business/ClubBannerService.java)校验管理员身份、俱乐部归属、位置、成员资格和版本。活动和成员广告目标互斥。俱乐部行锁和唯一键保护并发编辑。客户端先压缩，服务端校验和重新编码 JPEG，封面和长图的入站限制分别为 128 KiB 和 420 KiB。网关仅为新增的后台上传路径增加 768 KiB 额度，保留鉴权、CSRF、限流与 WAF。
+- [用户关系](../../server/src/main/java/cn/normanclub/business/SocialService.java)按账号有向关注。俱乐部收藏沿用原关系。个人资料 `escort.gender` 仅由具备资格的本人选填，值为 unknown、male、female。达人公开资料增加 gender 和当前用户的 following，列表可按 male 或 female 筛选。
+- 已同步 [OpenAPI](../../server/openapi.json)。本地 H2 与 Redis 全量 268 项服务端测试通过，覆盖重复关注、回关、账号隔离、公开性别和轮播权限、图片、并发版本及失效目标。尚未部署。
 
 ## 1.0.1 开发记录（未正式发布）
 

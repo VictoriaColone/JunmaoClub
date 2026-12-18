@@ -5,7 +5,7 @@ import java.util.*;
 public final class Rows {
     private Rows() { }
     public static class Profile {
-        public String id,userId,name,subtitle,gameIds,tags,color,avatar,bio;
+        public String id,userId,name,subtitle,gameIds,tags,color,avatar,bio,gender;
         public double rating; public int completed,price;public int commissionBps=2000;public boolean available,approved;public long createdAt;
     }
     public static class Qualification { public boolean available; public int commissionBps; public String clubName; public String clubId="official"; public String playerId,serviceType,gameId;public long grantedAt; }

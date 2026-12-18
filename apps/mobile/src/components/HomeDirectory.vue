@@ -2,29 +2,38 @@
 import {computed,onUnmounted,ref,watch} from 'vue';
 import {qualifiedGames,type EscortProfile,type Game,type ServiceType} from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
+import MemberFollow from './MemberFollow.vue';
 import EscortAvatar from './EscortAvatar.vue';
 import VoicePlayer from './VoicePlayer.vue';
 import junmaoIcon from '../static/junmao.png';
 import {api,useIdentity} from '../store';
+import {memberLink} from '../services/club-page';
 import {copyGesture} from '../services/display';
-import {escortStatus,memberOffer} from '../services/escort-catalog';
+import {escortStatus,memberOffer,scopedMember} from '../services/escort-catalog';
 import {orderAmount} from '../services/mobile-amounts';
 import {useCatalogClubs} from '../services/use-catalog-clubs';
 import {useButtonKeys} from '../services/button-keys';
-import {DIRECTORY_PAGE_SIZE,searchClubs} from '../services/home-catalog';
+import {DIRECTORY_PAGE_SIZE,favoriteClubs,searchClubs} from '../services/home-catalog';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
-const props=defineProps<{tab:'clubs'|'members';games:Game[];reservationOnly:boolean}>();
-const emit=defineEmits<{club:[id:string]}>();
+const props=defineProps<{tab:'clubs'|'members'|'favorites';games:Game[];reservationOnly:boolean;clubId?:string;gameId?:string;gender?:'male'|'female'}>();
+function openClub(id:string){
+  if(!copying.consume())uni.navigateTo({url:'/pages/catalog/club?id='+encodeURIComponent(id)});
+}
 useButtonKeys('.home-directory .discover-action');
 const identity=useIdentity();
-const {clubs,directoryFailed,followed,saving,follow,refreshClubs}=useCatalogClubs();
+const {clubs,directoryFailed,followed,status,saving,follow,refreshClubs}=useCatalogClubs();
 const copying=copyGesture();
-const isClubs=props.tab==='clubs';
+const favorites=props.tab==='favorites';
+const isClubs=props.tab!=='members';
 const keyword=ref(''),limit=ref(DIRECTORY_PAGE_SIZE);
 const profiles=ref<EscortProfile[]>([]),loadingMembers=ref(false),memberError=ref(false);
 let request=0,timer:ReturnType<typeof setTimeout>|undefined;
-const clubMatches=computed(()=>searchClubs(clubs.value??[],keyword.value));
+const clubMatches=computed(()=>{
+  const all=clubs.value??[];
+  if(!favorites)return searchClubs(all,keyword.value);
+  return searchClubs(favoriteClubs(all,followed.value),keyword.value);
+});
 const clubIndex=computed(()=>new Map(clubs.value?.map(club=>[club.id,club])));
 function gameNames(ids:string[]){
   return props.games.filter(game=>ids.includes(game.id)).map(game=>game.name).join(' · ');
@@ -41,15 +50,15 @@ const visibleClubs=computed(()=>clubMatches.value.slice(0,limit.value).map(club=
 const visibleMembers=computed(()=>profiles.value.slice(0,limit.value).map(profile=>{
   const types=profile.qualifications.filter(type=>qualifiedGames(profile,type).length);
   const preferred=profile.memberships?.find(entry=>entry.available&&types.includes(entry.serviceType));
-  const clubNames=profile.memberships?[...new Set(profile.memberships.map(entry=>entry.clubName))]:['君茂电竞'];
+  const clubNames=props.clubId?[]:profile.memberships?[...new Set(profile.memberships.map(entry=>entry.clubName))]:['君茂电竞'];
   const offer=props.reservationOnly?undefined:memberOffer(profile,clubIndex.value);
   return {profile,types,preferred:offer?.serviceType||preferred?.serviceType||types[0],
     price:offer?orderAmount(offer.minPrice,true):'',unit:offer?.serviceType==='hourly'?'小时':'份',
     games:gameNames(profile.gameIds),clubs:clubNames.join('、')};
 }));
 const count=computed(()=>isClubs?clubMatches.value.length:profiles.value.length);
-const failed=computed(()=>isClubs?directoryFailed.value:memberError.value);
-const loading=computed(()=>isClubs?!clubs.value&&!directoryFailed.value:loadingMembers.value);
+const failed=computed(()=>isClubs?directoryFailed.value||favorites&&status.value==='error':memberError.value);
+const loading=computed(()=>isClubs?!clubs.value&&!directoryFailed.value||favorites&&status.value==='loading':loadingMembers.value);
 
 async function loadMembers(){
   clearTimeout(timer);
@@ -57,8 +66,13 @@ async function loadMembers(){
   loadingMembers.value=true;
   memberError.value=false;
   try{
-    const rows=await api.escorts(undefined,undefined,keyword.value.trim()||undefined);
-    if(token===request)profiles.value=rows.filter(member=>member.id!==identity.session?.playerId);
+    const rows=await api.escorts(props.gameId,undefined,keyword.value.trim()||undefined,props.clubId,false,props.gender);
+    if(token!==request)return;
+    const scope=props.clubId?[props.clubId]:null;
+    profiles.value=rows.flatMap(member=>{
+      if(member.id===identity.session?.playerId||props.gender&&member.gender!==props.gender)return [];
+      return scope?scopedMember(member,scope,props.gameId||'all')??[]:member;
+    });
   }catch{
     if(token===request)memberError.value=true;
   }finally{
@@ -66,7 +80,8 @@ async function loadMembers(){
   }
 }
 watch(keyword,()=>{limit.value=DIRECTORY_PAGE_SIZE;});
-if(!isClubs)watch([keyword,()=>identity.session?.userId],()=>{
+if(!isClubs)watch([keyword,()=>identity.session?.userId,()=>props.gender,()=>props.gameId,()=>props.clubId],()=>{
+  limit.value=DIRECTORY_PAGE_SIZE;
   request++;
   clearTimeout(timer);
   profiles.value=[];
@@ -80,21 +95,29 @@ function refresh(){
   limit.value=DIRECTORY_PAGE_SIZE;
   return isClubs?refreshClubs():Promise.all([loadMembers(),refreshClubs()]);
 }
+function refreshMembers(){
+  limit.value=DIRECTORY_PAGE_SIZE;
+  return loadMembers();
+}
 function refreshFirst(){
   if(limit.value>DIRECTORY_PAGE_SIZE||loading.value||failed.value)return;
   return isClubs?refreshClubs():loadMembers();
 }
 function loadMore(){if(limit.value<count.value)limit.value+=DIRECTORY_PAGE_SIZE;}
+function updateFollow(id:string,value:boolean){
+  const person=profiles.value.find(row=>row.id===id);
+  if(person)person.following=value;
+}
 function openMember(profile:EscortProfile,type?:ServiceType){
   if(copying.consume()||!type)return;
-  uni.navigateTo({url:'/pages/catalog/escort?id='+encodeURIComponent(profile.id)+'&game=all&type='+type});
+  uni.navigateTo({url:memberLink(profile.id,props.clubId,props.gameId,type)});
 }
-defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
+defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
 </script>
 
 <template>
   <view class="home-directory">
-    <view class="directory-search">
+    <view v-if="!clubId" class="directory-search">
       <UniIcons type="search" color="#a2aaba" :size="19"/>
       <input @touchstart.stop v-model="keyword" maxlength="60" confirm-type="search"
         :aria-label="isClubs?'搜索俱乐部名称或 ID':'搜索成员昵称'" :placeholder="isClubs?'搜索俱乐部名称或 ID':'搜索成员昵称'"
@@ -102,21 +125,21 @@ defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
       <button v-if="keyword" class="discover-action clear-query" role="button" tabindex="0" aria-label="清空搜索"
         hover-class="club-pressed" @tap="keyword=''"><UniIcons type="clear" color="#a2aaba" :size="17"/></button>
     </view>
-    <view class="directory-head">
-      <text>{{isClubs?'推荐俱乐部':'大神列表'}}</text>
+    <view v-if="!clubId" class="directory-head">
+      <text>{{favorites?'收藏的俱乐部':isClubs?'推荐俱乐部':'大神列表'}}</text>
       <text v-if="count" class="directory-total">{{count}}{{isClubs?' 家':' 位'}}</text>
     </view>
     <button v-if="failed" class="discover-action list-state" role="button" tabindex="0" hover-class="club-pressed"
       @tap="refresh">加载失败，点击重试</button>
     <view v-else-if="loading&&!count" class="list-state" role="status">正在加载…</view>
     <view v-else-if="!count" class="list-state" role="status">
-      {{keyword.trim()?'未找到匹配的'+(isClubs?'俱乐部':'成员'):isClubs?'暂无营业中的俱乐部':'暂无可展示的成员'}}
+      {{keyword.trim()?'未找到匹配的'+(isClubs?'俱乐部':'成员'):favorites?'暂无收藏的俱乐部':isClubs?'暂无营业中的俱乐部':'暂无符合条件的成员'}}
     </view>
 
     <view v-if="isClubs" class="discover-list">
       <view v-for="club in visibleClubs" :key="club.id" class="discover-club discover-card">
         <view class="club-entry discover-action" role="button" tabindex="0" hover-class="club-card-pressed"
-          :aria-label="'查看'+club.name+'的招募服务'" @touchstart="copying.begin()" @tap="!copying.consume()&&emit('club',club.id)">
+          :aria-label="'进入'+club.name+'主页'" @touchstart="copying.begin()" @tap="openClub(club.id)">
           <view class="club-cover" :class="club.id==='official'?'cover-brand':club.theme" aria-hidden="true">
             <view class="cover-stripes"/>
             <image v-if="club.id==='official'" class="club-emblem" :src="junmaoIcon" mode="aspectFill"/>
@@ -142,17 +165,17 @@ defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
             </view>
           </view>
         </view>
-        <button class="discover-action save-club" :class="{saved:followed.includes(club.id)}"
+        <button class="discover-action save-club"
           hover-class="club-pressed" role="button" tabindex="0" :aria-pressed="followed.includes(club.id)"
           :aria-disabled="!!saving" :aria-label="(followed.includes(club.id)?'取消收藏':'收藏')+club.name" @tap="follow(club.id)">
-          <view class="save-label"><UniIcons :type="followed.includes(club.id)?'heart-filled':'heart'" :size="18" color="currentColor"/></view>
+          <view class="favorite-mark" :class="{'is-saved':followed.includes(club.id)}" aria-hidden="true"/>
         </button>
       </view>
     </view>
     <view v-else class="discover-list member-list">
       <view v-for="row in visibleMembers" :key="row.profile.id" class="discover-member discover-action discover-card"
         role="button" tabindex="0" hover-class="club-card-pressed" :hover-stay-time="70"
-        :aria-label="'查看'+row.profile.name+'的资料，'+escortStatus(row.profile)+'，'+row.clubs"
+        :aria-label="'查看'+row.profile.name+'的资料，'+escortStatus(row.profile)+(row.clubs?'，'+row.clubs:'')"
         @touchstart="copying.begin()" @tap="openMember(row.profile,row.preferred)">
         <view class="member-heading">
           <view class="member-portrait">
@@ -161,8 +184,9 @@ defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
           <view class="discover-copy">
             <view class="member-name-row">
               <text class="discover-name" @longpress.stop="copying.hold(row.profile.name)">{{row.profile.name}}</text>
-              <view class="member-state" :class="{available:row.profile.available}">
-                <view v-if="row.profile.available" class="bolt" aria-hidden="true"/>{{escortStatus(row.profile)}}
+              <view class="card-follow" @tap.stop>
+                <MemberFollow compact :profile-id="row.profile.id" :name="row.profile.name" :following="row.profile.following"
+                  @change="updateFollow(row.profile.id,$event)"/>
               </view>
             </view>
             <view class="member-services">
@@ -177,8 +201,13 @@ defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
                 <VoicePlayer compact :url="row.profile.voiceUrl" :duration="row.profile.voiceDurationMs"/>
               </view>
             </view>
-            <view class="member-line"><text>{{row.games}}</text></view>
-            <view class="member-line" @longpress.stop="copying.hold(row.clubs)"><text>{{row.clubs}}</text></view>
+            <view class="member-line">
+              <text>{{row.games}}</text>
+              <view class="member-state" :class="{available:row.profile.available}">
+                <view v-if="row.profile.available" class="bolt" aria-hidden="true"/>{{escortStatus(row.profile)}}
+              </view>
+            </view>
+            <view v-if="row.clubs" class="member-line" @longpress.stop="copying.hold(row.clubs)"><text>{{row.clubs}}</text></view>
           </view>
         </view>
         <view v-if="row.profile.bio||row.price" class="member-footer">
@@ -195,10 +224,11 @@ defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
 
 <style scoped lang="scss">
 @use "../styles/press-feedback";
+@use "../styles/favorite-mark";
 .home-directory {margin-top:-4px;color:var(--club-text);}
 .directory-head,.directory-search,.clear-query,.club-name-row,.club-badges,.member-name-row,.member-state,
 .club-meta,.club-number,.member-count,.favorite-count,.member-services,.member-service,.service-badge,
-.member-line,.save-club,.save-label,.member-footer {display:flex;align-items:center;}
+.member-line,.save-club,.member-footer {display:flex;align-items:center;}
 .directory-search {gap:8px;min-height:44px;padding-left:12px;background:var(--club-surface);border:1px solid var(--club-border);border-radius:12px;}
 .directory-search input {flex:1;min-width:0;min-height:42px;font-size:14px;color:var(--club-text);}
 .discover-placeholder,.directory-total,.list-state,.member-state,.club-games,.member-intro,.price-unit {color:var(--club-secondary);}
@@ -234,9 +264,8 @@ defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
 .club-emblem {width:min(17vw,80px);height:min(17vw,80px);border-radius:50%;border:1px solid #ffe3b860;}
 .cover-letters {position:relative;font-size:clamp(26px,8vw,44px);font-weight:900;transform:skew(-8deg);letter-spacing:1px;text-shadow:0 3px 0 var(--base);}
 .save-club {position:absolute;top:var(--inset);left:calc(var(--inset) + var(--cover-width) - 44px);width:44px;height:44px;justify-content:center;color:white;}
-.save-label {width:29px;height:29px;justify-content:center;background:rgba(14,17,25,.72);border-radius:50%;}
-.save-club.saved {color:#ff97a9;}
-.favorite-count {color:#ffb2c0;}
+.save-club .favorite-mark {width:17px;height:17px;transform:translate(4px,-4px);filter:drop-shadow(0 1px 2px #0a0d16b3);}
+.favorite-count {color:var(--club-secondary);}
 .favorite-count,.member-count,.club-number {flex:none;gap:4px;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums;}
 .club-name-row {align-items:baseline;}
 .club-badges {gap:5px;margin:6px 0;}
@@ -256,8 +285,9 @@ defineExpose({tab:props.tab,refresh,refreshFirst,loadMore});
   width:var(--escort-avatar-size);flex:none;margin-top:-19px;
 }
 .member-voice {margin-left:auto;flex:none;}
-.member-name-row {align-items:baseline;}
-.member-state {flex:none;gap:3px;font-size:12px;white-space:nowrap;}
+.member-name-row {align-items:center;min-height:32px;margin-top:-10px;}
+.card-follow {flex:none;margin:-4px 0 -2px;}
+.member-state {flex:none;margin-left:auto;gap:3px;font-size:12px;white-space:nowrap;}
 .member-state.available {color:var(--club-primary);}
 .bolt {width:9px;height:13px;background:currentColor;clip-path:polygon(45% 0,100% 0,65% 41%,100% 41%,20% 100%,35% 55%,0 55%);}
 .member-services {gap:0 4px;margin:-2px 0;flex-wrap:wrap;}

@@ -56,7 +56,7 @@ public interface CatalogMapper {
     void updateSetting(String club,String id,boolean available,int bps);
     @Delete("DELETE FROM service_qualification WHERE player_id=#{id} AND club_id=#{club}")
     void revokeClub(String club,String id);
-    class EscortSummary extends Profile { public boolean hasAvatar; public Integer voiceDurationMs; }
+    class EscortSummary extends Profile { public boolean hasAvatar,followed; public Integer voiceDurationMs; }
     class Enrollment { public String phoneCipher, nicknameKey; }
 
     @Select("SELECT nickname_key,phone_cipher FROM member_enrollment WHERE player_id=#{id}")
@@ -102,11 +102,14 @@ public interface CatalogMapper {
 
     @Select("""
         <script>
-        SELECT p.*, (a.escort_jpeg IS NOT NULL) AS has_avatar, v.duration_ms AS voice_duration_ms
+        SELECT p.*, (a.escort_jpeg IS NOT NULL) AS has_avatar, v.duration_ms AS voice_duration_ms,
+          EXISTS(SELECT 1 FROM user_follow f JOIN service_profile me ON me.id=f.follower_id
+                 WHERE me.user_id=#{viewerId} AND f.target_id=p.id) AS followed
         FROM service_profile p JOIN club_user u ON u.id=p.user_id
         LEFT JOIN account_avatar a ON a.user_id=p.user_id
         LEFT JOIN member_voice v ON v.player_id=p.id
         WHERE p.approved=TRUE AND u.disabled=FALSE
+        <if test="gender != null">AND p.gender=#{gender}</if>
         <if test="viewerId != null">AND p.user_id != #{viewerId}</if>
         <if test="id != null">AND p.id=#{id}</if>
         <if test="search != null">AND LOWER(p.name) LIKE #{search} ESCAPE '!'</if>
@@ -121,7 +124,7 @@ public interface CatalogMapper {
         p.available DESC,p.created_at DESC,p.id LIMIT 200
         </script>
         """)
-    List<EscortSummary> escorts(String viewerId,String id,String game,String type,String search,List<String> clubs,String follower,List<String> pins);
+    List<EscortSummary> escorts(String viewerId,String id,String game,String type,String search,List<String> clubs,String follower,List<String> pins,String gender);
 
     @Select("""
         SELECT a.escort_jpeg FROM account_avatar a
