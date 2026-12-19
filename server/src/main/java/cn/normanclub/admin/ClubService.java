@@ -85,7 +85,6 @@ public class ClubService {
     @Transactional
     public void change(Actor actor, String id, Map<String,Object> body) {
         platform(actor);
-        require(!Actor.OFFICIAL.equalsIgnoreCase(id),403,"不能变更官方俱乐部的状态或抽佣比例");
         Inputs input=new Inputs(body,"status","platformBps","expectedPlatformBps","selfOperated");
         var club=clubs.lock(Inputs.identifier(id));
         require(club!=null && id.equals(club.id),404,"俱乐部不存在");
@@ -116,6 +115,7 @@ public class ClubService {
         }
         require(!input.has("expectedPlatformBps"),400,"请单独调整抽佣比例");
         String next=input.text("status",1,16);
+        require(!Actor.OFFICIAL.equals(club.id)||Set.of("active","paused").contains(next),403,"官方俱乐部仅可停止或恢复运营");
         boolean allowed=switch(next) {
             case "paused" -> club.status.equals("active");
             case "active" -> club.status.equals("paused")||club.status.equals("pending");

@@ -77,8 +77,8 @@ public class CatalogService {
     }
 
     public CatalogMapper.ClubOption activeClub(String id) {
-        // Official status is fixed by a database constraint. Do not serialize every checkout on one row.
-        var club=Actor.OFFICIAL.equals(id)?db.officialClub():db.lockActiveClub(Inputs.identifier(id));
+        // Operational status and commission are configurable for every club, including the official club.
+        var club=db.lockActiveClub(Inputs.identifier(id));
         require(club!=null&&club.id.equals(id),409,"俱乐部当前未营业");
         return club;
     }
@@ -238,7 +238,7 @@ public class CatalogService {
     }
     private Product displayProduct(Product product) {
         boolean official=Actor.OFFICIAL.equals(product.clubId);
-        product.checkoutEnabled=official||Boolean.TRUE.equals(db.checkoutEnabled(product.clubId));
+        product.checkoutEnabled=Boolean.TRUE.equals(db.checkoutEnabled(product.clubId));
         if(official) product.sellerName="君茂电竞";
         product.task="";
         if(official) product.title=ClubBrand.catalogTitle(product.title);
@@ -382,7 +382,7 @@ public class CatalogService {
         require(!certs.isEmpty(),404,"本俱乐部没有该成员");
         boolean available=in.has("available")?in.bool("available"):certs.getFirst().available;
         int bps=in.has("commissionBps")?in.integer("commissionBps",0,10000):certs.getFirst().commissionBps;
-        if(in.has("commissionBps") && !actor.official()){
+        if(in.has("commissionBps")){
             require(club.platformBps==null||bps>=club.platformBps,409,"成员抽佣不能低于平台抽佣");
         }
         if(in.has("approved")){

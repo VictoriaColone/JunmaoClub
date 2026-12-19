@@ -26,12 +26,22 @@ public final class RevenueSql {
 
     // The contractual split excludes channel costs; those are paid out of the platform's share.
     public static final String PLATFORM_PROFIT = "CASE WHEN (" + NET + ")<o.earnings THEN NULL "
-        + "WHEN o.self_operated=TRUE THEN (" + NET + ")-o.earnings "
         + "WHEN " + PLATFORM_COMMISSION + "<=(" + NET + ")-o.earnings THEN " + PLATFORM_COMMISSION + " ELSE NULL END";
 
     public static final String CLUB_PROFIT = "("+NET+")-o.earnings-("+PLATFORM_PROFIT+")";
-    public static final String CLUB_RECEIVABLE = "CASE WHEN o.self_operated=TRUE THEN 0 ELSE ("+NET+")-("+PLATFORM_PROFIT+") END";
+    public static final String CLUB_RECEIVABLE = "("+NET+")-("+PLATFORM_PROFIT+")";
     public static final String POSITIVE_PARTNER_REWARD = "(o.self_operated=FALSE AND ("+CLUB_PROFIT+")>0)";
+
+    // Each member's linked real/virtual wallet income must already be booked.
+    public static final String MEMBER_BOOKED = """
+        (EXISTS (SELECT 1 FROM order_member m WHERE m.order_id=o.id)
+         AND NOT EXISTS (SELECT 1 FROM order_member m
+           LEFT JOIN income_entry i ON i.id=m.settlement_id AND i.order_id=m.order_id AND i.player_id=m.player_id
+           LEFT JOIN wallet_income w ON w.income_id=i.id AND w.order_id=m.order_id AND w.player_id=m.player_id
+           WHERE m.order_id=o.id AND (w.income_id IS NULL OR w.amount<>i.amount OR w.fund_mode='simulation' OR w.club_id<>o.club_id))
+         AND (SELECT COUNT(*) FROM wallet_income w WHERE w.order_id=o.id)=(SELECT COUNT(*) FROM order_member m WHERE m.order_id=o.id)
+         AND (SELECT COALESCE(SUM(w.amount),0) FROM wallet_income w WHERE w.order_id=o.id)=o.earnings)
+        """;
 
     public static final String VIRTUAL_ALLOCATED = """
         (SELECT COALESCE(SUM(a.amount),0) FROM wechat_virtual_settlement_allocation a
@@ -46,4 +56,11 @@ public final class RevenueSql {
             AND (r.cash_refund_id IS NOT NULL OR r.status<>'paid' OR r.channel_order_id IS NULL
               OR UPPER(r.channel_order_id)<>v.reference)))
         """;
+
+    /** Self-operated settlement is internal bookkeeping from a verified order payment and
+     * booked member earnings. Only external disbursements require reserved channel receipts. */
+    public static final String AUTO_SETTLEMENT_READY = "(o.self_operated=TRUE AND ("+CLUB_RECEIVABLE+") IS NOT NULL "
+        + "AND o.refund_status NOT IN ('pending','processing') AND "+MEMBER_BOOKED+")";
+    public static final String CLUB_SETTLED = "CASE WHEN "+AUTO_SETTLEMENT_READY+" THEN ("+CLUB_RECEIVABLE+") "
+        + "WHEN o.self_operated=TRUE THEN 0 ELSE COALESCE((SELECT s.amount FROM club_service_settlement s WHERE s.order_id=o.id),0) END";
 }

@@ -587,7 +587,7 @@
     },
     "/v1/admin/clubs/{id}": {
       "patch": {
-        "summary": "官方管理员审核、调整平台抽佣、设置自营属性、停止运营、恢复运营或清退第三方俱乐部",
+        "summary": "官方管理员审核俱乐部、调整平台抽佣、自营属性和运营状态，或清退合作俱乐部",
         "security": [
           {
             "StaffCookie": []
@@ -633,7 +633,7 @@
             }
           }
         ],
-        "description": "不能变更内置官方俱乐部。已入驻俱乐部可单独提交 platformBps 和 expectedPlatformBps 调整抽佣，或提交 selfOperated 设置财务属性，既有订单保留快照。待审核可通过或拒绝，已暂停可恢复，未结束的订单与售后阻止清退。"
+        "description": "已入驻俱乐部（含内置官方俱乐部）可单独提交 platformBps 和 expectedPlatformBps 调整分佣，或提交 selfOperated 设置财务属性，既有订单保留快照。待审核可通过或拒绝，已暂停可恢复，未结束的订单与售后阻止清退。内置官方俱乐部不能清退，停止运营不会撤销官方管理权限。"
       }
     },
     "/v1/admin/clubs/{id}/payout": {
@@ -10341,7 +10341,7 @@
     "/v1/admin/wallet/overview": {
       "get": {
         "summary": "本店管理员、财务和只读员工查看俱乐部及成员收益",
-        "description": "只读，按后台会话的 clubId 限定范围。合作俱乐部已结、待结、成员报酬和俱乐部余额使用所属订单快照与真实结算记录。成员提现由本店管理员或财务处理。金额单位为分。",
+        "description": "只读，按后台会话的 clubId 限定范围。俱乐部已结、待结、成员报酬和俱乐部余额使用所属订单快照及结算记录，自营俱乐部满足结算条件时自动记账。成员提现由本店管理员或财务独立处理。金额单位为分。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
           { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "const": "staff" } },
@@ -12129,9 +12129,9 @@
                 "format": "int64",
                 "description": "俱乐部扣除平台抽佣、成员报酬后的收益"
               },
-              "clubReceivable": { "type": "integer", "format": "int64", "description": "合作俱乐部应收报酬，含成员报酬" },
-              "clubUnsettled": { "type": "integer", "format": "int64", "description": "平台尚未结算给合作俱乐部的报酬合计" },
-              "clubSettled": { "type": "integer", "format": "int64", "description": "平台已确认支付给合作俱乐部的报酬合计" },
+              "clubReceivable": { "type": "integer", "format": "int64", "description": "俱乐部应收报酬，含成员报酬" },
+              "clubUnsettled": { "type": "integer", "format": "int64", "description": "俱乐部待结算报酬合计" },
+              "clubSettled": { "type": "integer", "format": "int64", "description": "已结算俱乐部报酬合计，包括自营自动记账及合作店实际付款登记" },
               "settlementEligibleCount": { "type": "integer", "format": "int64" },
               "settlementEligibleAmount": { "type": "integer", "format": "int64" },
               "totalCount": {
@@ -12324,10 +12324,12 @@
             "format": "int64",
             "description": "俱乐部扣除平台抽佣、成员报酬后的收益"
           },
-          "clubReceivable": { "type": ["integer", "null"], "format": "int64", "description": "合作俱乐部应收服务报酬（含成员报酬）" },
+          "clubReceivable": { "type": ["integer", "null"], "format": "int64", "description": "俱乐部应收服务报酬（含成员报酬）" },
           "clubUnsettled": { "type": ["integer", "null"], "format": "int64" },
           "clubSettled": { "type": "integer", "format": "int64" },
-          "settlementEligible": { "type": "boolean" },
+          "selfOperated": { "type": "boolean", "description": "订单创建时锁定的自营属性" },
+          "settlementStatus": { "type": "string", "enum": ["pending", "settled"], "description": "俱乐部结算状态；自营内部自动记账、合作人工付款登记" },
+          "settlementEligible": { "type": "boolean", "description": "合作俱乐部订单是否可以人工结算；自营订单自动结算" },
           "settlementBlockReason": { "type": ["string", "null"] },
           "platformBps": {
             "description": "仅官方账号可见的下单时平台抽佣比例，单位为基点",

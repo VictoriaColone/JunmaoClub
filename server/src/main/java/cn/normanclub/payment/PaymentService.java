@@ -33,17 +33,16 @@ public class PaymentService {
     }
     private void verifyInvitee(Order order,Actor actor){
         services.lockInvitee(order.preferredPlayerId,actor.id(),order.serviceType,order.gameId,order.clubId);
-        if(!order.selfOperated){
-            var cert=catalog.certificate(order.preferredPlayerId,order.clubId,order.serviceType,order.gameId);
-            require(cert!=null&&order.platformBps!=null&&cert.commissionBps>=order.platformBps,409,"指定成员的佣金条件已经变化，请重新下单");
-        }
+        var cert=catalog.certificate(order.preferredPlayerId,order.clubId,order.serviceType,order.gameId);
+        require(cert!=null&&order.platformBps!=null&&cert.commissionBps>=order.platformBps,409,"指定成员的佣金条件已经变化，请重新下单");
     }
     private void verifyPaymentClub(Order order){
         var club=services.activeClub(order.clubId);
         if(!order.selfOperated){
             require(club.payoutConfigured,409,"该俱乐部合作结算资料尚未配置，暂不可支付");
-            require(order.platformBps!=null&&order.platformBps<=order.commissionBps,409,"订单结算比例待核对，请重新下单");
         }
+        require(order.platformBps!=null&&order.platformBps<=order.commissionBps,
+            409,"订单结算比例待核对，请重新下单");
     }
     @Transactional public Map<String,Object> create(Actor actor,String orderId,Map<String,Object> body,String requestKey){
         return create(actor, orderId, body, requestKey, null);

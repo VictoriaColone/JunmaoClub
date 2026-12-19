@@ -57,11 +57,12 @@ public interface ClubMapper {
     @Update("UPDATE operating_club SET platform_bps=#{bps},updated_at=#{now} WHERE id=#{id}") void terms(String id,int bps,long now);
     @Update("UPDATE operating_club SET default_commission_bps=#{bps},updated_at=#{now} WHERE id=#{id}")
     void defaultCommission(String id,int bps,long now);
-    @Update("UPDATE operating_club SET self_operated=#{selfOperated},updated_at=#{now} WHERE id=#{id} AND id<>'official'")
+    @Update("UPDATE operating_club SET self_operated=#{selfOperated},updated_at=#{now} WHERE id=#{id}")
     void selfOperated(String id,boolean selfOperated,long now);
     @Select("""
-        SELECT MIN(COALESCE(s.commission_bps,2000))
+        SELECT MIN(CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,2000) END)
         FROM service_qualification q
+        JOIN service_profile p ON p.id=q.player_id
         LEFT JOIN club_member_setting s ON s.club_id=q.club_id AND s.player_id=q.player_id
         WHERE q.club_id=#{id}
         """)
@@ -72,7 +73,7 @@ public interface ClubMapper {
     int discardPendingOwner(String id,String owner);
     @Update("UPDATE operating_club SET owner_id=#{ownerId} WHERE id=#{id} AND owner_id IS NULL")
     int owner(String id,String ownerId);
-    @Update("UPDATE operating_club SET status=#{status},updated_at=#{now} WHERE id=#{id} AND id<>'official'")
+    @Update("UPDATE operating_club SET status=#{status},updated_at=#{now} WHERE id=#{id}")
     int change(String id,String status,long now);
     @Select("""
         SELECT COUNT(*) FROM club_order WHERE club_id=#{clubId}

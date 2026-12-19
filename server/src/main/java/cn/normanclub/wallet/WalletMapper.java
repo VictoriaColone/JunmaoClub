@@ -119,13 +119,12 @@ public interface WalletMapper {
     @Update("UPDATE income_entry SET amount=#{amount},status=#{status},paid_at=#{paidAt} WHERE id=#{id}") void syncIncome(String id,int amount,String status,Long paidAt);
 
     @Select("SELECT " + RevenueSql.SOURCE + " AS source, SUM(o.amount) amount, SUM(" + RevenueSql.NET + ") order_net,"
-        + " SUM(o.earnings) member_cost,COALESCE(SUM(CASE WHEN o.self_operated=TRUE THEN " + RevenueSql.PLATFORM_PROFIT
-        + " ELSE " + RevenueSql.CLUB_PROFIT + " END),0) profit,"
+        + " SUM(o.earnings) member_cost,COALESCE(SUM(" + RevenueSql.CLUB_PROFIT + "),0) profit,"
         + " COALESCE(SUM(" + RevenueSql.CLUB_RECEIVABLE + "),0) club_receivable,"
-        + " COALESCE(SUM(GREATEST(COALESCE("+ RevenueSql.CLUB_RECEIVABLE + ",0)-COALESCE(s.amount,0),0)),0) club_unsettled,"
-        + " COALESCE(SUM(s.amount),0) club_settled,COUNT(*)-COUNT("+RevenueSql.PLATFORM_PROFIT+") unpriced_count"
+        + " COALESCE(SUM(GREATEST(COALESCE("+ RevenueSql.CLUB_RECEIVABLE + ",0)-("+RevenueSql.CLUB_SETTLED+"),0)),0) club_unsettled,"
+        + " COALESCE(SUM("+RevenueSql.CLUB_SETTLED+"),0) club_settled,COUNT(*)-COUNT("+RevenueSql.PLATFORM_PROFIT+") unpriced_count"
         + " FROM club_order o " + RevenueSql.PAYMENT
-        + " LEFT JOIN club_service_settlement s ON s.order_id=o.id WHERE o.club_id=#{clubId} AND " + RevenueSql.COMPLETED
+        + " WHERE o.club_id=#{clubId} AND " + RevenueSql.COMPLETED
         + " GROUP BY " + RevenueSql.SOURCE)
     List<PlatformFunds> platformSources(String clubId);
 
@@ -241,12 +240,13 @@ public interface WalletMapper {
           AND status='paid' AND cash_refund_id IS NULL AND channel_order_id IS NOT NULL FOR UPDATE
         """) CashSource lockStandaloneCashSource(String id,String userId);
     String ALLOCATED_SUM="(SELECT COALESCE(SUM(a.amount),0) FROM wechat_virtual_settlement_allocation a WHERE a.order_id=o.id)";
-    String REQUIRED_ALLOCATION="(o.earnings+COALESCE("+RevenueSql.CLUB_PROFIT+",0))";
+    String PARTNER_REWARD="(CASE WHEN o.self_operated=TRUE THEN 0 ELSE COALESCE("+RevenueSql.CLUB_PROFIT+",0) END)";
+    String REQUIRED_ALLOCATION="(o.earnings+"+PARTNER_REWARD+")";
     String PENDING_PARTNER_ALLOCATION="("+RevenueSql.POSITIVE_PARTNER_REWARD+" AND "+ALLOCATED_SUM+"<"+REQUIRED_ALLOCATION+")";
     @Select("""
         SELECT o.id order_id,o.amount order_amount,o.finished_at,
                SUM(w.amount) member_amount,MAX(COALESCE(
-        """ + RevenueSql.CLUB_PROFIT + """
+        """ + PARTNER_REWARD + """
                ,0)) club_amount,MAX(
         """ + ALLOCATED_SUM + """
                ) allocated_amount,MAX(

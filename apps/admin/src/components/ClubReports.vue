@@ -6,6 +6,7 @@ import {ApiError, money, requestKey, statusLabels, time, type ClubReport, type C
   type ClubReportSection, type ClubReportRow, type ClubPayout, type OperatingClub, type OrderStatus,
   type ClubBatchSettlementInput, type ClubBatchSettlementOrder} from '@stellar/core';
 import {api,useStaff} from '../store';
+import {canManuallySettleRevenue,isSelfOperatedRevenue,revenueRateLabel,revenueSettlementLabel} from '../club-revenue';
 import VirtualSettlementDesk from './VirtualSettlementDesk.vue';
 
 const props=defineProps<{section:ClubReportSection; clubs?:OperatingClub[]; own?:boolean; showPlatformProfit?:boolean}>();
@@ -33,11 +34,6 @@ const prices=computed(()=>{
 const primaryMetric=computed(()=>props.showPlatformProfit?'platformProfit':'clubProfit');
 const empty=computed(()=>isPlayers.value?'暂无符合条件的打手':isRevenue.value?'暂无已完成且核实付款的订单':'暂无符合条件的订单');
 const amount=(value:number|null|undefined)=>value==null?'—':'¥'+money(value);
-function valueFor(row:ClubReportRow|NonNullable<ClubReport['totals']>,key:(typeof prices.value)[number][0]){
-  // Own official-club reports show the club's retained earnings. Historical rows may only contain net and member costs.
-  if(key==='clubProfit'&&props.own&&staff.session?.official&&row.orderNet!=null&&row.memberCost!=null)return row.orderNet-row.memberCost;
-  return row[key];
-}
 const rowKey=(row:ClubReport['items'][number])=>row.orderId||row.clubId+'/'+row.playerId;
 const settlementRow=ref<ClubReportRow>(),settlementOpen=ref(false),settlementPayout=ref<ClubPayout>();
 const settlementLoading=ref(false),settling=ref(false),settlementError=ref(''),settlementReference=ref('');
@@ -49,8 +45,8 @@ const batchScopeReady=computed(()=>canSettle.value&&!!clubId.value&&/^\d{4}-\d{2
 const cutoffEnd=computed(()=>Date.parse(cutoffDate.value+'T00:00:00+08:00')+86_400_000);
 const selectedTotal=computed(()=>Array.from(selectedOrders.value.values()).reduce((sum,value)=>sum+value,0));
 function eligibleForBatch(row:ClubReportRow){
-  return batchScopeReady.value&&row.clubId===clubId.value&&!!row.orderId&&!pendingOrder(row.orderId)&&row.settlementEligible===true&&
-    (row.finishedAt??Infinity)<cutoffEnd.value&&Number.isSafeInteger(row.clubUnsettled)&&(row.clubUnsettled??0)>0;
+  return batchScopeReady.value&&row.clubId===clubId.value&&!!row.orderId&&!pendingOrder(row.orderId)&&canManuallySettleRevenue(row)&&
+    (row.finishedAt??Infinity)<cutoffEnd.value;
 }
 const selectablePage=computed(()=>(data.value?.items??[]).filter(eligibleForBatch));
 const selectedOnPage=computed(()=>selectablePage.value.filter(row=>selectedOrders.value.has(row.orderId!)).length);
@@ -99,7 +95,7 @@ function clearSettlement(){
 }
 function pendingOrder(orderId?:string){return !!pendingBatch.value?.input.orders.some(item=>item.orderId===orderId);}
 async function openSettlement(row:ClubReportRow){
-  if(!canSettle.value||!row.orderId||!row.settlementEligible||!row.clubUnsettled||pendingOrder(row.orderId)||settling.value||settlementLoading.value)return;
+  if(!canSettle.value||!row.orderId||!canManuallySettleRevenue(row)||pendingOrder(row.orderId)||settling.value||settlementLoading.value)return;
   clearSettlement();settlementRow.value={...row};await openPayout(row.clubId);
 }
 async function openBatch(){
@@ -254,17 +250,17 @@ onUnmounted(()=>{
     <div v-if="totals" class="panel report-summary">
       <dl :class="{'with-platform':props.showPlatformProfit}">
         <div v-for="[id,label] in prices" :key="id">
-          <dt>{{label}}</dt><dd :class="{accent:id===primaryMetric}">{{amount(data?.totalCount===0?0:valueFor(totals,id))}}</dd>
+          <dt>{{label}}</dt><dd :class="{accent:id===primaryMetric}">{{amount(data?.totalCount===0?0:totals[id])}}</dd>
         </div>
       </dl>
-      <p v-if="props.showPlatformProfit">订单退款从实付金额扣除后，按订单约定比例核算平台收益与合作俱乐部应收服务报酬。俱乐部收益包含其陪玩报酬。平台与俱乐部的结算独立于陪玩报酬付款，完成实际付款后登记已结算。</p>
+      <p v-if="props.showPlatformProfit">按订单约定分佣比例，从扣除退款后的实付金额核算平台收益与俱乐部应收服务报酬，俱乐部收益包含陪玩报酬。自营订单确认完成且付款、成员报酬入账核实后自动记为已结算，合作订单完成实际付款后登记已结算。平台与俱乐部的结算独立于陪玩报酬付款。</p>
       <p v-if="totals.unpricedCount" class="notice">{{totals.unpricedCount}} 笔历史订单缺少约定比例，未计入{{props.showPlatformProfit?'俱乐部及平台收益':'俱乐部收益'}}。</p>
     </div>
     <div class="panel report-table">
       <div v-if="canSettle" class="batch-toolbar">
         <div class="batch-summary">
           <strong>已选 {{selectedOrders.size}} 笔 · 合计 <b>{{amount(selectedTotal)}}</b></strong>
-          <span class="cell-sub">{{batchScopeReady?'支持跨页勾选，每批最多 100 笔。':'选择一个俱乐部和截止日期后，可勾选符合结算条件的订单。'}}</span>
+          <span class="cell-sub">{{batchScopeReady?'可跨页勾选待付款的合作订单，每批最多 100 笔。':'选择一个俱乐部和截止日期后，可勾选符合付款条件的合作订单。'}}</span>
         </div>
         <div class="batch-tools">
           <el-button :disabled="!selectedOrders.size||settling" @click="selectedOrders.clear()">清空选择</el-button>
@@ -279,7 +275,7 @@ onUnmounted(()=>{
         <el-table-column v-if="canSettle" width="48" align="center">
           <template #header><el-checkbox :model-value="wholePageSelected" :indeterminate="selectedOnPage>0&&!wholePageSelected"
             :disabled="!selectablePage.length||loading||settling" aria-label="全选当前页可结算订单" @change="selectPage($event===true)"/></template>
-          <template #default="{row}"><el-checkbox :model-value="selectedOrders.has(row.orderId)"
+          <template #default="{row}"><el-checkbox v-if="!isSelfOperatedRevenue(row)" :model-value="selectedOrders.has(row.orderId)"
             :disabled="!eligibleForBatch(row)||loading||settling||pendingOrder(row.orderId)" :aria-label="'选择订单 '+row.orderId" @change="selectOrder(row,$event===true)"/></template>
         </el-table-column>
         <el-table-column v-if="!own" label="所属俱乐部" min-width="132">
@@ -306,16 +302,15 @@ onUnmounted(()=>{
           <template v-if="isRevenue">
             <el-table-column v-for="[key,label] in prices" :key="key" :label="label" align="right" min-width="102">
               <template #default="{row}">
-                <span class="amount">{{amount(valueFor(row,key))}}</span>
+                <span class="amount">{{amount(row[key])}}</span>
                 <div v-if="key==='amount'&&row.amount!=null&&row.orderNet!=null&&row.amount>row.orderNet" class="cell-sub">已退款 {{amount(row.amount-row.orderNet)}}</div>
-                <div v-if="key==='platformProfit'" class="cell-sub">{{(row.selfOperated??row.clubId==='official')?'自营':row.platformBps==null?'比例缺失':'抽佣 '+row.platformBps/100+'%'}}</div>
+                <div v-if="key==='platformProfit'" class="cell-sub">{{revenueRateLabel(row)}}</div>
               </template>
             </el-table-column>
-            <el-table-column v-if="canSettle" label="结算操作" min-width="126" fixed="right">
+            <el-table-column v-if="canSettle||own" :label="canSettle?'结算操作':'俱乐部结算'" min-width="126" :fixed="canSettle?'right':false">
               <template #default="{row}">
-                <el-button v-if="row.settlementEligible&&row.clubUnsettled>0" link type="primary" :disabled="settling||settlementLoading||pendingOrder(row.orderId)" @click="openSettlement(row)">办理结算</el-button>
-                <span v-else-if="row.clubSettled>0&&row.clubUnsettled===0" class="cell-sub">已结算</span>
-                <span v-else class="cell-sub">{{row.settlementBlockReason||'—'}}</span>
+                <el-button v-if="canSettle&&canManuallySettleRevenue(row)" link type="primary" :disabled="settling||settlementLoading||pendingOrder(row.orderId)" @click="openSettlement(row)">办理结算</el-button>
+                <span v-else class="cell-sub">{{revenueSettlementLabel(row)}}</span>
               </template>
             </el-table-column>
           </template>

@@ -27,6 +27,127 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClubFundingScopeTest {
     private static final long NOW=100;
 
+    @Test void selfOperatedSettlementUsesVerifiedFactsAndInitializesOldRate() throws Exception {
+        String url="jdbc:h2:mem:self_funding_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        try(Connection db=DriverManager.getConnection(url,"sa","")){
+            var dataSource=new SingleConnectionDataSource(db,true);
+            Flyway.configure().dataSource(dataSource).target("41").load().migrate();
+            sql(db,"INSERT INTO operating_club(id,club_no,name,status,platform_bps,created_at,updated_at) VALUES('partner','000002','合作俱乐部','active',500,1,1),('applicant','000003','待审核俱乐部','pending',NULL,1,1)");
+            sql(db,"INSERT INTO club_user(id,name,created_at) VALUES('buyer','用户',1),('member-user','成员',1)");
+            sql(db,"""
+                INSERT INTO service_profile(id,user_id,name,subtitle,game_ids,tags,color,avatar,bio,created_at)
+                VALUES('member','member-user','成员','','[]','[]','blue','M','',1)
+                """);
+            order(db,"historical","official",null,"old-income");
+            order(db,"new-h5","official",500,"h5-income");
+            order(db,"new-mini","official",500,"mini-income");
+            order(db,"zero","official",10000,"zero-income");
+            sql(db,"UPDATE club_order SET earnings=0,commission_bps=10000 WHERE id='zero'");
+            sql(db,"UPDATE income_entry SET amount=0,status='paid' WHERE id='zero-income'");
+            for(var id:java.util.List.of("historical","new-h5","new-mini","zero")){
+                var channel=id.equals("new-mini")?"wechat_virtual":"wechat_native";
+                sql(db,"""
+                    INSERT INTO payment_attempt(id,order_id,user_id,channel,request_key,amount,currency,status,transaction_id,merchant_id,created_at,updated_at)
+                    VALUES('%s-payment','%s','buyer','%s','%s-request',10000,'CNY','paid','xpay:%s-payment','offer',1,2)
+                    """.formatted(id,id,channel,id,id));
+                sql(db,"UPDATE club_order SET payment_id='"+id+"-payment' WHERE id='"+id+"'");
+            }
+            sql(db,"""
+                INSERT INTO wallet_income(income_id,order_id,player_id,fund_mode,amount,release_at,club_id) VALUES
+                ('old-income','historical','member','real',8000,4,'official'),('h5-income','new-h5','member','real',8000,4,'official'),
+                ('mini-income','new-mini','member','virtual_pending',8000,4,'official'),('zero-income','zero','member','real',0,4,'official')
+                """);
+            sql(db,"INSERT INTO wechat_virtual_payment_context(payment_id,app_id,offer_id,openid_cipher) VALUES('new-mini-payment','app','offer','test')");
+            sql(db,"""
+                INSERT INTO wechat_virtual_recharge(id,payment_id,amount,target_coins,status,channel_order_id,created_at)
+                VALUES('mini-cash','new-mini-payment',10000,100,'credited','WX-MINI',1)
+                """);
+            sql(db,"""
+                INSERT INTO wechat_virtual_settlement_receipt(id,source_id,reference,app_id,offer_id,payer_scope,amount,allocated,paid_at,settled_at,recorded_by,recorded_at)
+                VALUES('mini-receipt','mini-cash','WX-MINI','app','offer','payer',9500,0,1,3,'SYSTEM',3)
+                """);
+            assertEquals(1,Flyway.configure().dataSource(dataSource).load().migrate().migrationsExecuted);
+            try(var stmt=db.createStatement();var rows=stmt.executeQuery("SELECT id,platform_bps FROM operating_club WHERE id IN ('official','partner','applicant') ORDER BY id")){
+                assertTrue(rows.next());assertEquals("applicant",rows.getString(1));assertNull(rows.getObject(2));
+                assertTrue(rows.next());assertEquals("official",rows.getString(1));assertEquals(0,rows.getInt(2));
+                assertTrue(rows.next());assertEquals("partner",rows.getString(1));assertEquals(500,rows.getInt(2));
+            }
+            var config=new Configuration(new Environment("self-funding",new JdbcTransactionFactory(),dataSource));
+            config.setMapUnderscoreToCamelCase(true);
+            config.addMapper(OrderMapper.class);config.addMapper(LedgerMapper.class);config.addMapper(WalletMapper.class);
+            config.addMapper(ClubReportMapper.class);config.addMapper(AuditService.Store.class);
+            try(var session=new SqlSessionFactoryBuilder().build(config).openSession()){
+                var orders=session.getMapper(OrderMapper.class);
+                var ledger=session.getMapper(LedgerMapper.class);
+                var wallets=session.getMapper(WalletMapper.class);
+                var reports=session.getMapper(ClubReportMapper.class);
+                assertEquals(0,orders.order("historical").platformBps);
+                assertEquals(500,orders.order("new-h5").platformBps);
+                sql(db,"UPDATE operating_club SET status='paused',self_operated=FALSE,platform_bps=1000 WHERE id='official'");
+                assertTrue(orders.order("new-h5").selfOperated);
+                var filter=new ClubReportMapper.Filter();filter.clubId="official";filter.term="%";filter.source="all";filter.now=NOW;
+                filter.orderId="historical";
+                assertAutomatic(reports.settlementCandidate(filter),0,2000,10000);
+                filter.orderId="new-h5";
+                assertAutomatic(reports.settlementCandidate(filter),500,1500,9500);
+                filter.orderId="zero";
+                assertAutomatic(reports.settlementCandidate(filter),10000,0,0);
+                filter.orderId="new-mini";
+                // The internal club can book its receipt while members still await actual channel funds.
+                assertAutomatic(reports.settlementCandidate(filter),500,1500,9500);
+                assertEquals(8000,wallets.clubBalance("member","official",NOW).virtualPending);
+                assertEquals(8000,wallets.pendingVirtualSettlementOrders().stream().filter(o->o.orderId.equals("new-mini")).findFirst().orElseThrow().requiredAmount);
+                sql(db,"UPDATE wallet_income SET fund_mode='real',paid=1000 WHERE income_id='mini-income'");
+                sql(db,"UPDATE wechat_virtual_settlement_receipt SET allocated=8000 WHERE id='mini-receipt'");
+                sql(db,"INSERT INTO wechat_virtual_settlement_allocation(order_id,receipt_id,amount,released_by,released_at) VALUES('new-mini','mini-receipt',8000,'SYSTEM',4)");
+                session.clearCache();
+                assertAutomatic(reports.settlementCandidate(filter),500,1500,9500);
+                assertEquals(23000,wallets.clubBalance("member","official",NOW).available);
+                assertFalse(wallets.pendingVirtualSettlementOrders().stream().anyMatch(o->o.orderId.equals("new-mini")));
+
+                filter.orderId=null;
+                var totals=reports.totals(filter);
+                var sources=wallets.platformSources("official");
+                assertEquals(5000,totals.clubProfit);
+                assertEquals(29000,totals.clubReceivable);
+                assertEquals(totals.clubReceivable,totals.clubSettled);
+                assertEquals(totals.clubProfit,sources.stream().mapToLong(s->s.profit).sum());
+                assertEquals(totals.clubSettled,sources.stream().mapToLong(s->s.clubSettled).sum());
+                assertEquals(0,totals.settlementEligibleCount);
+
+                var clock=Clock.fixed(Instant.ofEpochMilli(NOW),ZoneOffset.UTC);
+                var controller=new ClubReportController(reports,orders,ledger,new AuditService(session.getMapper(AuditService.Store.class),clock),clock);
+                var admin=new Actor("administrator","平台管理员","admin",null,"","staff",false);
+                var request=new MockHttpServletRequest();
+                assertEquals(409,assertThrows(ApiException.class,()->controller.settle(admin,"new-h5",Map.of("amount",9500),request)).status);
+                assertEquals(409,assertThrows(ApiException.class,()->controller.batchSettle(admin,
+                    Map.of("clubId","official","cutoffDate","1970-01-01","orders",java.util.List.of(Map.of("orderId","new-h5","amount",9500)),"requestId","auto-forbidden"),request)).status);
+                assertNull(ledger.clubSettlement("historical"));assertNull(ledger.clubSettlement("new-h5"));assertNull(ledger.clubSettlement("new-mini"));
+
+                filter.orderId="new-h5";
+                sql(db,"UPDATE club_order SET refund_status='pending' WHERE id='new-h5'");session.clearCache();
+                assertEquals("pending",reports.settlementCandidate(filter).settlementStatus);
+                sql(db,"UPDATE club_order SET refund_status='refunded',refund_amount=1000,earnings=7200 WHERE id='new-h5'");
+                sql(db,"UPDATE wallet_income SET amount=7200 WHERE income_id='h5-income'");
+                sql(db,"UPDATE income_entry SET amount=7200 WHERE id='h5-income'");session.clearCache();
+                assertAutomatic(reports.settlementCandidate(filter),450,1350,8550);
+                filter.orderId="new-mini";
+                sql(db,"UPDATE wechat_virtual_recharge SET status='refunded',cash_refund_id='WX-MINI-REFUND' WHERE id='mini-cash'");session.clearCache();
+                // A recharge receipt does not undo the verified coin-debit order's internal booking.
+                assertAutomatic(reports.settlementCandidate(filter),500,1500,9500);
+                sql(db,"UPDATE club_order SET refund_status='processing' WHERE id='new-mini'");session.clearCache();
+                assertEquals("pending",reports.settlementCandidate(filter).settlementStatus);
+                assertEquals(0,reports.settlementCandidate(filter).clubSettled);
+            }
+        }
+    }
+
+    private static void assertAutomatic(ClubReportMapper.RevenueRow row,long platform,long profit,long receivable){
+        assertTrue(row.selfOperated);assertEquals(platform,row.platformProfit);assertEquals(profit,row.clubProfit);
+        assertEquals(receivable,row.clubReceivable);assertEquals(receivable,row.clubSettled);assertEquals(0,row.clubUnsettled);
+        assertEquals("settled",row.settlementStatus);assertEquals("已自动结算",row.settlementBlockReason);assertFalse(row.settlementEligible);
+    }
+
     @Test void verifiedMemberIncomeAndClubReceivableAreIndependentWithinTheirOwnScope() throws Exception {
         String url="jdbc:h2:mem:club_funding_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         try(Connection db=DriverManager.getConnection(url,"sa","")){

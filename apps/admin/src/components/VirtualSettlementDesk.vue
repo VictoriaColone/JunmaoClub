@@ -58,7 +58,7 @@ onUnmounted(()=>{
     <p>微信结算状态只在已连接正式支付渠道的后台展示。</p>
   </section>
   <div v-else class="virtual-settlement">
-    <p class="settlement-intro">微信虚拟支付结算由系统自动核验。合作俱乐部服务报酬在渠道核验完成后办理结算。</p>
+    <p class="settlement-intro">微信虚拟支付到账由系统核验，用于陪玩可提现资金及合作俱乐部付款。自营俱乐部在订单完成且付款和成员报酬核实后自动记账。</p>
     <div v-if="loadError" class="settlement-error settlement-feedback" role="alert">
       <span>{{loadError}}</span>
       <el-button :loading="loading" @click="load">重新加载</el-button>

@@ -83,12 +83,13 @@ public class ClubReportController {
         String reference=paymentReference(in);
         var order=orders.lock(Inputs.identifier(orderId));
         require(order!=null,404,"订单不存在");
+        require(!order.selfOperated,409,"自营订单由系统自动结算，请勿人工办理");
         ClubSettlement previous=ledger.clubSettlement(order.id);
         if(previous!=null){
             require(previous.batchId==null&&previous.amount==amount&&Objects.equals(previous.paymentReference,reference),409,"该订单已有不同的付款确认记录");
             return ApiResponse.ok(settlementView(previous),request);
         }
-        if(!order.selfOperated)require(Boolean.TRUE.equals(db.lockPayoutConfigured(order.clubId)),409,"俱乐部缺少有效收款资料");
+        require(Boolean.TRUE.equals(db.lockPayoutConfigured(order.clubId)),409,"俱乐部缺少有效收款资料");
         long now=clock.millis();
         verifySettlement(order,amount,now,null);
         var row=settlement(order,amount,actor.id(),now);
@@ -124,7 +125,7 @@ public class ClubReportController {
             var order=orders.lock(id);
             require(order!=null,404,"订单不存在："+id);
             require(clubId.equals(order.clubId),409,"订单不属于所选俱乐部："+id);
-            require(!order.selfOperated,409,"自营订单无需合作俱乐部结算："+id);
+            require(!order.selfOperated,409,"自营订单由系统自动结算，请勿人工办理："+id);
             require(order.finishedAt!=null&&order.finishedAt<cutoff,409,"订单未完成或超出结算截止日期："+id);
             locked.add(order);
         }
@@ -254,15 +255,15 @@ public class ClubReportController {
                 }else{
                     // Only expose club-facing fields. The platform split remains part of the SQL calculation.
                     result.put("totals",map("totalCount",totals.totalCount,"amount",totals.amount,
-                        "orderNet",totals.orderNet,"memberCost",totals.memberCost,"clubProfit",totals.ownProfit,"clubReceivable",totals.clubReceivable,
+                        "orderNet",totals.orderNet,"memberCost",totals.memberCost,"clubProfit",totals.clubProfit,"clubReceivable",totals.clubReceivable,
                         "unpricedCount",totals.unpricedCount,"clubUnsettled",totals.clubUnsettled,"clubSettled",totals.clubSettled,
                         "settlementEligibleCount",totals.settlementEligibleCount,"settlementEligibleAmount",totals.settlementEligibleAmount));
                     result.put("items",items.stream().map(r->map("clubId",r.clubId,"clubNo",r.clubNo,
                         "clubName",r.clubName,"orderId",r.orderId,"productTitle",r.productTitle,
                         "source",r.source,"finishedAt",r.finishedAt,"amount",r.amount,"orderNet",r.orderNet,
-                        "memberCost",r.memberCost,"clubProfit",r.selfOperated?r.platformProfit:r.clubProfit,"selfOperated",r.selfOperated,
+                        "memberCost",r.memberCost,"clubProfit",r.clubProfit,"selfOperated",r.selfOperated,
                         "clubReceivable",r.clubReceivable,"clubUnsettled",r.clubUnsettled,
-                        "clubSettled",r.clubSettled,"settlementEligible",r.settlementEligible,"settlementBlockReason",r.settlementBlockReason)).toList());
+                        "clubSettled",r.clubSettled,"settlementEligible",r.settlementEligible,"settlementStatus",r.settlementStatus,"settlementBlockReason",r.settlementBlockReason)).toList());
                 }
             }
             default -> throw new IllegalArgumentException("报表类型无效");

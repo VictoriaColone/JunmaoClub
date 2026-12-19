@@ -1416,6 +1416,7 @@ class ServerIntegrationTest {
         assertThrows(ApiException.class,()->orders.create(webActor(u.actor),map("gameId","delta","serviceType","escort","region","国服","contactPhone","13800000000","quantity",1,"task",List.of("注入对象"),"taskPrice",100),unique()));
     }
     @Autowired cn.normanclub.admin.ClubService clubs;
+    @Autowired cn.normanclub.admin.ClubMapper clubDb;
     @Autowired cn.normanclub.business.PublicOrderPool publicOrders;
 
     private Map<String,Object> clubApplication(Map<String,Object> fields){
@@ -1797,6 +1798,64 @@ class ServerIntegrationTest {
         clubs.change(operator,clubId,map("status","removed"));
     }
 
+    @Test void officialClubManagementRemainsAvailableWhenOperationsArePaused() throws Exception {
+        var original=clubDb.find("official");
+        var originalPayout=clubDb.payout("official");
+        assertEquals("active",original.status);
+        assertTrue(original.selfOperated);
+        assertNotNull(original.platformBps);
+        var login=staffAccount("admin");
+        String route="/v1/admin/clubs/official",payoutRoute=route+"/payout";
+        var headers=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",login,"password",PASSWORD),Map.of()),true);
+        try {
+            assertEquals(200,request("PATCH",route,map("status","paused"),headers).statusCode());
+            assertEquals("paused",clubDb.find("official").status);
+            assertTrue(catalog.publicClubs().stream().noneMatch(c->c.id.equals("official")));
+            assertTrue(catalog.products().stream().noneMatch(p->p.clubId.equals("official")));
+            assertEquals(409,assertThrows(ApiException.class,()->catalog.activeClub("official")).status);
+            var pausedLogin=request("POST","/v1/auth/staff/login",map("username",login,"password",PASSWORD),Map.of());
+            assertEquals(200,pausedLogin.statusCode());
+            var pausedHeaders=cookieHeaders(pausedLogin,true);
+            assertEquals(200,request("GET","/v1/admin/clubs",null,pausedHeaders).statusCode());
+            assertEquals(403,request("PATCH",route,map("status","removed"),pausedHeaders).statusCode());
+
+            var image=new java.awt.image.BufferedImage(64,64,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            var png=new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(image,"PNG",png);
+            String qr="data:image/png;base64,"+Base64.getEncoder().encodeToString(png.toByteArray());
+            assertEquals(200,request("PATCH",payoutRoute,map("bankName","测试银行","bankHolder","测试户名","bankCard","6222020000000000","wechatQr",qr,"alipayQr",qr),pausedHeaders).statusCode());
+            var details=data(request("GET",payoutRoute,null,pausedHeaders));
+            assertEquals("6222020000000000",details.path("bankCard").asText());
+            assertTrue(details.path("wechatQr").asText().startsWith("data:image/jpeg;base64,"));
+            assertTrue(details.path("alipayQr").asText().startsWith("data:image/jpeg;base64,"));
+            assertEquals(200,request("PATCH",route,map("selfOperated",false),pausedHeaders).statusCode());
+            assertFalse(clubDb.find("official").selfOperated);
+            assertEquals(200,request("PATCH",route,map("selfOperated",true),pausedHeaders).statusCode());
+            assertTrue(clubDb.find("official").selfOperated);
+
+            // Allow an explicit non-zero rate regardless of the older fixture members' rates.
+            // The whole test-rate change and the fixture modifications are rolled back together.
+            new TransactionTemplate(transactions).executeWithoutResult(tx->{
+                jdbc.update("UPDATE service_profile SET commission_bps=10000 WHERE id IN (SELECT player_id FROM service_qualification WHERE club_id='official')");
+                int rate=original.platformBps==0?original.defaultCommissionBps:0;
+                assertNotEquals(original.platformBps,rate);
+                var changeRate=map("platformBps",rate,"expectedPlatformBps",original.platformBps);
+                clubs.change(operator,"official",changeRate);
+                assertEquals(rate,clubDb.find("official").platformBps);
+                assertEquals(409,assertThrows(ApiException.class,()->clubs.change(operator,"official",changeRate)).status);
+                tx.setRollbackOnly();
+            });
+            assertEquals(original.platformBps,clubDb.find("official").platformBps);
+            assertEquals(200,request("PATCH",route,map("status","active"),pausedHeaders).statusCode());
+            assertTrue(catalog.publicClubs().stream().anyMatch(c->c.id.equals("official")));
+        } finally {
+            // Tests share the fixture database. Restore the official settings for other cases.
+            clubDb.updatePayout("official",originalPayout,original.updatedAt);
+            clubDb.selfOperated("official",original.selfOperated,original.updatedAt);
+            clubDb.change("official",original.status,original.updatedAt);
+        }
+    }
+
     @Test void partnerClubMayPayMemberIndependentlyBeforePlatformSettlement() throws Exception {
         String username="service_"+unique(),name="服务结算"+unique();
         registerClub(map("name",name,"username",username,"ownerName","主理人","password",PASSWORD,"defaultCommissionBps",2400));
@@ -1921,7 +1980,7 @@ class ServerIntegrationTest {
         clubs.change(operator,second,map("status","active","platformBps",500));
         var adjust=map("platformBps",345,"expectedPlatformBps",0);
         assertEquals(403,assertThrows(ApiException.class,()->clubs.change(manager,id,adjust)).status);
-        assertEquals(403,assertThrows(ApiException.class,()->clubs.change(operator,"official",adjust)).status);
+        assertEquals(403,assertThrows(ApiException.class,()->clubs.change(manager,"official",adjust)).status);
         assertThrows(ApiException.class,()->clubs.change(operator,id,map("platformBps",10001,"expectedPlatformBps",0)));
         clubs.change(operator,id,adjust);
         assertEquals(409,assertThrows(ApiException.class,()->clubs.change(operator,id,adjust)).status);
@@ -2133,7 +2192,7 @@ class ServerIntegrationTest {
         assertEquals(401,assertThrows(ApiException.class,()->auth.staffLogin(username,"wrong","192.0.2.202")).status);
         assertEquals(403,assertThrows(ApiException.class,()->auth.staffLogin(username,PASSWORD,"192.0.2.202")).status);
         assertThrows(ApiException.class,()->clubs.change(owner.actor,id,map("status","active","platformBps",500)));
-        assertThrows(ApiException.class,()->clubs.change(operator,"official",map("status","paused")));
+        assertEquals(403,assertThrows(ApiException.class,()->clubs.change(owner.actor,"official",map("status","paused"))).status);
         assertThrows(ApiException.class,()->clubs.change(operator,id,map("status","active","platformBps",10001)));
         clubs.change(operator,id,map("status","active","platformBps",500));
         assertEquals("active",data(request("POST",APPLY_CLUB+"/status",receipt,GUEST)).path("status").asText());
@@ -2519,6 +2578,9 @@ class ServerIntegrationTest {
         assertEquals(13500,platform.path("orderNet").asLong()-before.path("platform").path("orderNet").asLong());
         assertEquals(10800,platform.path("memberCost").asLong()-before.path("platform").path("memberCost").asLong());
         assertEquals(2700,platform.path("profit").asLong()-before.path("platform").path("profit").asLong());
+        assertEquals(13500,platform.path("clubReceivable").asLong()-before.path("platform").path("clubReceivable").asLong());
+        assertEquals(13500,platform.path("clubSettled").asLong()-before.path("platform").path("clubSettled").asLong());
+        assertEquals(0,platform.path("clubUnsettled").asLong()-before.path("platform").path("clubUnsettled").asLong());
         var memberFunds=overview.path("members");
         var previousFunds=before.path("members");
         assertEquals(7600,memberFunds.path("balance").asLong()-previousFunds.path("balance").asLong());

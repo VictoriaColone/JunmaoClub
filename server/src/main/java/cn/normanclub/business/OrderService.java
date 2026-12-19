@@ -60,9 +60,12 @@ public class OrderService {
         if(in.has("task"))ServiceText.check(in.text("task",1,200)); // Legacy clients can send only bounded text.
         // Legacy public-order requests also resolve an official catalog item; client price is never used.
         if(productId.isEmpty())productId="club-"+type+"-"+gameId;
-        Product product=catalog.lockProduct(Inputs.identifier(productId));require(product!=null&&product.active,409,"商品已下架或不存在");
+        String resolvedProductId=Inputs.identifier(productId);
+        Product snapshot=catalog.product(resolvedProductId);require(snapshot!=null&&snapshot.active,409,"商品已下架或不存在");
+        var club=services.activeClub(snapshot.clubId);
+        Product product=catalog.lockProduct(resolvedProductId);
+        require(product!=null&&product.active&&club.id.equals(product.clubId),409,"商品已下架或不存在");
         ServiceText.check(product.title, product.description, in.optional("note",200));
-        var club=services.activeClub(product.clubId);
         require(club.checkoutEnabled,409,"该俱乐部尚未完成合作结算资料配置，暂不可下单");
         require(product.gameId.equals(gameId)&&product.serviceType.equals(type),400,"商品游戏或服务类型不一致");
         boolean escort=type.equals("escort");
@@ -84,8 +87,8 @@ public class OrderService {
         }
         // activeClub locks partner terms for this checkout. Retries return the original order.
         o.selfOperated=club.selfOperated;
-        o.platformBps=club.selfOperated?null:club.platformBps;
-        require(o.selfOperated||o.platformBps!=null&&o.platformBps<=o.commissionBps,409,"俱乐部结算比例待核对");
+        o.platformBps=club.platformBps;
+        require(o.platformBps!=null&&o.platformBps<=o.commissionBps,409,"俱乐部结算比例待核对");
         db.insert(o);
         Request record=new Request();record.ownerId=a.id();record.requestKey=requestKey;record.requestHash=hash;record.orderId=o.id;record.createdAt=clock.millis();db.requestInsert(record);
         tasks.enqueue("CLOSE_ORDER",o.id,o.expiresAt);event(o,a.name(),"订单已创建",null);audit.record(a.name(),"创建订单",o.id,o.gameName+" · "+o.amount+" 分");return views.view(o,a);
@@ -216,7 +219,7 @@ public class OrderService {
         var cert=p==null?null:catalog.certificate(p.id,o.clubId,o.serviceType,o.gameId);
         require(cert!=null&&cert.available,403,"该成员未获得本俱乐部的接单资格或已被禁止接单");
         p.commissionBps=cert.commissionBps;
-        require(o.selfOperated||o.platformBps==null||p.commissionBps>=o.platformBps,409,"该成员抽佣比例低于本订单已锁定的平台抽佣，请联系俱乐部调整后接单");
+        require(o.platformBps==null||p.commissionBps>=o.platformBps,409,"该成员抽佣比例低于本订单已锁定的平台抽佣，请联系俱乐部调整后接单");
         require(catalog.activeAccount(p.userId)>0&&!p.userId.equals(o.bossId)&&p.approved,403,"当前账号不可用、资格不匹配或为下单用户本人");
     }
     private void add(Order o,Profile p,int position){Member m=new Member();m.orderId=o.id;m.playerId=p.id;m.name=p.name;m.position=position;m.commissionBps=o.memberCommission?p.commissionBps:null;db.addMember(m);}
@@ -230,7 +233,7 @@ public class OrderService {
         for(Order candidate:pool.orders())if(!candidate.bossId.equals(a.id())&&type.equals(candidate.serviceType)&&(game.isEmpty()||game.equals(candidate.gameId))&&allowed.containsKey(candidate.clubId+":"+candidate.gameId)){
             Order current=db.lock(candidate.id);
             if(current==null||!current.status.equals("waiting")||current.paidAt==null||current.preferredPlayerId!=null||current.playerId!=null||frozen(current))continue;
-            if(!current.selfOperated&&current.platformBps!=null&&allowed.get(current.clubId+":"+current.gameId)<current.platformBps)continue;
+            if(current.platformBps!=null&&allowed.get(current.clubId+":"+current.gameId)<current.platformBps)continue;
             return act(a,current.id,"accept",Map.of());
         }
         throw new ApiException(404,"当前筛选下暂无可接取的公共单");

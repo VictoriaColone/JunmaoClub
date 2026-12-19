@@ -68,9 +68,10 @@ async function savePayout(){
 async function toggleSelfOperated(row:OperatingClub){
   if(busy.value)return;
   const enabled=!selfOperated(row),label=enabled?'设为自营':'不再自营';
+  const missingPayout=!enabled&&!row.bankConfigured&&!row.wechatQrConfigured&&!row.alipayQrConfigured;
   busy.value=true;
   try{
-    await ElMessageBox.confirm(`确认将「${row.name}」${label}？变更仅对之后创建的订单生效。`,label,
+    await ElMessageBox.confirm(`确认将「${row.name}」${label}？变更仅对之后创建的订单生效。${missingPayout?'请登记至少一种收款方式后继续接收新订单。':''}`,label,
       {confirmButtonText:label,cancelButtonText:'取消',type:'warning',closeOnClickModal:false});
     await api.setClubSelfOperated(row.id,enabled);
     emit('reload');ElMessage.success('经营方式已更新');
@@ -146,18 +147,15 @@ async function change(row:OperatingClub,status:Status){
         <div v-if="!['pending','rejected'].includes(row.status)"><button type="button" class="club-detail" :aria-label="'查看'+row.name+'数据'" @click="showClub(row)">查看数据</button></div>
       </template></el-table-column>
       <el-table-column label="分佣" min-width="150"><template #default="{row}">
-        <div>{{selfOperated(row)?'自营':row.platformBps==null?'平台比例待定':'平台 '+row.platformBps/100+'%'}}</div>
+        <div>{{row.platformBps==null?'平台比例待定':'平台 '+row.platformBps/100+'%'}}</div>
         <div v-if="row.defaultCommissionBps!=null" class="cell-sub">俱乐部默认 {{row.defaultCommissionBps/100}}%</div>
       </template></el-table-column>
       <el-table-column label="收款资料" min-width="150"><template #default="{row}">
-        <span v-if="row.id==='official'">平台统一收款</span>
-        <template v-else><span>{{[row.bankConfigured&&'银行卡',row.wechatQrConfigured&&'微信',row.alipayQrConfigured&&'支付宝'].filter(Boolean).join(' / ')||'未登记'}}</span>
-          <div><el-button type="primary" link :disabled="busy" @click="openPayout(row)">查看 / 修改</el-button></div>
-        </template>
+        <span>{{[row.bankConfigured&&'银行卡',row.wechatQrConfigured&&'微信',row.alipayQrConfigured&&'支付宝'].filter(Boolean).join(' / ')||'未登记'}}</span>
+        <div><el-button type="primary" link :disabled="busy" @click="openPayout(row)">查看 / 修改</el-button></div>
       </template></el-table-column>
       <el-table-column label="操作" width="250" fixed="right"><template #default="{row}">
-        <span v-if="row.id==='official'" class="cell-muted">官方自营</span>
-        <template v-else-if="row.status==='pending'">
+        <template v-if="row.status==='pending'">
           <el-button type="primary" link :disabled="busy" @click="review(row)">审核入驻</el-button>
           <el-button type="danger" link :disabled="busy" @click="change(row,'rejected')">拒绝</el-button>
         </template>
@@ -165,14 +163,14 @@ async function change(row:OperatingClub,status:Status){
           <el-button type="primary" link :disabled="busy" @click="review(row)">调整分佣</el-button>
           <el-button type="primary" link :disabled="busy" @click="change(row,row.status==='active'?'paused':'active')">{{row.status==='active'?'停止运营':'恢复运营'}}</el-button>
           <el-button type="primary" link :disabled="busy" @click="toggleSelfOperated(row)">{{selfOperated(row)?'不再自营':'设为自营'}}</el-button>
-          <el-button type="danger" link :disabled="busy" @click="change(row,'removed')">清退</el-button>
+          <el-button v-if="row.id!=='official'" type="danger" link :disabled="busy" @click="change(row,'removed')">清退</el-button>
         </template>
         <span v-else>—</span>
       </template></el-table-column>
     </el-table>
     <el-dialog v-model="showReview" :title="adjusting?'调整平台抽佣':'审核俱乐部入驻'" width="min(450px,94vw)" :close-on-click-modal="false">
       <template v-if="selected">
-        <h3>{{selected.name}}</h3><p>主理人　{{selected.ownerName}}（{{selected.username}}）</p><p>俱乐部默认抽佣 {{selected.defaultCommissionBps!=null?selected.defaultCommissionBps/100+'%':'未设置'}}</p>
+        <h3>{{selected.name}}</h3><p>主理人　{{selected.ownerName||(selected.id==='official'?'平台管理':'—')}}<span v-if="selected.username">（{{selected.username}}）</span></p><p>俱乐部默认抽佣 {{selected.defaultCommissionBps!=null?selected.defaultCommissionBps/100+'%':'未设置'}}</p>
         <el-form label-position="top"><el-form-item label="平台抽佣比例（%）" required>
           <el-input-number v-model="rate" :precision="2" :min="0" :max="(selected.defaultCommissionBps??10000)/100" :controls="false" placeholder="请输入比例"/>
         </el-form-item></el-form>

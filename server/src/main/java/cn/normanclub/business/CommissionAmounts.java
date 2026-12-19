@@ -8,11 +8,11 @@ public final class CommissionAmounts {
     private CommissionAmounts() { }
     public static int net(int gross,int bps){return (int)((long)gross*(10000-bps)/10000);}
     public static int revenue(Order order){return Math.max(0,order.amount-("refunded".equals(order.refundStatus)&&order.refundAmount!=null?order.refundAmount:0));}
-    /** Null denotes an inconsistent or missing historical rate, which cannot be settled. */
+    /** Additional channel funding required for a partner club payout. Null denotes an inconsistent or missing historical rate. */
     public static Integer clubReward(Order order,long memberCost){
         long surplus=(long)revenue(order)-memberCost;
         if(surplus<0)return null;
-        if(order.selfOperated)return 0;
+        if(order.selfOperated)return 0; // Internal settlement needs no additional channel allocation.
         if(order.platformBps==null)return null;
         long platform=(long)revenue(order)*order.platformBps/10000;
         return surplus>=platform?(int)(surplus-platform):null;

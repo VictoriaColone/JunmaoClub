@@ -44,7 +44,7 @@ export interface ClubReportRow {
   orderId?:string;productTitle?:string;bossName?:string;playerName?:string;gameName?:string;serviceType?:ServiceType;
   status?:OrderStatus;refundStatus?:RefundStatus;amount?:number;paidAt?:number;createdAt?:number;
   source?:RevenueSource;platformBps?:number;finishedAt?:number;orderNet?:number;memberCost?:number;clubProfit?:number;platformProfit?:number;
-  selfOperated?:boolean;clubReceivable?:number;clubUnsettled?:number;clubSettled?:number;settlementEligible?:boolean;settlementBlockReason?:string;
+  selfOperated?:boolean;clubReceivable?:number;clubUnsettled?:number;clubSettled?:number;settlementStatus?:'settled'|'pending';settlementEligible?:boolean;settlementBlockReason?:string;
 }
 export interface ClubReport {items:ClubReportRow[];page:number;pageSize:number;totalCount:number;totals?:RevenueTotals}
 export interface ClubApplicationInput extends ClubPayout {name:string;ownerName:string;username:string;password:string;defaultCommissionBps:number}

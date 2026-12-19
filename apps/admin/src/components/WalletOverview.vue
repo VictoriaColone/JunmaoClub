@@ -31,7 +31,8 @@ const sources=computed(()=>{
     const funds=summary?.members.sources?.find(row=>row.source===source);
     if(source==='unknown'&&!funds)return [];
     const orderNet=profit?.orderNet??0,memberCost=profit?.memberCost??0;
-    return [{source,label:labels[source],amount:profit?.amount??0,orderNet,memberCost,profit:profit?.profit??orderNet-memberCost,
+    const clubProfit=profit?.profit??(profit?.clubReceivable!=null?profit.clubReceivable-memberCost:profit?null:0);
+    return [{source,label:labels[source],amount:profit?.amount??0,orderNet,memberCost,profit:clubProfit,
       balance:funds?.balance??0,withdrawing:funds?.withdrawing??0,withdrawn:funds?.withdrawn??0}];
   });
 });
@@ -137,12 +138,12 @@ onUnmounted(() => {
             </tr></thead>
             <tbody><tr v-for="row in sources.filter(item=>item.source!=='unknown')" :key="row.source">
               <th scope="row">{{row.label}}</th>
-              <td>{{amount(row.profit)}}</td>
+              <td>{{row.profit==null?'—':amount(row.profit)}}</td>
               <td>{{amount(showNet?row.orderNet:row.amount)}}</td>
               <td>{{amount(row.memberCost)}}</td>
             </tr></tbody>
           </table>
-          <p class="wallet-note">俱乐部收益按订单净额扣除约定平台分佣及陪玩报酬计算。平台向俱乐部结算与俱乐部向陪玩结算各自独立，按各自的实际付款记录列示。</p>
+          <p class="wallet-note">俱乐部应收为订单净额扣除约定平台分佣后的服务报酬，俱乐部余额另扣除陪玩报酬。自营订单满足结算条件后自动记为已收，合作订单按实际付款记录确认。俱乐部与陪玩的结算独立办理。</p>
         </div>
 
         <div class="panel wallet-disclosure">
