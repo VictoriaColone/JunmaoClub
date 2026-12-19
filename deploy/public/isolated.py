@@ -201,6 +201,8 @@ def api_locations(kind, domain, waf):
         return (
             location("admin/club-banners", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;")
             + location("auth/staff/club-applications", payout_limits)
+            # The slash-terminated proxy below would otherwise redirect the club list request.
+            + location("admin/clubs")
             + location("admin/clubs/", payout_limits, prefix=True)
             + location("")
         )

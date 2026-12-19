@@ -306,6 +306,20 @@ server {{
         proxy_read_timeout 30s;
         proxy_hide_header X-Powered-By;
     }}
+    location = /api/v1/admin/clubs {{
+        limit_req zone=junmao_api burst=40 nodelay;
+        limit_req zone=junmao_login burst=10 nodelay;
+        proxy_pass http://junmao_backend/v1/admin/clubs;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 30s;
+        proxy_hide_header X-Powered-By;
+    }}
     location ^~ /api/v1/admin/clubs/ {{
         client_max_body_size 128k;
         client_body_buffer_size 128k;

@@ -1,5 +1,6 @@
 import re
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from deploy.public.check_h5_entry import check_site
@@ -13,6 +14,21 @@ def blocks(site, **stages):
 
 
 class ReservedHostTests(unittest.TestCase):
+    def test_club_list_has_exact_location_in_other_gateway_templates(self):
+        deploy = Path(__file__).resolve().parents[1]
+        for name, upstream in (
+            ("public/setup-public.py", "http://junmao_backend/v1/admin/clubs"),
+            ("nginx.conf", "http://club_api/v1/admin/clubs"),
+            ("acceptance/nginx.conf", "http://127.0.0.1:8091/v1/admin/clubs"),
+            ("acceptance/enable-private-https.py", "http://127.0.0.1:8088"),
+        ):
+            with self.subTest(template=name):
+                config = (deploy / name).read_text()
+                exact = re.search(r"location = /api/v1/admin/clubs \{+([^}]+)\}", config)
+                self.assertIsNotNone(exact)
+                self.assertIn(f"proxy_pass {upstream};", exact.group(1))
+                self.assertIn("location ^~ /api/v1/admin/clubs/ {", config)
+
     def test_official_admin_and_staff_club_applications_are_ops_only(self):
         text = render("/srv/junmao/web")
         path = "location = /admin/official "
@@ -173,13 +189,20 @@ class SecurityPolicyTests(unittest.TestCase):
         self.assertNotIn("$request_uri", conf.split("log_format jm_origin")[1].split(";")[0])
         self.assertEqual(conf.count("limit_conn jm_streams 24;"), 2)
         locations = re.findall(r"    location (?:=|\^~) (/api/v1/\S*) \{(.*?)\n    \}", conf, re.S)
-        self.assertEqual(len(locations), 14)
+        self.assertEqual(len(locations), 15)
         banner = [location for url, location in locations if url == "/api/v1/admin/club-banners"]
         self.assertEqual(len(banner), 1)
         self.assertIn("limit_req zone=jm_ops ", banner[0])
         self.assertIn("client_max_body_size 768k;", banner[0])
         self.assertIn("client_body_buffer_size 768k;", banner[0])
         self.assertIn("proxy_pass http://jm_service/v1/admin/club-banners;", banner[0])
+        # An exact location suppresses Nginx's automatic trailing-slash redirect for the club list.
+        self.assertIn("location = /api/v1/admin/clubs {", conf)
+        club_list = [location for url, location in locations if url == "/api/v1/admin/clubs"]
+        self.assertEqual(len(club_list), 1)
+        self.assertIn("proxy_pass http://jm_service/v1/admin/clubs;", club_list[0])
+        self.assertIn("limit_req zone=jm_ops ", club_list[0])
+        self.assertIn("proxy_set_header X-Session-Audience staff;", club_list[0])
         for path in ("/api/v1/auth/staff/club-applications", "/api/v1/admin/clubs/"):
             payout = [location for url, location in locations if url == path]
             self.assertEqual(len(payout), 1)

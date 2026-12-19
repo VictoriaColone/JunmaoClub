@@ -63,6 +63,7 @@ def main():
         check(host, "/api/v1/club", 403, headers={**headers, "Origin": f"https://{other}.{BASE}"})
         check(host, "/api/v1/auth/session", 401, headers=headers)
     check("ops", "/api/v1/admin/dashboard", 401, headers={"X-Session-Audience": "staff"})
+    check("ops", "/api/v1/admin/clubs", 401, headers={"X-Session-Audience": "staff"})
     check("ops", "/api/v1/wallet", 404)
     check("ops", "/api/v1/club", 403, headers={"X-Session-Audience": "user"})
     check("api", "/api/v1/catalog/games", 200,
@@ -71,7 +72,7 @@ def main():
     check("api", "/api/v1/payments/wechat-virtual/push", 404)
     for host in ("www", "api"):
         check(host, "/api/v1/club", 403, headers={"X-Session-Audience": "staff"})
-        for path in ("admin/dashboard", "auth/staff/login", "auth/sms/login/acceptance"):
+        for path in ("admin/dashboard", "admin/clubs", "auth/staff/login", "auth/sms/login/acceptance"):
             check(host, "/api/v1/" + path, 404)
     for host in ("api", "notify"):
         check(host, "/", 404)
