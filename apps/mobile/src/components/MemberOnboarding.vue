@@ -5,7 +5,7 @@ import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import MemberGenderPicker from './MemberGenderPicker.vue';
 import {copyText} from '../services/display';
 import {useButtonKeys} from '../services/button-keys';
-import {matchClub,progressFor,searchChoices,searchKey,services,type SearchChoice,type SearchKey,type Selection} from '../services/member-onboarding';
+import {matchClub,progressFor,progressItems,searchChoices,searchKey,services,type SearchChoice,type SearchKey,type Selection} from '../services/member-onboarding';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
 const props=defineProps<{enrollment:MemberEnrollment;profile?:Player;games:Game[];applications:Application[];busy:boolean}>();
@@ -26,12 +26,7 @@ const service=computed(()=>services.find(s=>s.name===fields.service.trim()));
 const options=computed(()=>active.value?searchChoices(active.value,searching.value?fields[active.value]:'',clubs.value,props.games):[]);
 const current=computed(()=>club.value&&game.value&&service.value?
   progressFor(club.value.id,game.value.id,service.value.id,props.applications,props.profile):null);
-const progress=computed(()=>{
-  const id=club.value?.id;
-  if(!id)return [];
-  return props.games.flatMap(g=>services.map(s=>({id:g.id+'-'+s.id,label:g.name+' · '+s.name,
-    ...progressFor(id,g.id,s.id,props.applications,props.profile)}))).filter(item=>item.state);
-});
+const progress=computed(()=>progressItems(clubs.value,props.games,props.applications,props.profile,club.value?.id));
 function open(field:SearchKey){
   if(props.busy||active.value===field)return;
   active.value=field;
@@ -85,6 +80,13 @@ function submit(){
 
 <template>
   <view class="member-onboarding flow-section" @tap="close">
+    <view v-if="progress.length" class="join-card">
+      <view class="join-title">入驻与接单资格</view>
+      <view v-for="item in progress" :key="item.id" class="join-status">
+        <view class="status-line"><text>{{item.label}}</text><text :class="{certified:item.certified}">{{item.state}}</text></view>
+        <view v-if="item.score!=null||item.note" class="join-tip">{{item.score!=null?item.score+' 分 ':''}}{{item.note}}</view>
+      </view>
+    </view>
     <view class="join-card">
       <view class="join-title">入驻信息</view>
       <view class="join-tip">仅限本人组队或护航，严禁代练、代打。</view>
@@ -141,13 +143,6 @@ function submit(){
     <button class="join-submit" hover-class="club-pressed" :disabled="busy||!!current?.locked" @tap.stop="submit">
       {{busy?'提交中…':current?.locked?current.state:'提交申请'}}
     </button>
-    <view v-if="progress.length" class="join-card">
-      <view class="join-title">入驻与接单资格</view>
-      <view v-for="item in progress" :key="item.id" class="join-status">
-        <view class="status-line"><text>{{item.label}}</text><text :class="{certified:item.certified}">{{item.state}}</text></view>
-        <view v-if="item.score!=null||item.note" class="join-tip">{{item.score!=null?item.score+' 分 ':''}}{{item.note}}</view>
-      </view>
-    </view>
   </view>
 </template>
 

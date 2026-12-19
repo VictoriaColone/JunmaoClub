@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {matchClub,progressFor,searchChoices} from '../apps/mobile/src/services/member-onboarding';
-import type {Application,ClubOption,Game} from '../packages/core/src/types';
+import {matchClub,progressFor,progressItems,searchChoices} from '../apps/mobile/src/services/member-onboarding';
+import type {Application,ClubOption,Game,Player} from '../packages/core/src/types';
 
 const clubs:ClubOption[]=[
   {id:'official',name:'君茂电竞',clubNo:'000001'},
@@ -33,4 +33,29 @@ test('申请状态只锁定目标俱乐部、游戏、类型，拒绝可重新�
   assert.equal(progressFor('c_partner','lol','escort',[item]).locked,false);
   assert.equal(progressFor('c_partner','delta','hourly',[item]).locked,false);
   assert.equal(progressFor('c_partner','lol','hourly',[{...item,status:'rejected'}]).locked,false);
+});
+
+test('未选择俱乐部时展示全部已入驻与申请中的接单资格，选中后仅展示该俱乐部',()=>{
+  const profile:Player={
+    id:'p',userId:'u',name:'星',subtitle:'',gameIds:['lol'],tags:[],rating:5,completed:0,price:6800,
+    color:'',avatar:'',available:true,approved:true,qualifications:['escort'],bio:'',
+    memberships:[
+      {clubId:'official',clubName:'君茂电竞',gameId:'lol',serviceType:'escort',available:true},
+      {clubId:'c_paused',clubName:'暂停店',gameId:'lol',serviceType:'hourly',available:false},
+    ],
+  };
+  const pending:Application={clubId:'c_partner',clubName:'星河电竞',id:'ap',playerId:'p',userId:'u',name:'星',
+    serviceType:'hourly',gameIds:['lol'],introduction:'',status:'pending',createdAt:1};
+
+  const all=progressItems(clubs,games,[pending],profile);
+  assert.deepEqual(all.map(item=>[item.label,item.state]),[
+    ['君茂电竞 · 英雄联盟 · 护航','已入驻 · 可接单'],
+    ['星河电竞 · 英雄联盟 · 组队','资料审核中'],
+    ['暂停店 · 英雄联盟 · 组队','已入驻 · 禁止接单'],
+  ]);
+
+  const filtered=progressItems(clubs,games,[pending],profile,'official');
+  assert.deepEqual(filtered.map(item=>[item.label,item.state]),[
+    ['英雄联盟 · 护航','已入驻 · 可接单'],
+  ]);
 });

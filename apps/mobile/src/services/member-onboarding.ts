@@ -32,3 +32,32 @@ export function progressFor(clubId:string,gameId:string,type:ServiceType,applica
     record?{pending:'资料审核中',assessment:'考核进行中',approved:'入驻已暂停',rejected:'未通过 · 可重新申请'}[record.status]:'';
   return {state,locked,certified,score:record?.score,note:record?.reviewNote};
 }
+
+export function progressItems(clubs:ClubOption[],games:Game[],applications:Application[],profile?:Player,selectedClubId?:string){
+  const clubNames=new Map<string,string>();
+  for(const c of clubs)clubNames.set(c.id,c.name);
+  for(const m of profile?.memberships??[]){
+    if(!clubNames.has(m.clubId))clubNames.set(m.clubId,m.clubName||m.clubId);
+  }
+  for(const a of applications){
+    const id=a.clubId||'official';
+    if(!clubNames.has(id))clubNames.set(id,a.clubName||(id==='official'?'官方俱乐部':id));
+  }
+  if(!profile?.memberships&&profile?.qualifications?.length&&!clubNames.has('official')){
+    clubNames.set('official','官方俱乐部');
+  }
+  const clubIds=selectedClubId?[selectedClubId]:Array.from(clubNames.keys());
+  return clubIds.flatMap(clubId=>{
+    const clubName=clubNames.get(clubId)||clubId;
+    return games.flatMap(g=>services.map(s=>{
+      const status=progressFor(clubId,g.id,s.id,applications,profile);
+      return {
+        id:`${clubId}-${g.id}-${s.id}`,
+        clubId,
+        clubName,
+        label:selectedClubId?`${g.name} · ${s.name}`:`${clubName} · ${g.name} · ${s.name}`,
+        ...status,
+      };
+    }));
+  }).filter(item=>item.state);
+}
