@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {backToParent} from '../../services/navigation';
-import {useButtonKeys} from '../../services/button-keys';
 import {computed,ref,onUnmounted,watch} from 'vue';
 import {onShow,onHide,onResize} from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
@@ -15,7 +14,8 @@ import {httpMode} from '../../store';
 import {requestWechatLoginCode} from '../../services/wechat-login';
 // #endif
 import {ApiError,money,requestKey,type MemberWallet} from '@stellar/core';
-const identity=useIdentity(),layout=ref(getPlatformLayout()),wallet=ref<MemberWallet|null>(null),error=ref(''),busy=ref(false),loading=ref(true),sheet=ref<'bank'|'withdraw'|'withdraw-wechat'|null>(null);
+const identity=useIdentity(),layout=ref(getPlatformLayout()),wallet=ref<MemberWallet|null>(null),error=ref(''),busy=ref(false),loading=ref(true),sheet=ref<'bank'|'withdraw'|'withdraw-wechat'|'details'|null>(null);
+const sheetTitle=computed(()=>sheet.value==='bank'?'收款银行卡':sheet.value==='withdraw-wechat'?'提现到微信':sheet.value==='details'?'余额':'申请提现');
 const pageStyle=computed(()=>accountPageStyle(layout.value)),headerStyle=computed(()=>accountHeaderStyle(layout.value));
 const sheetStyle=computed(()=>layout.value?{height:layout.value.sheetHeight+'px'}:{});
 const demoMode=!accountServiceAvailable;
@@ -25,7 +25,6 @@ const walletClubs=computed(()=>memberWalletClubs(wallet.value));
 const withdrawClubs=computed(()=>walletClubs.value.filter(club=>club.available>=100));
 const withdrawClub=computed(()=>withdrawClubs.value.find(club=>club.clubId===withdrawClubId.value));
 const memberUnavailable=ref(false);
-useButtonKeys('.wallet-refresh');
 const qrProcessing=ref(false),savingQr=ref(false);
 const editingQr=computed(()=>qrProcessing.value||savingQr.value);
 // The native picker may finish before the wallet receives its next onShow.
@@ -60,7 +59,7 @@ const bankHint=computed(()=>{
 const bankCheck=ref<'loading'|'ready'|'disabled'|'error'>('loading');
 const bankFormAvailable=computed(()=>bankCheck.value==='ready');
 const canSubmit=computed(()=>{
-  if(busy.value || !password.value || !sheet.value)return false;
+  if(busy.value || !password.value || !sheet.value || sheet.value==='details')return false;
   if(sheet.value==='withdraw')return !!withdrawClub.value&&wallet.value?.bank?.verification==='verified';
   if(sheet.value==='withdraw-wechat')return !!withdrawClub.value&&!!wallet.value?.wechatQrConfigured;
   return bankFormAvailable.value && bankConsent.value && !!holder.value.trim()
@@ -116,6 +115,12 @@ async function checkBankService(){
       bankCheck.value=cause instanceof ApiError && cause.code===404?'disabled':'error';
     }
   }
+}
+function openDetails(){
+  if(busy.value || !canAccessWallet())return;
+  holdTip.value=false;
+  error.value='';
+  sheet.value='details';
 }
 function openBank(){
   if(busy.value || !canAccessWallet())return;
@@ -197,7 +202,7 @@ async function load(silent=false){
 function schedule(){clearTimeout(timer);if(alive)timer=setTimeout(async()=>{if(!sheet.value&&!busy.value&&!editingQr.value&&!memberUnavailable.value)await load(true);schedule();},30000);}
 async function submit(){
   const owner=identity.session?.userId, action=sheet.value;
-  if(!alive || !owner || demoMode || !action || !canSubmit.value)return;
+  if(!alive || !owner || demoMode || !action || action==='details' || !canSubmit.value)return;
   const revision=++submitRevision;
   const current=()=>alive && revision===submitRevision && owner===identity.session?.userId && sheet.value===action;
   busy.value=true;
@@ -271,12 +276,18 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
           <view v-if="wallet" class="wallet-balance">
             <view class="wallet-balance-head">
               <text>{{wallet.clubs?'合计余额':'余额'}}</text>
-              <button hover-class="club-pressed" class="wallet-refresh club-refresh" role="button" tabindex="0"
-                aria-label="刷新钱包" :aria-busy="loading" :disabled="busy||loading||editingQr" @tap="load()">
-                <UniIcons type="refresh" :size="18" color="#c4cbb6"/>
+              <button hover-class="club-pressed" class="wallet-details-btn" role="button" tabindex="0"
+                aria-label="查看余额明细" :disabled="busy||editingQr" @tap="openDetails">
+                <text>查看明细</text><UniIcons type="arrow-right" :size="13" color="#c4cbb6"/>
               </button>
             </view>
-            <view class="wallet-number"><text>{{money(cashBalance)}}</text><text class="wallet-unit">元</text></view>
+            <view class="wallet-balance-foot">
+              <view class="wallet-number"><text>{{money(cashBalance)}}</text><text class="wallet-unit">元</text></view>
+              <view v-if="!demoMode" class="wallet-balance-stats">
+                <view class="wallet-stat"><text class="wallet-stat-label">待解冻</text><text class="wallet-stat-val">{{cashAmount(pendingUnlock)}}</text></view>
+                <view class="wallet-stat"><text class="wallet-stat-label">可提现</text><text class="wallet-stat-val wallet-stat-available">{{cashAmount(wallet.available)}}</text></view>
+              </view>
+            </view>
             <view v-if="demoMode" class="wallet-balance-note">演示余额</view>
           </view>
           <!-- #ifdef MP-WEIXIN -->
@@ -286,60 +297,6 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
             <view v-if="coinHint" class="wallet-balance-note" role="status">{{coinHint}}</view>
           </view>
           <!-- #endif -->
-        </view>
-        <view v-if="wallet&&(!isWeixinMiniProgram||!demoMode||wallet.simulation)" class="account-subpage-group wallet-breakdown">
-          <!-- #ifdef MP-WEIXIN -->
-          <view class="account-subpage-heading wallet-breakdown-title">余额明细</view>
-          <!-- #endif -->
-          <view v-if="!demoMode" class="wallet-breakdown-row"><text>可提现</text><text>{{cashAmount(wallet.available)}}</text></view>
-          <view v-if="!demoMode" class="wallet-breakdown-row">
-            <view class="pending-label">
-              <text>待解冻</text>
-              <view
-                class="pending-help"
-                role="button"
-                tabindex="0"
-                aria-label="查看待解冻说明：订单完成与渠道核验"
-                @touchstart="holdTip=true"
-                @touchend="holdTip=false"
-                @touchcancel="holdTip=false"
-                @mousedown="holdTip=true"
-                @mouseup="holdTip=false"
-                @mouseleave="holdTip=false"
-                @focus="holdTip=true"
-                @blur="holdTip=false"
-              >
-                <UniIcons type="help" :size="16" color="#9299aa"/>
-              </view>
-              <view v-if="holdTip" class="pending-bubble" role="tooltip">
-                <text>真实订单完成并通过所需的支付渠道核验后，报酬计入可提现余额。</text>
-                <view class="pending-bubble-arrow"/>
-              </view>
-            </view>
-            <text>{{cashAmount(pendingUnlock)}}</text>
-          </view>
-          <view v-if="wallet.simulation" class="wallet-breakdown-row">
-            <text>模拟收入</text><text>{{cashAmount(wallet.simulation)}}</text>
-          </view>
-          <view v-if="wallet.simulation" class="account-subpage-note">模拟收入仅供验收。</view>
-        </view>
-        <view v-if="wallet&&wallet.clubs&&!demoMode" class="account-subpage-group wallet-clubs">
-          <view class="account-subpage-heading">俱乐部余额</view>
-          <view v-if="!walletClubs.length" class="account-subpage-note">暂无俱乐部余额</view>
-          <view v-for="club in walletClubs" :key="club.clubId" class="wallet-club">
-            <view class="wallet-club-head">
-              <text>{{club.clubName}}</text>
-              <view class="wallet-club-available"><text>可提现</text><text>{{cashAmount(club.available)}}</text></view>
-            </view>
-            <view class="wallet-club-detail account-subpage-note">
-              <text>待解冻 {{cashAmount(club.pending+(club.virtualPending||0))}}</text>
-              <text>提现中 {{cashAmount(club.frozen)}}</text>
-            </view>
-            <view class="wallet-club-detail account-subpage-note">
-              <text>已提现 {{cashAmount(club.settled)}}</text>
-              <text v-if="club.simulation">模拟收入 {{cashAmount(club.simulation)}}</text>
-            </view>
-          </view>
         </view>
         <view v-if="wallet||isWeixinMiniProgram" class="account-subpage-group wallet-actions">
           <button v-if="wallet" hover-class="club-pressed" class="wallet-bank" @tap="openBank">
@@ -382,17 +339,73 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
       </view>
     </scroll-view>
 
-    <view v-if="!demoMode&&sheet" class="wallet-mask">
+    <view v-if="sheet&&(sheet==='details'||!demoMode)" class="wallet-mask">
       <view class="wallet-backdrop" @tap="!busy&&close()" @touchmove.stop.prevent/>
-      <view class="wallet-sheet" :style="sheetStyle" role="dialog" :aria-label="sheet==='bank'?'收款银行卡':sheet==='withdraw-wechat'?'提现到微信':'申请提现'">
+      <view class="wallet-sheet" :style="sheetStyle" role="dialog" :aria-label="sheetTitle">
         <view class="wallet-sheet-handle"/>
         <view class="wallet-sheet-head">
-          <text class="account-subpage-heading">{{sheet==='bank'?'收款银行卡':sheet==='withdraw-wechat'?'提现到微信':'申请提现'}}</text>
+          <text class="account-subpage-heading">{{sheetTitle}}</text>
           <button hover-class="club-pressed" class="wallet-close" aria-label="关闭" :disabled="busy" @tap="close">×</button>
         </view>
         <scroll-view scroll-y class="wallet-form" :show-scrollbar="false">
           <view class="account-subpage-form wallet-fields">
-            <template v-if="sheet==='bank' && bankFormAvailable">
+            <template v-if="sheet==='details'&&wallet">
+              <view class="wallet-details-summary">
+                <view v-if="!demoMode" class="wallet-breakdown-row"><text>可提现</text><text class="wallet-details-available">{{cashAmount(wallet.available)}}</text></view>
+                <view v-if="!demoMode" class="wallet-breakdown-row">
+                  <view class="pending-label">
+                    <text>待解冻</text>
+                    <view
+                      class="pending-help"
+                      role="button"
+                      tabindex="0"
+                      aria-label="查看待解冻说明：订单完成与渠道核验"
+                      @touchstart="holdTip=true"
+                      @touchend="holdTip=false"
+                      @touchcancel="holdTip=false"
+                      @mousedown="holdTip=true"
+                      @mouseup="holdTip=false"
+                      @mouseleave="holdTip=false"
+                      @focus="holdTip=true"
+                      @blur="holdTip=false"
+                    >
+                      <UniIcons type="help" :size="16" color="#9299aa"/>
+                    </view>
+                    <view v-if="holdTip" class="pending-bubble" role="tooltip">
+                      <view class="pending-bubble-arrow"/>
+                      <text>真实订单完成并通过所需的支付渠道核验后，报酬计入可提现余额。</text>
+                    </view>
+                  </view>
+                  <text>{{cashAmount(pendingUnlock)}}</text>
+                </view>
+                <view v-if="!demoMode" class="wallet-breakdown-row"><text>提现中</text><text>{{cashAmount(wallet.frozen)}}</text></view>
+                <view v-if="!demoMode" class="wallet-breakdown-row"><text>已提现</text><text>{{cashAmount(wallet.settled)}}</text></view>
+                <view v-if="wallet.simulation" class="wallet-breakdown-row">
+                  <text>模拟收入</text><text>{{cashAmount(wallet.simulation)}}</text>
+                </view>
+                <view v-if="wallet.simulation" class="account-subpage-note">模拟收入仅供验收。</view>
+                <view v-if="demoMode&&!wallet.simulation" class="account-subpage-note">演示余额仅供预览，无法提现。</view>
+              </view>
+              <view v-if="wallet.clubs&&!demoMode" class="wallet-details-clubs">
+                <view class="account-subpage-heading wallet-details-section-title">明细</view>
+                <view v-if="!walletClubs.length" class="account-subpage-note">暂无俱乐部余额</view>
+                <view v-for="club in walletClubs" :key="club.clubId" class="wallet-club">
+                  <view class="wallet-club-head">
+                    <text>{{club.clubName}}</text>
+                    <view class="wallet-club-available"><text>可提现</text><text>{{cashAmount(club.available)}}</text></view>
+                  </view>
+                  <view class="wallet-club-detail account-subpage-note">
+                    <text>待解冻 {{cashAmount(club.pending+(club.virtualPending||0))}}</text>
+                    <text>提现中 {{cashAmount(club.frozen)}}</text>
+                  </view>
+                  <view class="wallet-club-detail account-subpage-note">
+                    <text>已提现 {{cashAmount(club.settled)}}</text>
+                    <text v-if="club.simulation">模拟收入 {{cashAmount(club.simulation)}}</text>
+                  </view>
+                </view>
+              </view>
+            </template>
+            <template v-else-if="sheet==='bank' && bankFormAvailable">
               <view class="form-label">收款人姓名</view>
               <input v-model="holder" class="form-input" aria-label="收款人姓名" placeholder="与实名认证填写姓名一致" placeholder-class="field-placeholder" :maxlength="60" :disabled="busy"/>
               <view class="form-label">开户银行</view>
@@ -420,7 +433,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
               <view class="account-subpage-note" v-if="withdrawClub">{{withdrawClub.clubName}} 可提现 {{cashAmount(withdrawClub.available)}}，提交后冻结相应金额并由该俱乐部财务处理。</view>
               <view class="account-subpage-note" v-else>请选择一个俱乐部后填写提现金额。</view>
             </template>
-            <template v-if="sheet!=='bank'||bankFormAvailable">
+            <template v-if="sheet!=='details'&&(sheet!=='bank'||bankFormAvailable)">
               <view class="form-label">登录密码</view>
               <input v-model="password" class="form-input" aria-label="登录密码" password :maxlength="72" :disabled="busy" placeholder="验证本人操作" placeholder-class="field-placeholder"/>
               <view class="account-subpage-note">尚未设置密码，请先前往我的 → 账号安全。</view>
@@ -434,7 +447,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
             </view>
           </view>
         </scroll-view>
-        <view class="wallet-sheet-actions">
+        <view v-if="sheet!=='details'" class="wallet-sheet-actions">
           <view v-if="error" class="account-subpage-note account-subpage-error wallet-submit-error" role="alert">{{error}}</view>
           <button hover-class="club-pressed" class="primary full" :disabled="!canSubmit" @tap="submit">{{busy?'正在提交…':sheet==='bank'?'核验并绑定银行卡':'提交提现申请'}}</button>
         </view>
@@ -448,17 +461,24 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
 
 .wallet-balances { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .wallet-balance { min-width: 0; padding: 14px 16px; border: 1px solid #627642; border-radius: var(--club-radius); background: linear-gradient(135deg, #2a3424, var(--club-surface)); }
-.wallet-balance-head { position: relative; display: flex; align-items: center; height: 24px; color: #dce1d3; font-size: 14px; font-weight: 600; }
-.wallet-refresh { position: absolute; top: -10px; right: -10px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; }
-.wallet-number { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 8px 0 4px; color: var(--club-primary); font-size: clamp(25px, 6vw, 36px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wallet-balance-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; color: #dce1d3; font-size: 14px; font-weight: 600; }
+.wallet-details-btn { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 2px; margin: -4px -2px -4px 0; color: #c4cbb6; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.wallet-balance-foot { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+.wallet-number { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 0 0 2px; color: var(--club-primary); font-size: clamp(25px, 6vw, 36px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .wallet-number text { min-width: 0; }
 .wallet-number .wallet-unit { font-size: 13px; font-weight: 500; }
-.wallet-balance-note { color: #bcc3b1; font-size: 11px; line-height: 1.5; }
-.wallet-breakdown { overflow: visible; padding: 10px 16px; }
-.wallet-breakdown-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; color: var(--club-text); }
+.wallet-balance-stats { display: flex; align-items: flex-end; gap: 14px; margin-left: auto; padding-bottom: 3px; }
+.wallet-stat { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; line-height: 1.25; }
+.wallet-stat-label { color: #bcc3b1; font-size: 11px; font-weight: 400; }
+.wallet-stat-val { color: #e4e9db; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wallet-stat-val.wallet-stat-available { color: var(--club-primary); }
+.wallet-balance-note { color: #bcc3b1; font-size: 11px; line-height: 1.5; margin-top: 4px; }
+.wallet-details-summary { padding: 2px 0 12px; }
+.wallet-details-available { color: var(--club-primary); font-weight: 600; }
+.wallet-breakdown-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; color: var(--club-text); }
 .wallet-breakdown-row > text:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wallet-breakdown > .account-subpage-note { margin-top: 4px; }
-.wallet-clubs { margin-top: 12px; padding: 12px 16px; }
+.wallet-details-clubs { padding-top: 14px; border-top: 1px solid var(--club-border); }
+.wallet-details-section-title { margin-bottom: 2px; }
 .wallet-club { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--club-border); }
 .wallet-club-head,.wallet-club-detail { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
 .wallet-club-head { color:var(--club-text); font-size:14px; font-weight:600; overflow-wrap:anywhere; }
@@ -468,14 +488,12 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
 .wallet-club-detail { margin-top:4px; flex-wrap:wrap; font-variant-numeric:tabular-nums; }
 .pending-label { position: relative; display: inline-flex; align-items: center; gap: 4px; }
 .pending-help { display: inline-flex; align-items: center; justify-content: center; padding: 6px; margin: -6px -4px; user-select: none; -webkit-user-select: none; cursor: pointer; }
-.pending-bubble { position: absolute; left: -6px; bottom: calc(100% + 10px); z-index: 30; width: max-content; max-width: calc(100vw - 56px); padding: 8px 12px; border: 1px solid #48543a; border-radius: 10px; background: #232a20; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); color: #eef2e6; font-size: 12px; line-height: 1.5; pointer-events: none; }
-.pending-bubble-arrow { position: absolute; left: 53px; bottom: -5px; width: 9px; height: 9px; border-right: 1px solid #48543a; border-bottom: 1px solid #48543a; background: #232a20; transform: rotate(45deg); }
+.pending-bubble { position: absolute; left: -6px; top: calc(100% + 10px); z-index: 30; width: max-content; max-width: calc(100vw - 64px); padding: 8px 12px; border: 1px solid #48543a; border-radius: 10px; background: #232a20; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); color: #eef2e6; font-size: 12px; line-height: 1.5; pointer-events: none; }
+.pending-bubble-arrow { position: absolute; left: 53px; top: -5px; width: 9px; height: 9px; border-left: 1px solid #48543a; border-top: 1px solid #48543a; background: #232a20; transform: rotate(45deg); }
 /* #ifdef MP-WEIXIN */
 .wallet-balances-member { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.wallet-breakdown { margin-top: 12px; padding: 12px 16px; }
-.wallet-breakdown-title { margin-bottom: 4px; }
 .wallet-coins { border-color: #6c5636; background: linear-gradient(135deg, #392f22, var(--club-surface)); }
-.wallet-coins .wallet-number { color: #f4d493; }
+.wallet-coins .wallet-number { margin-top: 8px; color: #f4d493; }
 .wallet-coins .wallet-balance-note { color: #c8bda9; }
 .wallet-bank-icon.wallet-coin-icon { background: #433723; }
 /* #endif */
