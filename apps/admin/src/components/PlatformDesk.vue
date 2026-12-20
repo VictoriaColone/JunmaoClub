@@ -4,6 +4,15 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Refresh, Upload, Delete } from '@element-plus/icons-vue';
 import { ApiError, type Game, type GameInput } from '@stellar/core';
 import { api } from '../store';
+import deltaIcon from '../assets/games/delta.png';
+import valorantIcon from '../assets/games/valorant.png';
+import lolIcon from '../assets/games/lol.png';
+
+const builtinIcons: Record<string, string> = {
+  delta: deltaIcon,
+  valorant: valorantIcon,
+  lol: lolIcon,
+};
 
 const props = defineProps<{ readonly?: boolean }>();
 const emit = defineEmits<{ reload: []; expired: [] }>();
@@ -29,6 +38,9 @@ function resolveIconUrl(url?: string) {
   if (!url) return '';
   if (url.startsWith('data:') || /^https?:\/\//i.test(url)) return url;
   return apiBase + (url.startsWith('/') ? url : '/' + url);
+}
+function gameIconSrc(game: Pick<Game, 'id' | 'iconUrl'>) {
+  return resolveIconUrl(game.iconUrl) || builtinIcons[game.id] || '';
 }
 
 async function load() {
@@ -65,7 +77,7 @@ function openEdit(game: Game) {
   formName.value = game.name;
   formRegions.value = (game.regions || ['国服']).join('\n');
   formSortOrder.value = game.sortOrder ?? 100;
-  formIconPreview.value = resolveIconUrl(game.iconUrl);
+  formIconPreview.value = gameIconSrc(game);
   formIconPayload.value = undefined;
   iconChanged.value = false;
   dialogOpen.value = true;
@@ -126,7 +138,7 @@ async function onFileSelected(event: Event) {
 }
 
 function clearIcon() {
-  formIconPreview.value = '';
+  formIconPreview.value = editing.value ? (builtinIcons[editing.value.id] || '') : '';
   formIconPayload.value = '';
   iconChanged.value = true;
 }
@@ -233,8 +245,8 @@ onMounted(() => {
         <el-table :data="games" v-loading="loading" row-key="id" empty-text="暂无配置的游戏">
           <el-table-column label="图标" width="76" align="center">
             <template #default="{ row }">
-              <div class="game-icon-cell" :style="{ background: (row.color || '#90c6aa') + '20', color: row.color || '#90c6aa' }">
-                <img v-if="row.iconUrl" :src="resolveIconUrl(row.iconUrl)" :alt="row.name" class="game-icon-img" />
+              <div class="game-icon-cell" :style="{ background: gameIconSrc(row) ? '#1b1f2a' : (row.color || '#90c6aa') + '20', color: row.color || '#90c6aa' }">
+                <img v-if="gameIconSrc(row)" :src="gameIconSrc(row)" :alt="row.name" class="game-icon-img" />
                 <span v-else>{{ row.short || row.name.slice(0, 1) }}</span>
               </div>
             </template>
@@ -323,10 +335,10 @@ onMounted(() => {
 .platform-toolbar-copy { display: flex; flex-direction: column; gap: 4px; }
 .platform-toolbar-actions { display: flex; align-items: center; gap: 8px; }
 .platform-alert { margin-bottom: 12px; }
-.game-icon-cell { width: 38px; height: 38px; margin: 0 auto; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; overflow: hidden; }
+.game-icon-cell { width: 38px; height: 38px; margin: 0 auto; padding: 6px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; overflow: hidden; box-sizing: border-box; }
 .game-icon-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .icon-upload-row { display: flex; align-items: flex-start; gap: 14px; width: 100%; }
-.icon-preview-box { width: 64px; height: 64px; flex: none; border-radius: 14px; border: 1px dashed var(--el-border-color); background: var(--el-fill-color-light); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.icon-preview-box { width: 64px; height: 64px; padding: 10px; flex: none; border-radius: 14px; border: 1px dashed var(--el-border-color); background: #1b1f2a; display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box; }
 .icon-preview-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .icon-preview-empty { font-size: 20px; font-weight: 700; color: var(--el-text-color-secondary); }
 .icon-upload-controls { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
