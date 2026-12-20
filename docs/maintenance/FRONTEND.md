@@ -21,6 +21,7 @@
   - 改为展示差额明细并提供显式主按钮 **「确认补充 N 金币」**，由用户点击手势直接拉起 `wx.requestVirtualPayment`（与钱包金币充值页保持一致），页面打开后自动取消 30 秒转场超时并将待确认有效期延长至 180 秒。
 - 修复 `apps/mobile/src/services/wechat-virtual-payment.ts` 与 `apps/mobile/src/pages/account/wechat-pay.vue`：当微信虚拟支付返回非取消（`-2`）失败时，记录并在订单支付页提示具体 `errCode`，便于真机定位。
 - 验证：`npm run check`、213 项前端单测、HTTP 双端构建及 `build:mp-weixin:public`（225 个文件，1059 KiB）全部通过；产品版本保持 **1.0.2**。
+- 发布与部署：2026-12-20 12:09（上海时间）已上传微信小程序 1.0.2 开发版（`9162c4f`，上传包 `1,253,706` 字节）；12:17（上海时间）公网用户端 H5 切换至 `/opt/junmao-production/20261220-1-0-2-ios-coin-9162c4f/web`（保留管理后台与历史静态资源），`www.veteranclub.icu` 入口 HTML SHA-256（`fbb54ea2f6775fab912bb94621582763087e58af7dcc86f1c74ac15ea9b903bb`）与本地构建一致，`ops.veteranclub.icu` 返回 `200`。
 
 ## 2026-12-20 · 1.0.2 首页文案更新与官方后台「平台管理 → 游戏管理」（已部署生产）
 
