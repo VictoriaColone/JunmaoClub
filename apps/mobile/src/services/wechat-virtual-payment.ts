@@ -75,7 +75,7 @@ type OrderCoinActions = {
   waitForCredit:(delay:number)=>Promise<void>;
 };
 
-export const UNPAID_RECHARGE_BLOCK_MESSAGE='存在未支付订单，请先支付或者取消';
+export const RECHARGE_PENDING_MESSAGE='充值正在到账，请稍后继续支付。';
 
 // One explicit tap authorizes this order only. A native recharge is never a payment receipt.
 export async function payOrderWithCoins(order:PendingOrder,expectedId:string|undefined,actions:OrderCoinActions,
@@ -112,7 +112,7 @@ export async function payOrderWithCoins(order:PendingOrder,expectedId:string|und
       if(checkout.rechargeId!==confirmRechargeId)throw new Error('充值记录已变化，请重新查看订单。');
       continue;
     }
-    if(checkout.kind==='recharge_pending')return UNPAID_RECHARGE_BLOCK_MESSAGE;
+    if(checkout.kind==='recharge_pending')return RECHARGE_PENDING_MESSAGE;
     if(checkout.rechargeCoins!==checkout.shortageCoins){
       throw new Error('原充值金额与本单差额不一致，请先在钱包核对金币余额。');
     }

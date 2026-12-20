@@ -16,7 +16,7 @@ import WechatVirtualPaymentSandbox from '../../components/WechatVirtualPaymentSa
 import { miniCashAmount, miniOrderAmount } from '../../services/mobile-amounts';
 import { requestWechatLoginCode } from '../../services/wechat-login';
 import {openOrderCoinPage} from '../../services/order-coin-page';
-import { UNPAID_RECHARGE_BLOCK_MESSAGE, lastWechatPaymentErrorCode, readWechatCoinCheckout, productionWechatPayment, payOrderWithCoins, type NativeOutcome } from '../../services/wechat-virtual-payment';
+import { RECHARGE_PENDING_MESSAGE, lastWechatPaymentErrorCode, readWechatCoinCheckout, productionWechatPayment, payOrderWithCoins, type NativeOutcome } from '../../services/wechat-virtual-payment';
 // #endif
 // #ifdef H5
 import { h5PaymentUrl, nativePaymentImage, orderContinuationImage, orderContinuationUrl, webActionDeadline, webPaymentChannel } from '../../services/wechat-web-checkout';
@@ -488,7 +488,7 @@ async function payMiniOrder(expectedId?: string) {
     }, submitted.value && submitted.value.attemptId === expectedId ? submitted.value.rechargeId : undefined);
     if (current() && message) {
       feedback.value = message;
-      if (message === UNPAID_RECHARGE_BLOCK_MESSAGE) {
+      if (message === RECHARGE_PENDING_MESSAGE) {
         uni.showToast({ title: message, icon: 'none', duration: 2500 });
       }
     }

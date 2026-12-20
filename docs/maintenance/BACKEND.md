@@ -15,11 +15,13 @@
 | 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
-## 2026-12-20 · 1.0.2 修复已取消订单遗留未付补币阻塞新下单（无数据库迁移）
+## 2026-12-20 · 1.0.2 移除旧单未付补币对新下单的阻塞（无数据库迁移）
 
-- 修复 `WechatVirtualPaymentGateway.prepare()`：当历史订单已取消且未付款（`cancelledUnpaidRecharge == 1`），但微信虚拟支付查单因 iOS 中途放弃仍停留在 `status=1`（`pending` 未支付）超过 10 分钟时，允许忽略该已作废历史补币单并为当前新订单创建新的差额补币单，避免用户后续所有自动补币下单持续返回 `recharge_pending`（“充值正在到账，请稍后继续支付”）。
-- 10 分钟内的未支付记录、同一付款单内的重试及未取消订单的挂起记录均保持原防重充保护不变。
-- 验证：服务端单元测试（含 `WechatVirtualPaymentGatewayTest#stalePendingRechargeOnCancelledOrderUnblocksNewCheckoutWhileFreshOneWaits` 7/7）全部通过；Flyway 保持 **V43**，产品版本保持 **1.0.2**。
+- 修复 `WechatVirtualPaymentGateway.prepare()`：
+  - 历史订单的未支付补币单（微信查单为 `not_created`/`not_found` 或 `status=1` 未支付 `pending`）无论原订单是否取消、也不设 10 分钟等待，均不再阻塞新订单发起差额补币；
+  - 同一付款单若在 iOS 中途取消支付导致微信停留在 `status=1`（`orderType >= 0`），再次点击支付时直接签发新的补币单号，避免被旧单锁死或触发 `-15002`；
+  - 仅在微信已确认扣款待入账（`paid`）或同单查单处于 `DATA_GENERATING`（`orderType == -1`）时返回 `recharge_pending` 防止重复扣款。
+- 验证：服务端 `WechatVirtualPaymentGatewayTest`（7/7）全部通过；Flyway 保持 **V43**，产品版本保持 **1.0.2**。
 - **生产部署**：2026-12-20 12:17（上海时间）切换至 `/opt/junmao-production/20261220-1-0-2-ios-coin-9162c4f`（drop-in `zzz-junmao-20261220-1-0-2-ios-coin-9162c4f.conf`，JAR SHA-256 `cfbea9300fcb8b84a9b5fbe6571ff17c00f0657e0a70770811301aade9c0db17`，无数据库迁移），`/actuator/health` 返回 `UP`，`https://api.veteranclub.icu/api/v1/catalog/games` 返回 `200`，临时 SSH 公钥与阿里云 OAuth 配置已清理。
 
 ## 2026-12-20 · 1.0.2 平台游戏目录可配置与图标接口（V43，已部署生产）

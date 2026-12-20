@@ -244,7 +244,7 @@ test('微信返回后复核原付款单，未到账不二次拉起，扣款待�
   assert.deepEqual(f.calls,['prepare','wait 1000','prepare','debit coin-payment']);
   f.calls.length=0;
   f.queue.push(f.pending);
-  assert.equal(await payOrderWithCoins(f.order,undefined,f.actions),'存在未支付订单，请先支付或者取消');
+  assert.equal(await payOrderWithCoins(f.order,undefined,f.actions),'充值正在到账，请稍后继续支付。');
   assert.deepEqual(f.calls,['prepare']);
   f.calls.length=0;
   f.queue.push({...f.debit,virtualAction:'debit_pending'});

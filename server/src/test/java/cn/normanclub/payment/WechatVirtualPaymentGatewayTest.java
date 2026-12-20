@@ -48,11 +48,12 @@ class WechatVirtualPaymentGatewayTest {
         verify(db,never()).insertRecharge(any());
     }
 
-    @Test void missingPriorRechargeOnlyStopsBlockingAfterItsOrderIsCancelledWithoutPayment() {
+    @Test void unpaidPriorRechargeNeverBlocksNewOrderRegardlessOfCancellationOrAge() {
         var payment=payment();
         configure(payment);
         var old=new WechatVirtualPaymentMapper.Recharge();
         old.id=RECHARGE;old.status="pending";old.amount=500;old.targetCoins=5;old.paymentId="prior";
+        old.createdAt=System.currentTimeMillis() - 5_000;
         when(db.pendingRecharge(owner.id())).thenReturn(old);
         var originalContext=db.context(payment.id);
         when(db.context("prior")).thenReturn(originalContext);
@@ -60,39 +61,33 @@ class WechatVirtualPaymentGatewayTest {
         when(provider.verifyCode(owner,"freshWx")).thenReturn(identity);
         when(provider.queryBalance(identity,IP)).thenReturn(1L);
         when(provider.queryRecharge(RECHARGE,OPEN_ID,500)).thenReturn(
-            new WechatVirtualPaymentProvider.Query("not_found",null,-1,false,false,-1));
-        when(db.cancelledUnpaidRecharge(RECHARGE)).thenReturn(0,1);
-        assertEquals("recharge_pending",gateway.prepare(payment,owner,"freshWx",IP,false).get("kind"));
-        verify(db,never()).insertRecharge(any());
-        var next=gateway.prepare(payment,owner,"freshWx",IP,false);
-        assertEquals("recharge",next.get("kind"));
-        assertNotEquals(RECHARGE,next.get("rechargeId"));
-        assertEquals(1,next.get("rechargeCoins"));
-        verify(provider).signRecharge((String)next.get("rechargeId"),100,identity);
-        verify(db).insertRecharge(argThat(row -> PAYMENT.equals(row.paymentId) && row.amount==100));
+            new WechatVirtualPaymentProvider.Query("not_found",null,-1,false,false,-1),
+            new WechatVirtualPaymentProvider.Query("pending",null,7,false,false,-1));
+        for (int i = 0; i < 2; i++) {
+            var next=gateway.prepare(payment,owner,"freshWx",IP,false);
+            assertEquals("recharge",next.get("kind"));
+            assertNotEquals(RECHARGE,next.get("rechargeId"));
+            assertEquals(1,next.get("rechargeCoins"));
+        }
+        verify(db,times(2)).insertRecharge(argThat(row -> PAYMENT.equals(row.paymentId) && row.amount==100));
         verify(db,never()).resolveRecharge(anyString(),anyString(),any());
         assertEquals("pending",old.status);
     }
 
-    @Test void stalePendingRechargeOnCancelledOrderUnblocksNewCheckoutWhileFreshOneWaits() {
+    @Test void dismissedIosSheetOnSamePaymentCreatesFreshRechargeWhileDataGeneratingWaits() {
         var payment=payment();
         configure(payment);
         var old=new WechatVirtualPaymentMapper.Recharge();
-        old.id=RECHARGE;old.status="pending";old.amount=6800;old.targetCoins=68;old.paymentId="prior";
-        old.createdAt=System.currentTimeMillis() - 60_000;
+        old.id=RECHARGE;old.status="pending";old.amount=200;old.targetCoins=2;old.paymentId=PAYMENT;
         when(db.pendingRecharge(owner.id())).thenReturn(old);
-        var originalContext=db.context(payment.id);
-        when(db.context("prior")).thenReturn(originalContext);
         var identity=new MiniPaymentIdentity(OPEN_ID,"fresh session key");
         when(provider.verifyCode(owner,"freshWx")).thenReturn(identity);
         when(provider.queryBalance(identity,IP)).thenReturn(0L);
-        when(provider.queryRecharge(RECHARGE,OPEN_ID,6800)).thenReturn(
+        when(provider.queryRecharge(RECHARGE,OPEN_ID,200)).thenReturn(
+            new WechatVirtualPaymentProvider.Query("pending",null,-1,false,false,-1),
             new WechatVirtualPaymentProvider.Query("pending",null,7,false,false,-1));
-        when(db.cancelledUnpaidRecharge(RECHARGE)).thenReturn(1);
         assertEquals("recharge_pending",gateway.prepare(payment,owner,"freshWx",IP,false).get("kind"));
         verify(db,never()).insertRecharge(any());
-
-        old.createdAt=System.currentTimeMillis() - 11 * 60_000L;
         var next=gateway.prepare(payment,owner,"freshWx",IP,false);
         assertEquals("recharge",next.get("kind"));
         assertNotEquals(RECHARGE,next.get("rechargeId"));

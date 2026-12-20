@@ -21,7 +21,6 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
     public static final String CHANNEL = "wechat_virtual";
     private static final int FEN_PER_COIN = 100;
     private static final long REQUEST_LEASE_MS = 30_000;
-    private static final long STALE_CANCELLED_RECHARGE_MS = Duration.ofMinutes(10).toMillis();
     private static final long REFUND_KEY_RETENTION_MS = Duration.ofDays(1).toMillis();
     private static final int MAX_REFUND_KEYS = 1024;
     private final WechatVirtualPaymentProvider provider;
@@ -61,6 +60,7 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
         var recharge = store.pendingRecharge(payment.userId);
         long balance = provider.queryBalance(identity, ip);
         String rechargeState = null;
+        int rechargeOrderType = -1;
         if (recharge != null) {
             var prior = store.context(recharge.paymentId);
             if (prior == null || !Crypto.equal(prior.appId, provider.appId()) || !Crypto.equal(prior.offerId, provider.offerId())
@@ -69,7 +69,9 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
                 throw new ApiException(409, "原充值单属于此前的微信身份，请先联系客服核对充值状态");
             }
             try {
-                rechargeState = observeRecharge(recharge, identity.openId());
+                var observed = observeRechargeDetail(recharge, identity.openId());
+                rechargeState = observed.status();
+                rechargeOrderType = observed.orderType();
             } catch (ApiException unavailable) {
                 if (balance >= required) return details("debit", required, balance);
                 throw unavailable;
@@ -86,16 +88,10 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
                     && recharge.channelOrderId == null && recharge.cashRefundId == null) {
                 return rechargeParameters(recharge, identity, required, balance);
             }
-            // A missing record can also be a propagation delay. Never replace an active
-            // order on this signal. A cancelled, unpaid order cannot block a new checkout.
-            if ("not_created".equals(rechargeState) || (!samePayment && store.cancelledUnpaidRecharge(recharge.id) == 1)) {
-                recharge = null; // Preserve the original row for late notifications.
-            }
-        } else if (recharge != null && "pending".equals(rechargeState) && !samePayment
-                && clock.millis() - recharge.createdAt >= STALE_CANCELLED_RECHARGE_MS
-                && store.cancelledUnpaidRecharge(recharge.id) == 1) {
-            // An abandoned unpaid recharge on a cancelled order (e.g. dismissed iOS IAP sheet)
-            // may stay status=1 on WeChat; once stale it must not permanently block new orders.
+            recharge = null; // Preserve the original row for late notifications.
+        } else if (recharge != null && "pending".equals(rechargeState) && (!samePayment || rechargeOrderType >= 0)) {
+            // Unpaid recharge (WeChat status=1) on a prior order or dismissed iOS sheet must never
+            // block a new order or retry. Only DATA_GENERATING (orderType == -1) on the same payment waits.
             recharge = null;
         }
         if (recharge != null && ("pending".equals(recharge.status) || "paid".equals(recharge.status))) {
@@ -277,14 +273,22 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
         return Set.of("paid", "credited", "refunded").contains(observeRecharge(recharge, openId));
     }
 
+    private record ObservedRecharge(String status, int orderType) { }
+
     private String observeRecharge(WechatVirtualPaymentMapper.Recharge recharge, String openId) {
-        if (!"pending".equals(recharge.status)) return recharge.status;
+        return observeRechargeDetail(recharge, openId).status();
+    }
+
+    private ObservedRecharge observeRechargeDetail(WechatVirtualPaymentMapper.Recharge recharge, String openId) {
+        if (!"pending".equals(recharge.status)) return new ObservedRecharge(recharge.status, -1);
         var result = provider.queryRecharge(recharge.id, openId, recharge.amount);
-        if (Set.of("pending", "not_created", "not_found").contains(result.status())) return result.status();
+        if (Set.of("pending", "not_created", "not_found").contains(result.status())) {
+            return new ObservedRecharge(result.status(), result.orderType());
+        }
         require("closed".equals(result.status()) || "paid".equals(result.status()), 502, "小程序充值尚待核对");
         if (store.resolveRecharge(recharge.id, result.status(), result.transactionId()) == 1) recharge.status = result.status();
         else recharge.status = store.recharge(recharge.id).status;
-        return recharge.status;
+        return new ObservedRecharge(recharge.status, result.orderType());
     }
 
     boolean verifyCashRefund(String openId, String wxRefundId, int amount) {
