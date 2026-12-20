@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ClubApi,type PaymentAttempt,type Transport,type WechatSandboxPayment,type WechatWalletRecharge} from '../packages/core/src';
-import {payOrderWithCoins,developmentWechatPayment,invokeWechatCoinRecharge,invokeWechatSandboxPayment,invokeWechatWalletRecharge,productionWechatPayment,readWechatCoinCheckout,wechatWalletCoinCount} from '../apps/mobile/src/services/wechat-virtual-payment';
+import {lastWechatPaymentErrorCode,payOrderWithCoins,developmentWechatPayment,invokeWechatCoinRecharge,invokeWechatSandboxPayment,invokeWechatWalletRecharge,productionWechatPayment,readWechatCoinCheckout,wechatWalletCoinCount} from '../apps/mobile/src/services/wechat-virtual-payment';
 import {consumeOrderCoinPage,openOrderCoinPage} from '../apps/mobile/src/services/order-coin-page';
 import {createUniHttpTransport} from '../apps/mobile/src/services/transport';
 
@@ -47,7 +47,9 @@ test('正式小程序只拉起经确认的同一笔金币充值，签名字符�
     options.success();
   }),'submitted');
   assert.equal(await invokeWechatCoinRecharge(attempt,order,options=>options.fail({errCode:-2})),'cancelled');
+  assert.equal(lastWechatPaymentErrorCode(),null);
   assert.equal(await invokeWechatCoinRecharge(attempt,order,options=>options.fail({errCode:-15002})),'unknown');
+  assert.equal(lastWechatPaymentErrorCode(),-15002);
   const unused=()=>assert.fail('不匹配/非正式的参数不能发起原生充值');
   for(const [from,to] of [['"env": 0','"env": 1'],['recharge-plan-id','other-attempt'],['"buyQuantity": 2','"buyQuantity": 1']]){
     const signData=String(attempt.clientParams?.signData).replace(from,to);

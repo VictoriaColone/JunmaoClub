@@ -15,6 +15,12 @@
 | 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
+## 2026-12-20 · 1.0.2 修复已取消订单遗留未付补币阻塞新下单（无数据库迁移）
+
+- 修复 `WechatVirtualPaymentGateway.prepare()`：当历史订单已取消且未付款（`cancelledUnpaidRecharge == 1`），但微信虚拟支付查单因 iOS 中途放弃仍停留在 `status=1`（`pending` 未支付）超过 10 分钟时，允许忽略该已作废历史补币单并为当前新订单创建新的差额补币单，避免用户后续所有自动补币下单持续返回 `recharge_pending`（“充值正在到账，请稍后继续支付”）。
+- 10 分钟内的未支付记录、同一付款单内的重试及未取消订单的挂起记录均保持原防重充保护不变。
+- 验证：服务端单元测试（含 `WechatVirtualPaymentGatewayTest#stalePendingRechargeOnCancelledOrderUnblocksNewCheckoutWhileFreshOneWaits` 7/7）全部通过；Flyway 保持 **V43**，产品版本保持 **1.0.2**。
+
 ## 2026-12-20 · 1.0.2 平台游戏目录可配置与图标接口（V43，已部署生产）
 
 - `GET /v1/catalog/games` 改为读取数据库 `platform_game` 表（按 `sort_order, created_at` 排序），新增 `iconUrl` 与 `sortOrder` 字段；新增公开接口 `GET /v1/catalog/games/{id}/icon` 返回重编码后的透明底 PNG 游戏图标（`Cache-Control: public, max-age=86400`）。

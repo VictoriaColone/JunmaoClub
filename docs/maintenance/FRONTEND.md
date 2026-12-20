@@ -14,6 +14,14 @@
 
 当前构建的中文品牌为「君茂竞技」，英文为 Junmao Esports。用户 H5、微信小程序和 PC 管理后台共用当前品牌。微信公众平台登记名称在该平台独立管理。
 
+## 2026-12-20 · 1.0.2 修复 iOS 小程序自动补币下单异常
+
+- 修复小程序订单补币页（`apps/mobile/src/pages/account/coin-payment.vue`、`apps/mobile/src/services/order-coin-page.ts`）：
+  - 原逻辑在 `uni.navigateTo` 进入 `coin-payment` 后由 `onReady`/`onShow` 自动调起 `wx.requestVirtualPayment`（无当前页点击手势，且处于转场期间），iOS 端易拉起失败；
+  - 改为展示差额明细并提供显式主按钮 **「确认补充 N 金币」**，由用户点击手势直接拉起 `wx.requestVirtualPayment`（与钱包金币充值页保持一致），页面打开后自动取消 30 秒转场超时并将待确认有效期延长至 180 秒。
+- 修复 `apps/mobile/src/services/wechat-virtual-payment.ts` 与 `apps/mobile/src/pages/account/wechat-pay.vue`：当微信虚拟支付返回非取消（`-2`）失败时，记录并在订单支付页提示具体 `errCode`，便于真机定位。
+- 验证：`npm run check`、213 项前端单测、HTTP 双端构建及 `build:mp-weixin:public`（225 个文件，1059 KiB）全部通过；产品版本保持 **1.0.2**。
+
 ## 2026-12-20 · 1.0.2 首页文案更新与官方后台「平台管理 → 游戏管理」（已部署生产）
 
 - 用户端首页 `ClubCatalog.vue` 将「招募护航」副标题由「按份招募护航」改为 **「按任务组队」**。

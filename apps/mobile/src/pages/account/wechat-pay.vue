@@ -16,7 +16,7 @@ import WechatVirtualPaymentSandbox from '../../components/WechatVirtualPaymentSa
 import { miniCashAmount, miniOrderAmount } from '../../services/mobile-amounts';
 import { requestWechatLoginCode } from '../../services/wechat-login';
 import {openOrderCoinPage} from '../../services/order-coin-page';
-import { readWechatCoinCheckout, productionWechatPayment, payOrderWithCoins, type NativeOutcome } from '../../services/wechat-virtual-payment';
+import { lastWechatPaymentErrorCode, readWechatCoinCheckout, productionWechatPayment, payOrderWithCoins, type NativeOutcome } from '../../services/wechat-virtual-payment';
 // #endif
 // #ifdef H5
 import { h5PaymentUrl, nativePaymentImage, orderContinuationImage, orderContinuationUrl, webActionDeadline, webPaymentChannel } from '../../services/wechat-web-checkout';
@@ -502,7 +502,12 @@ async function checkMiniAfterRecharge() {
   }
   if (pending.result !== 'submitted') {
     checkAfterRecharge = null;
-    feedback.value = pending.result === 'cancelled' ? '已取消充值，订单尚未支付。' : '充值结果暂未确认，请先核对到账情况。';
+    const errCode = lastWechatPaymentErrorCode();
+    feedback.value = pending.result === 'cancelled'
+      ? '已取消充值，订单尚未支付。'
+      : errCode !== null
+        ? `充值结果暂未确认（错误码 ${errCode}），请先核对到账情况。`
+        : '充值结果暂未确认，请先核对到账情况。';
     return;
   }
   // A second background/foreground transition during credit verification can resume this same ticket.

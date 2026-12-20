@@ -21,6 +21,7 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
     public static final String CHANNEL = "wechat_virtual";
     private static final int FEN_PER_COIN = 100;
     private static final long REQUEST_LEASE_MS = 30_000;
+    private static final long STALE_CANCELLED_RECHARGE_MS = Duration.ofMinutes(10).toMillis();
     private static final long REFUND_KEY_RETENTION_MS = Duration.ofDays(1).toMillis();
     private static final int MAX_REFUND_KEYS = 1024;
     private final WechatVirtualPaymentProvider provider;
@@ -79,8 +80,8 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
             else recharge.status = store.recharge(recharge.id).status;
         }
         if (balance >= required) return details("debit", required, balance);
+        boolean samePayment = recharge != null && payment.id.equals(recharge.paymentId);
         if (recharge != null && ("not_created".equals(rechargeState) || "not_found".equals(rechargeState))) {
-            boolean samePayment = payment.id.equals(recharge.paymentId);
             if (samePayment && recharge.targetCoins == required && coins(recharge.amount) == required - balance
                     && recharge.channelOrderId == null && recharge.cashRefundId == null) {
                 return rechargeParameters(recharge, identity, required, balance);
@@ -90,6 +91,12 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
             if ("not_created".equals(rechargeState) || (!samePayment && store.cancelledUnpaidRecharge(recharge.id) == 1)) {
                 recharge = null; // Preserve the original row for late notifications.
             }
+        } else if (recharge != null && "pending".equals(rechargeState) && !samePayment
+                && clock.millis() - recharge.createdAt >= STALE_CANCELLED_RECHARGE_MS
+                && store.cancelledUnpaidRecharge(recharge.id) == 1) {
+            // An abandoned unpaid recharge on a cancelled order (e.g. dismissed iOS IAP sheet)
+            // may stay status=1 on WeChat; once stale it must not permanently block new orders.
+            recharge = null;
         }
         if (recharge != null && ("pending".equals(recharge.status) || "paid".equals(recharge.status))) {
             var pending = details("recharge_pending", required, balance);

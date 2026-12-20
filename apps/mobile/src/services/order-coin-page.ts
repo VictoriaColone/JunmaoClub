@@ -8,7 +8,7 @@ type Session = {
   start:(owner?:string)=>Promise<NativeOutcome>;
   leave:()=>void;
 };
-type Handoff = {key:string;owner:string;until:number;session:Session};
+type Handoff = {key:string;owner:string;until:number;session:Session;opened:()=>void};
 let next:Handoff|undefined;
 
 // Only a live checkout can hand the page a signed payment. URLs contain no amount,
@@ -17,24 +17,24 @@ export function openOrderCoinPage(ticket:PaymentAttempt, booking:Booking, native
   const detail=readWechatCoinCheckout(ticket,booking);
   if(detail.kind!=='recharge'||detail.rechargeCoins!==detail.shortageCoins)throw new Error('本单金币差额已变化，请重新查询。');
   if(next)throw new Error('已有金币支付正在打开。');
-  const key=requestKey(),until=Date.now()+30_000;
+  const key=requestKey(),until=Date.now()+180_000;
   return new Promise<NativeOutcome>((resolve,reject)=>{
     let started=false,finished=false;
     function finish(result:NativeOutcome){
       if(finished)return;
       finished=true;
-      clearTimeout(timeout);
+      clearTimeout(openTimeout);
       if(next?.key===key)next=undefined;
       resolve(result);
     }
     function failed(){
       if(finished||started)return;
       finished=true;
-      clearTimeout(timeout);
+      clearTimeout(openTimeout);
       if(next?.key===key)next=undefined;
       reject(new Error('金币支付页打开失败，请返回订单重试。'));
     }
-    const timeout=setTimeout(failed,30_000);
+    const openTimeout=setTimeout(failed,30_000);
     const {requiredCoins,balanceCoins,shortageCoins}=detail;
     const session:Session={
       summary:{requiredCoins,balanceCoins,shortageCoins},
@@ -44,7 +44,7 @@ export function openOrderCoinPage(ticket:PaymentAttempt, booking:Booking, native
           return 'cancelled';
         }
         started=true;
-        clearTimeout(timeout);
+        clearTimeout(openTimeout);
         try{
           const result=await invokeWechatCoinRecharge(ticket,booking,native);
           finish(result);
@@ -56,7 +56,7 @@ export function openOrderCoinPage(ticket:PaymentAttempt, booking:Booking, native
       },
       leave(){finish(started?'unknown':'cancelled');}
     };
-    next={key,owner:booking.bossId,until,session};
+    next={key,owner:booking.bossId,until,session,opened:()=>clearTimeout(openTimeout)};
     try{uni.navigateTo({url:'/pages/account/coin-payment?request='+key,fail:failed});}
     catch{failed();}
   });
@@ -66,6 +66,7 @@ export function consumeOrderCoinPage(key?:string,owner?:string){
   if(!next||next.key!==key)return;
   const handoff=next;
   next=undefined;
+  handoff.opened();
   if(handoff.owner!==owner||Date.now()>handoff.until){
     handoff.session.leave();
     return;

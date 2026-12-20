@@ -5,9 +5,11 @@ export type NativeOutcome='submitted'|'cancelled'|'unknown';
 type SignedPayment=Omit<WechatSandboxPayment,'attemptId'|'mode'>&{mode:'short_series_goods'|'short_series_coin'};
 type NativePaymentOptions=SignedPayment&{
   success:()=>void;
-  fail:(error:{errCode?:number})=>void;
+  fail:(error:{errCode?:number;errMsg?:string})=>void;
 };
 export type NativePayment=(options:NativePaymentOptions)=>void;
+let lastNativeErrorCode:number|null=null;
+export function lastWechatPaymentErrorCode():number|null{return lastNativeErrorCode;}
 declare const wx:{
   getAccountInfoSync?:()=>{miniProgram?:{envVersion?:string}};
   requestVirtualPayment?:NativePayment;
@@ -162,6 +164,7 @@ function paymentParams(value:Partial<Record<keyof SignedPayment,unknown>>|undefi
 }
 
 function invokeNativePayment(params:SignedPayment,nativePayment:NativePayment):Promise<NativeOutcome>{
+  lastNativeErrorCode=null;
   return new Promise(resolve=>{
     const finish=(outcome:NativeOutcome)=>{clearTimeout(timeout);resolve(outcome);};
     const timeout=setTimeout(()=>finish('unknown'),120_000);
@@ -169,7 +172,10 @@ function invokeNativePayment(params:SignedPayment,nativePayment:NativePayment):P
       nativePayment({
         ...params,
         success:()=>finish('submitted'),
-        fail:error=>finish(error?.errCode===-2?'cancelled':'unknown')
+        fail:error=>{
+          if(typeof error?.errCode==='number'&&error.errCode!==-2)lastNativeErrorCode=error.errCode;
+          finish(error?.errCode===-2?'cancelled':'unknown');
+        }
       });
     }catch{finish('unknown');}
   });

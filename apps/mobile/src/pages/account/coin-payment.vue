@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onReady, onShow, onHide, onResize, onUnload } from '@dcloudio/uni-app';
+import { onLoad, onShow, onHide, onResize, onUnload } from '@dcloudio/uni-app';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import {useIdentity} from '../../store';
 import {backToParent} from '../../services/navigation';
@@ -13,8 +13,9 @@ const pageStyle=computed(()=>accountPageStyle(layout.value));
 const headerStyle=computed(()=>accountHeaderStyle(layout.value));
 let session:ReturnType<typeof consumeOrderCoinPage>;
 const summary=ref<NonNullable<typeof session>['summary']>();
-const status=ref('正在打开微信收银台…');
-let visible=false,ready=false,started=false,done=false,leaving=false;
+const starting=ref(false);
+const status=ref('');
+let visible=false,started=false,done=false,leaving=false;
 
 function back(){
   if(leaving)return;
@@ -22,13 +23,14 @@ function back(){
   session?.leave();
   backToParent();
 }
-async function open(){
-  if(!visible||!ready||leaving||!session)return;
-  if(done){back();return;}
-  if(started)return;
+async function pay(){
+  if(!visible||leaving||!session||started||done)return;
   started=true;
+  starting.value=true;
+  status.value='正在打开微信收银台…';
   const result=await session.start(identity.session?.userId);
   done=true;
+  starting.value=false;
   status.value=result==='cancelled'?'已取消充值':'正在返回订单核对支付结果…';
   if(visible)back();
 }
@@ -37,8 +39,10 @@ onLoad(options=>{
   session=consumeOrderCoinPage(options?.request,identity.session?.userId);
   summary.value=session?.summary;
 });
-onReady(()=>{ready=true;void open();});
-onShow(()=>{visible=true;void open();});
+onShow(()=>{
+  visible=true;
+  if(done)back();
+});
 onHide(()=>{visible=false;});
 onResize(()=>{layout.value=getPlatformLayout();});
 onUnload(()=>{visible=false;leaving=true;session?.leave();session=undefined;});
@@ -61,7 +65,10 @@ onUnload(()=>{visible=false;leaving=true;session?.leave();session=undefined;});
             <view class="coin-breakdown"><text>订单金额</text><text>{{summary.requiredCoins}} 金币</text></view>
             <view class="coin-breakdown"><text>本单可用金币</text><text>{{summary.balanceCoins}} 金币</text></view>
           </view>
-          <view class="coin-progress" role="status" aria-live="polite">{{status}}</view>
+          <view v-if="status" class="coin-progress" role="status" aria-live="polite">{{status}}</view>
+          <button class="primary full coin-confirm" hover-class="club-pressed" :disabled="starting" :loading="starting" @tap="pay">
+            {{starting?'正在打开微信收银台…':`确认补充 ${summary.shortageCoins} 金币`}}
+          </button>
           <view class="account-subpage-note coin-explain">充值到账后将自动支付本单，无需再次下单。</view>
         </template>
         <template v-else>
@@ -84,5 +91,6 @@ onUnload(()=>{visible=false;leaving=true;session?.leave();session=undefined;});
 .coin-breakdown{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;padding-top:12px;font-size:14px;line-height:1.5}
 .coin-breakdown text:first-child{color:#adb7c9}
 .coin-progress,.coin-explain{text-align:center}
-.coin-progress{font-size:16px;color:var(--club-primary);margin:28px 0 8px}
+.coin-progress{font-size:15px;color:var(--club-primary);margin:20px 0 0}
+.coin-confirm{margin:24px 0 12px}
 </style>
