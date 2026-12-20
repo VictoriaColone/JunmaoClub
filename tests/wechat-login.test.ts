@@ -31,7 +31,9 @@ test('H5 仅导航到同源回跳的微信 OAuth 授权地址',()=>{
   assert.throws(()=>wechatOAuthUrl(url('https://open.weixin.qq.com.example',origin),origin),/授权地址无效/);
   assert.throws(()=>wechatOAuthUrl(url('https://open.weixin.qq.com','https://unrelated.example'),origin),/授权地址无效/);
   assert.throws(()=>wechatOAuthUrl(url('https://tracking@open.weixin.qq.com',origin),origin),/授权地址无效/);
-  assert.throws(()=>wechatOAuthUrl(url('https://open.weixin.qq.com',origin,'snsapi_userinfo'),origin),/授权地址无效/);
+  const bindAuthorization=url('https://open.weixin.qq.com',origin,'snsapi_userinfo');
+  assert.equal(wechatOAuthUrl(bindAuthorization,origin),bindAuthorization);
+  assert.throws(()=>wechatOAuthUrl(url('https://open.weixin.qq.com',origin,'snsapi_login'),origin),/授权地址无效/);
 });
 
 test('回跳提示只读取固定状态，重复或冲突标记不会被使用',()=>{

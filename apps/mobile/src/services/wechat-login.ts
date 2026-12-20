@@ -27,8 +27,9 @@ export function wechatOAuthUrl(value:string,siteOrigin:string){
   try{
     const url=new URL(value);
     const callback=new URL(url.searchParams.get('redirect_uri')||'');
+    const scope=url.searchParams.get('scope');
     if(url.origin==='https://open.weixin.qq.com'&&url.pathname==='/connect/oauth2/authorize'&&!url.username&&!url.password
-      &&url.searchParams.get('response_type')==='code'&&url.searchParams.get('scope')==='snsapi_base'&&url.searchParams.get('state')
+      &&url.searchParams.get('response_type')==='code'&&(scope==='snsapi_base'||scope==='snsapi_userinfo')&&url.searchParams.get('state')
       &&callback.origin===siteOrigin&&!callback.username&&!callback.password)return url.href;
   }catch{/* Treat an invalid OAuth or callback URL as an unavailable login. */}
   // #endif
