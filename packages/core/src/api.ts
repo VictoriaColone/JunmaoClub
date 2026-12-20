@@ -5,7 +5,7 @@ import type {SocialCounts,SocialList,SocialPage,ClubBanner,ClubBannerSettings,Cl
 import type {CatalogClub,ClubFollows,CatalogQuery,ProductPage,HomeRanking,HomeRankingKind,RankingOption} from './types';
 import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,ClubBatchSettlementInput,ClubBatchSettlementResult,OperatingClub,ClubPayout,ClubDefaultCommission,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
-import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
+import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, GameInput, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
 export class ClubApi {
   constructor(private transport:Transport=createMockTransport(),public session:Session|null=null){}
   private pendingRequests=new Map<string,string>();
@@ -78,6 +78,10 @@ export class ClubApi {
   }
   async logout(){await this.request('POST','/v1/auth/logout');this.session=null;}
   games(){return this.request<Game[]>('GET','/v1/catalog/games');}
+  adminGames(){return this.request<Game[]>('GET','/v1/admin/games');}
+  createGame(input:GameInput){return this.request<Game>('POST','/v1/admin/games',input);}
+  updateGame(id:string,input:GameInput){return this.request<Game>('PATCH',`/v1/admin/games/${encodeURIComponent(id)}`,input);}
+  deleteGame(id:string){return this.request<void>('DELETE',`/v1/admin/games/${encodeURIComponent(id)}`);}
   catalogClubs(){return this.request<CatalogClub[]>('GET','/v1/catalog/clubs');}
   socialCounts(){return this.request<SocialCounts>('GET','/v1/account/social');}
   socialList(list:SocialList,cursor?:string){

@@ -91,7 +91,7 @@ public class AdminService {
         long start=today.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DashboardTotals totals=orders.dashboardTotals(a.clubId(),start,start+86_400_000);
         List<Map<String,Object>> trend=new ArrayList<>();
         for(int i=6;i>=0;i--){LocalDate d=today.minusDays(i);long from=d.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();DayTotals day=orders.dayTotals(a.clubId(),from,from+86_400_000);trend.add(map("label",d.toString().substring(5).replace('-','/'),"revenue",day.revenue,"orders",day.orders));}
-        List<Map<String,Object>> distribution=CatalogService.GAMES.stream().map(g->map("name",g.get("name"),"color",g.get("color"),"orders",orders.paidGameCount(a.clubId(),(String)g.get("id")))).toList();
+        List<Map<String,Object>> distribution=catalog.platformGames().stream().map(g->map("name",g.name,"color",g.color,"orders",orders.paidGameCount(a.clubId(),g.id))).toList();
 
         return map("todayRevenue",totals.todayRevenue,"todayOrders",totals.todayOrders,"liveOrders",totals.liveOrders,"refundPending",totals.refundPending,"pendingApplications",catalog.pendingApplicationCount(a.clubId()),"pendingClubs",a.official()&&a.role().equals("admin")?db.pendingClubCount():0,"pendingWithdrawals",wallets.pendingWithdrawalCount(a.clubId()),"onlinePlayers",members.stream().filter(p->p.available).count(),"totalPlayers",members.size(),"availablePlayers",members.stream().filter(p->p.available).count(),"unassigned",totals.unassigned,"pendingPayout",ledger.realPending(a.clubId()),"revenueTrend",trend,"gameDistribution",distribution,"recentOrders",orders.recent(a.clubId()).stream().map(views::view).toList(),"activity",List.of());
     }

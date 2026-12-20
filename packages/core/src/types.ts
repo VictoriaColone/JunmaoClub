@@ -69,7 +69,8 @@ export interface UserIdentityInput { name:string; idNumber:string; consent:boole
 export interface PaymentAttempt { id:string; orderId:string; channel:string; amount:number; currency:string; status:string; clientParams?:Record<string,unknown>; virtualRefundCoins?:number; virtualAction?:'debit_pending'|'debit_review' }
 export interface WechatSandboxPayment { attemptId:string; mode:'short_series_goods'; signData:string; paySig:string; signature:string }
 export interface WechatSandboxPaymentStatus { attemptId:string; status:'pending'|'paid'|'closed'|'refunded' }
-export interface Game { id: string; name: string; short: string; color: string; tagline: string; regions: string[] }
+export interface Game { id: string; name: string; short: string; color: string; tagline: string; regions: string[]; iconUrl?: string; sortOrder?: number }
+export interface GameInput { id?: string; name?: string; icon?: string; regions?: string[]; color?: string; tagline?: string; sortOrder?: number }
 export interface Player { gender?:MemberGender; memberships?:ClubMembership[]; id: string; userId: string; name: string; subtitle: string; gameIds: string[]; tags: string[]; rating: number; completed: number; price: number; commissionBps?:number; color: string; avatar: string; available: boolean; busy?:boolean; approved: boolean; qualifications: ServiceType[]; qualificationGames?: Partial<Record<ServiceType,string[]>>; bio: string }
 export interface AccountProfile { userId: string; nickname: string; avatar: string; defaultWechat?: string; walletEligible?:boolean; escort: { gender?:MemberGender; name?:string; avatar: string; bio: string; voiceUrl?:string; voiceDurationMs?:number } | null }
 export interface AccountProfileInput { expectedUserId: string; nickname?: string; avatar?: string; defaultWechat?: string; escort?: { gender?:MemberGender; avatar?: string; bio?: string; voicePcm?:string } }

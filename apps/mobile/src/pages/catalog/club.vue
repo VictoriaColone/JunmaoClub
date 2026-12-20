@@ -6,6 +6,7 @@ import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import HomeDirectory from '../../components/HomeDirectory.vue';
 import ClubCatalog from '../../components/ClubCatalog.vue';
 import GameIcon from '../../components/GameIcon.vue';
+import { registerGames } from '../../services/game-icons';
 import ReservationNotice from '../../components/ReservationNotice.vue';
 import junmaoIcon from '../../static/junmao.png';
 import {accountHeaderStyle,accountPageStyle,getPlatformLayout} from '../../services/platform';
@@ -80,6 +81,7 @@ async function load(refresh=false){
     ]);
     if(ticket!==revision)return;
     games.value=list;
+    registerGames(list);
     hidden.value=reservationOnly(settings);
     showBanners(promos);
     if(refresh&&club.value){
@@ -187,7 +189,7 @@ async function book(product:Product){
             <button class="club-control game" :class="{active:game==='all'}" hover-class="club-pressed" role="button" tabindex="0"
               :aria-pressed="game==='all'" @tap="game='all'">全部游戏</button>
             <button v-for="g in games" :key="g.id" class="club-control game" :class="{active:game===g.id}" hover-class="club-pressed" role="button"
-              tabindex="0" :aria-pressed="game===g.id" @tap="game=g.id"><GameIcon :game-id="g.id" :size="17"/>{{g.name}}</button>
+              tabindex="0" :aria-pressed="game===g.id" @tap="game=g.id"><GameIcon :game-id="g.id" :icon-url="g.iconUrl" :size="17"/>{{g.name}}</button>
           </view>
         </scroll-view>
         <HomeDirectory v-if="tab==='members'" ref="members" tab="members" :club-id="club.id" :games="games" :reservation-only="hidden"

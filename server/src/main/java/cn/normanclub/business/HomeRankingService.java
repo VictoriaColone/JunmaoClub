@@ -99,7 +99,8 @@ public class HomeRankingService {
 
     private final Store db;
     private final AuditService audit;
-    public HomeRankingService(Store db,AuditService audit){this.db=db;this.audit=audit;}
+    private final CatalogMapper catalog;
+    public HomeRankingService(Store db,AuditService audit,CatalogMapper catalog){this.db=db;this.audit=audit;this.catalog=catalog;}
 
     private void authorize(Actor actor,String kind){
         actor.requireOfficial();
@@ -114,13 +115,15 @@ public class HomeRankingService {
 
     private List<Option> options(String kind,String search,List<String> ids){
         if(ids!=null&&ids.isEmpty())return List.of();
+        var gameNames=new HashMap<String,String>();
+        for(var g:catalog.platformGames())gameNames.put(g.id,g.name);
         return db.candidates(kind,search,ids).stream()
             .filter(c->!kind.equals("products")||ServiceText.allowed(c.name)&&ServiceText.allowed(c.description))
             .map(c->{
                 String detail=switch(kind){
                     case "clubs" -> "ID "+c.clubNo;
                     case "members" -> c.clubName;
-                    default -> c.clubName+" · "+CatalogService.game(c.gameId).get("name")+" · "+
+                    default -> c.clubName+" · "+gameNames.getOrDefault(c.gameId,c.gameId)+" · "+
                             ("hourly".equals(c.serviceType)?"组队":"护航")+" · ¥"+String.format(Locale.ROOT,"%.2f",c.price/100.0);
                 };
                 String name=kind.equals("products")&&"000001".equals(c.clubNo)?ClubBrand.catalogTitle(c.name):c.name;

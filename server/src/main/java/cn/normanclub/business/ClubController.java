@@ -31,7 +31,26 @@ public class ClubController {
         if (!filing.isEmpty()) payload.put("icpBeian", filing);
         return ApiResponse.ok(payload,r);
     }
-    @GetMapping("/catalog/games") ApiResponse<?> games(HttpServletRequest r){return ApiResponse.ok(CatalogService.GAMES,r);}
+    @GetMapping("/catalog/games") ApiResponse<?> games(HttpServletRequest r){return ApiResponse.ok(catalog.allGames(),r);}
+    @GetMapping("/catalog/games/{id}/icon") ResponseEntity<byte[]> gameIcon(@PathVariable String id){
+        return ResponseEntity.ok()
+            .header("Cache-Control","public, max-age=86400")
+            .contentType(MediaType.IMAGE_PNG)
+            .body(catalog.gameIcon(id));
+    }
+    @GetMapping("/admin/games") ApiResponse<?> adminGames(@AuthenticationPrincipal Actor actor,HttpServletRequest request){
+        return ApiResponse.ok(catalog.adminGames(actor),request);
+    }
+    @PostMapping("/admin/games") ApiResponse<?> createGame(@AuthenticationPrincipal Actor actor,@RequestBody Map<String,Object> body,HttpServletRequest request){
+        return ApiResponse.ok(catalog.createGame(actor,body),request);
+    }
+    @PatchMapping("/admin/games/{id}") ApiResponse<?> updateGame(@AuthenticationPrincipal Actor actor,@PathVariable String id,@RequestBody Map<String,Object> body,HttpServletRequest request){
+        return ApiResponse.ok(catalog.updateGame(actor,id,body),request);
+    }
+    @DeleteMapping("/admin/games/{id}") ApiResponse<?> deleteGame(@AuthenticationPrincipal Actor actor,@PathVariable String id,HttpServletRequest request){
+        catalog.deleteGame(actor,id);
+        return ApiResponse.ok(null,request);
+    }
     @GetMapping("/catalog/clubs") ApiResponse<?> clubs(HttpServletRequest r){return ApiResponse.ok(catalog.publicClubs(),r);}
     @GetMapping("/account/club-follows")
     ApiResponse<?> clubFollows(@AuthenticationPrincipal Actor actor,HttpServletRequest request) {

@@ -66,7 +66,7 @@ class ClubFundingScopeTest {
                 INSERT INTO wechat_virtual_settlement_receipt(id,source_id,reference,app_id,offer_id,payer_scope,amount,allocated,paid_at,settled_at,recorded_by,recorded_at)
                 VALUES('mini-receipt','mini-cash','WX-MINI','app','offer','payer',9500,0,1,3,'SYSTEM',3)
                 """);
-            assertEquals(1,Flyway.configure().dataSource(dataSource).load().migrate().migrationsExecuted);
+            assertEquals(1,Flyway.configure().dataSource(dataSource).target("42").load().migrate().migrationsExecuted);
             try(var stmt=db.createStatement();var rows=stmt.executeQuery("SELECT id,platform_bps FROM operating_club WHERE id IN ('official','partner','applicant') ORDER BY id")){
                 assertTrue(rows.next());assertEquals("applicant",rows.getString(1));assertNull(rows.getObject(2));
                 assertTrue(rows.next());assertEquals("official",rows.getString(1));assertEquals(0,rows.getInt(2));

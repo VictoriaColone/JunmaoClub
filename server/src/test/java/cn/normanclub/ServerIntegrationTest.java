@@ -2967,4 +2967,35 @@ class ServerIntegrationTest {
         assertEquals("pending",jdbc.queryForObject("SELECT state FROM background_task WHERE id=?",String.class,task.id));assertEquals(0,jdbc.queryForObject("SELECT attempts FROM background_task WHERE id=?",Integer.class,task.id));
     }
 
+    @Test void officialAdminCanManagePlatformGamesAndIcons() throws Exception {
+        Actor officialAdmin = new Actor("s_official_admin", "管理员", "admin", null, "tok", "staff", false, Actor.OFFICIAL);
+        var img = new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var baos = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "PNG", baos);
+        String iconDataUrl = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(baos.toByteArray());
+
+        var created = catalog.createGame(officialAdmin, Map.of(
+            "name", "绝地求生",
+            "icon", iconDataUrl,
+            "regions", List.of("国服", "亚服"),
+            "sortOrder", 40
+        ));
+        String gameId = String.valueOf(created.get("id"));
+        assertTrue(String.valueOf(created.get("iconUrl")).startsWith("/v1/catalog/games/" + gameId + "/icon?v="));
+        assertTrue(catalog.gameIcon(gameId).length > 16);
+        assertTrue(catalog.allGames().stream().anyMatch(g -> gameId.equals(g.get("id")) && "绝地求生".equals(g.get("name"))));
+
+        var updated = catalog.updateGame(officialAdmin, gameId, Map.of("name", "PUBG", "icon", ""));
+        assertEquals("PUBG", updated.get("name"));
+        assertEquals("", updated.get("iconUrl"));
+        assertThrows(ApiException.class, () -> catalog.gameIcon(gameId));
+
+        // Built-in seeded game with existing products cannot be deleted
+        assertThrows(ApiException.class, () -> catalog.deleteGame(officialAdmin, "delta"));
+
+        // Newly added unreferenced game can be deleted cleanly
+        catalog.deleteGame(officialAdmin, gameId);
+        assertFalse(catalog.allGames().stream().anyMatch(g -> gameId.equals(g.get("id"))));
+    }
+
 }

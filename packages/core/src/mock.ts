@@ -183,6 +183,33 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const profile=db.players.find(p=>p.userId===identity.userId);const session:Session={token:id('mock-'),role:body.role,...identity,name:accounts[identity.userId]||identity.name,playerId:profile?.id};db.sessions.push(session);db.sessions=db.sessions.slice(-100);save(db);return {code:0,message:'模拟登录成功',data:session,requestId:id('req-')};
     }
     if(route==='/v1/catalog/games'&&method==='GET')return {code:0,message:'ok',data:db.games,requestId:id('req-')};
+    if(route==='/v1/admin/games'&&method==='GET'){return {code:0,message:'ok',data:db.games,requestId:id('req-')};}
+    if(route==='/v1/admin/games'&&method==='POST'){
+      const name=String(body.name||'').trim();check(name.length>=1&&name.length<=40,'请输入 1-40 字游戏名称');
+      const gid=String(body.id||'').trim()||('g_'+id('').slice(-8));
+      check(!db.games.some(g=>g.id===gid||g.name===name),'游戏名称或标识已存在',409);
+      const created={id:gid,name,short:name.slice(0,1).toUpperCase(),color:String(body.color||'#90c6aa'),tagline:String(body.tagline||''),regions:Array.isArray(body.regions)&&body.regions.length?body.regions:['国服'],iconUrl:typeof body.icon==='string'&&body.icon?body.icon:'',sortOrder:Number(body.sortOrder??100)};
+      db.games.push(created);db.games.sort((a,b)=>(a.sortOrder??100)-(b.sortOrder??100));save(db);
+      return {code:0,message:'ok',data:created,requestId:id('req-')};
+    }
+    if(route.startsWith('/v1/admin/games/')&&(method==='PATCH'||method==='DELETE')){
+      const gid=decodeURIComponent(route.slice('/v1/admin/games/'.length));
+      const idx=db.games.findIndex(g=>g.id===gid);check(idx>=0,'游戏不存在',404);
+      if(method==='DELETE'){
+        check(db.games.length>1,'平台至少需要保留一款游戏',409);
+        const used=(db.products??[]).some(p=>p.gameId===gid)||db.orders.some(o=>o.gameId===gid);
+        check(!used,'该游戏已有商品、订单或成员资格记录，无法删除',409);
+        db.games.splice(idx,1);save(db);
+        return {code:0,message:'ok',data:null,requestId:id('req-')};
+      }
+      const target=db.games[idx];
+      if(typeof body.name==='string'){const name=body.name.trim();check(name.length>=1&&name.length<=40,'请输入 1-40 字游戏名称');check(!db.games.some(g=>g.id!==gid&&g.name===name),'游戏名称已存在',409);target.name=name;target.short=name.slice(0,1).toUpperCase();}
+      if(Array.isArray(body.regions)&&body.regions.length)target.regions=body.regions;
+      if(typeof body.sortOrder==='number')target.sortOrder=body.sortOrder;
+      if('icon' in body)target.iconUrl=typeof body.icon==='string'?body.icon:'';
+      db.games.sort((a,b)=>(a.sortOrder??100)-(b.sortOrder??100));save(db);
+      return {code:0,message:'ok',data:target,requestId:id('req-')};
+    }
     const catalogClubs=[{id:'official',name:'君茂电竞',clubNo:'000001'}];
     if(route==='/v1/catalog/clubs/official/banners'&&method==='GET')return {code:0,message:'ok',data:[],requestId:id('req-')};
     if(route==='/v1/catalog/clubs'&&method==='GET'){

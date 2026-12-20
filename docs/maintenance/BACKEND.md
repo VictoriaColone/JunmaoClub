@@ -11,9 +11,16 @@
 | 产品版本 | **1.0.2**，前后端共用产品版本 |
 | 发布状态 | **1.0.2 生产后端及网关已部署**；微信小程序开发版待审核 |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地源码 **V42**，生产数据库 **V42** |
+| 数据库结构 | 本地源码 **V43**，生产数据库 **V42** |
 | 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-20 · 1.0.2 平台游戏目录可配置与图标接口（V43，本地开发）
+
+- `GET /v1/catalog/games` 改为读取数据库 `platform_game` 表（按 `sort_order, created_at` 排序），新增 `iconUrl` 与 `sortOrder` 字段；新增公开接口 `GET /v1/catalog/games/{id}/icon` 返回重编码后的透明底 PNG 游戏图标（`Cache-Control: public, max-age=86400`）。
+- 新增官方平台管理员接口（仅官方后台可调用）：`GET /v1/admin/games`（`admin`/`viewer`）、`POST /v1/admin/games`、`PATCH /v1/admin/games/{id}`、`DELETE /v1/admin/games/{id}`（均记录审计日志）。
+- `GameIconImage` 校验并重编码上传的 PNG/JPG 图标为 128×128 以内的干净 PNG；删除游戏时自动保护平台至少保留 1 款游戏，且若已被商品、订单、入驻资格或申请引用则拒绝删除（返回 `409`）。
+- 同步更新 `OrderService`、`CatalogService`、`HomeRankingService`、`AdminService` 均读取动态游戏目录；同步更新 `deploy/public/isolated.py` 放行小程序 `GET /api/v1/catalog/games/{id}/icon` 及后台 `/api/v1/admin/games` 128 KiB 请求体上限。
 
 ## 2026-12-19 · 1.0.2 自营俱乐部管理与自动结算（V42 已部署生产）
 

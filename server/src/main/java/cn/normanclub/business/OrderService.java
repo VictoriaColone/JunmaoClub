@@ -26,7 +26,7 @@ public class OrderService {
         require(Set.of("scope","status","serviceType","gameId","query","refund").containsAll(filter.keySet()),400,"筛选条件不受支持");
         String scope=filter.getOrDefault("scope","mine");require(Set.of("mine","all","hall").contains(scope),400,"订单范围无效");
         String type=nonAll(filter.get("serviceType")),game=nonAll(filter.get("gameId")),status=nonAll(filter.get("status")),refund=nonAll(filter.get("refund"));
-        if(type!=null)CatalogService.type(type);if(game!=null)CatalogService.game(game);
+        if(type!=null)CatalogService.type(type);if(game!=null)services.requireGame(game);
         if(status!=null)require(Set.of("unpaid","waiting","accepted","serving","confirming","completed","cancelled").contains(status),400,"订单状态无效");
         if(refund!=null)require(Set.of("none","pending","processing","refunded","rejected").contains(refund),400,"售后状态无效");
         boolean hall=scope.equals("hall"), memberHall=hall&&!a.staff();
@@ -55,7 +55,7 @@ public class OrderService {
         if (miniIos) require(switches.miniIosOrderingEnabled(),403,"请联系客服下单");
         String type=in.has("serviceType")?CatalogService.type(in.text("serviceType",1,12)):"hourly",gameId=in.text("gameId",1,24),region=in.text("region",1,40),productId=in.optional("productId",48);
         require(!in.has("playerId")||!productId.isEmpty(),400,"指定护航者需要选择平台商品");
-        Map<String,Object> game=CatalogService.game(gameId);require(((List<?>)game.get("regions")).contains(region),400,"请选择有效游戏区服");int quantity=in.integer("quantity",1,8),copies=in.has("copies")?in.integer("copies",1,99):1;
+        Map<String,Object> game=services.requireGame(gameId);require(((List<?>)game.get("regions")).contains(region),400,"请选择有效游戏区服");int quantity=in.integer("quantity",1,8),copies=in.has("copies")?in.integer("copies",1,99):1;
 
         if(in.has("task"))ServiceText.check(in.text("task",1,200)); // Legacy clients can send only bounded text.
         // Legacy public-order requests also resolve an official catalog item; client price is never used.
@@ -225,7 +225,7 @@ public class OrderService {
     private void add(Order o,Profile p,int position){Member m=new Member();m.orderId=o.id;m.playerId=p.id;m.name=p.name;m.position=position;m.commissionBps=o.memberCommission?p.commissionBps:null;db.addMember(m);}
     public long event(Order o,String actor,String label,String note){Event e=new Event();e.id=Crypto.id("ev_");e.orderId=o.id;e.at=clock.millis();e.actor=actor;e.label=label;e.note=note;db.event(e);return e.at;}
     @Transactional public Map<String,Object> grab(Actor a,Map<String,Object> body){
-        a.user();Inputs in=new Inputs(body,"serviceType","gameId");String type=CatalogService.type(in.text("serviceType",1,12)),game=in.optional("gameId",24);if(!game.isEmpty())CatalogService.game(game);
+        a.user();Inputs in=new Inputs(body,"serviceType","gameId");String type=CatalogService.type(in.text("serviceType",1,12)),game=in.optional("gameId",24);if(!game.isEmpty())services.requireGame(game);
         Profile p=catalog.profile(a.playerId());
         var allowed=catalog.qualifications(a.playerId()).stream().filter(q->q.available&&type.equals(q.serviceType))
             .collect(java.util.stream.Collectors.toMap(q->q.clubId+":"+q.gameId,q->q.commissionBps));

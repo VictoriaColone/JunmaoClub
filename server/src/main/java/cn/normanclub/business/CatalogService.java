@@ -32,6 +32,194 @@ public class CatalogService {
         map("id","valorant","name","无畏契约","short","V","color","#fa6c76","tagline","默契配合，漂亮拿下","regions",List.of("国服 · 华东","国服 · 华南","国服 · 华北")),
         map("id","lol","name","英雄联盟","short","L","color","#d7ad65","tagline","下一局，一起翻盘","regions",List.of("艾欧尼亚","峡谷之巅","黑色玫瑰")));
     public static Map<String,Object> game(String id){return GAMES.stream().filter(g->g.get("id").equals(id)).findFirst().orElseThrow(()->new ApiException(400,"请选择有效游戏"));}
+
+    private Map<String,Object> gameView(CatalogMapper.PlatformGame g){
+        List<String> regions;
+        try {
+            regions = g.regions == null || g.regions.isBlank() ? List.of("国服") : strings(g.regions);
+        } catch (Exception ignored) {
+            regions = List.of("国服");
+        }
+        if (regions.isEmpty()) regions = List.of("国服");
+        String iconUrl = g.iconVersion > 0 ? "/v1/catalog/games/" + g.id + "/icon?v=" + g.iconVersion : "";
+        return map(
+            "id", g.id,
+            "name", g.name,
+            "short", g.shortCode == null || g.shortCode.isBlank() ? g.name.substring(0, 1) : g.shortCode,
+            "color", g.color == null || g.color.isBlank() ? "#90c6aa" : g.color,
+            "tagline", g.tagline == null ? "" : g.tagline,
+            "regions", regions,
+            "iconUrl", iconUrl,
+            "sortOrder", g.sortOrder
+        );
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> allGames(){
+        var list = db.platformGames();
+        if (list == null || list.isEmpty()) return GAMES;
+        return list.stream().map(this::gameView).toList();
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> requireGame(String id){
+        require(id != null && !id.isBlank() && id.length() <= 24, 400, "请选择有效游戏");
+        var row = db.platformGame(id);
+        require(row != null, 400, "请选择有效游戏");
+        return gameView(row);
+    }
+
+    @Transactional(readOnly=true)
+    public byte[] gameIcon(String id){
+        require(id != null && id.matches("[A-Za-z0-9_-]{1,24}"), 404, "游戏图标不存在");
+        var row = db.platformGameIcon(id);
+        require(row != null && row.iconImage != null && row.iconImage.length > 0, 404, "游戏图标不存在");
+        return row.iconImage;
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> adminGames(Actor actor){
+        actor.requireOfficial();
+        actor.roles("admin","viewer");
+        return allGames();
+    }
+
+    private List<String> parseRegions(Object raw){
+        if (raw == null) return List.of("国服");
+        require(raw instanceof List<?>, 400, "游戏区服格式无效");
+        List<String> out = new ArrayList<>();
+        for (Object item : (List<?>) raw) {
+            require(item instanceof String, 400, "游戏区服格式无效");
+            String trimmed = ((String) item).trim();
+            if (!trimmed.isEmpty()) {
+                require(trimmed.length() <= 32, 400, "单个区服名称不能超过 32 字");
+                if (!out.contains(trimmed)) out.add(trimmed);
+            }
+        }
+        require(out.size() <= 12, 400, "最多配置 12 个区服");
+        return out.isEmpty() ? List.of("国服") : out;
+    }
+
+    @Transactional
+    public Map<String,Object> createGame(Actor actor, Map<String,Object> body){
+        actor.requireOfficial();
+        actor.roles("admin");
+        Inputs in = new Inputs(body, "id", "name", "icon", "regions", "color", "tagline", "sortOrder");
+        String name = in.text("name", 1, 40);
+        String id;
+        if (in.has("id") && !in.optional("id", 24).isEmpty()) {
+            id = in.text("id", 2, 24).toLowerCase(Locale.ROOT);
+            require(id.matches("[a-z0-9][a-z0-9_-]{1,23}"), 400, "游戏标识仅支持 2-24 位小写字母、数字、横线或下划线");
+        } else {
+            id = "g_" + Crypto.id("").replace("-", "").substring(0, 10).toLowerCase(Locale.ROOT);
+        }
+        require(db.platformGame(id) == null, 409, "该游戏标识已存在");
+        require(db.platformGameNameConflict(name, "") == 0, 409, "游戏名称已存在");
+        List<String> regions = in.has("regions") ? parseRegions(body.get("regions")) : List.of("国服");
+        String color = in.has("color") && !in.optional("color", 16).isEmpty() ? in.text("color", 4, 16) : "#90c6aa";
+        require(color.matches("#[0-9a-fA-F]{3,8}"), 400, "颜色格式无效");
+        String tagline = in.has("tagline") ? in.optional("tagline", 120) : "";
+        int sortOrder = in.has("sortOrder") ? in.integer("sortOrder", 0, 9999) : 100;
+        byte[] iconBytes = null;
+        String iconMime = null;
+        long now = clock.millis();
+        long iconVersion = 0;
+        if (in.has("icon")) {
+            Object rawIcon = body.get("icon");
+            if (rawIcon instanceof String s && !s.isBlank()) {
+                iconBytes = GameIconImage.decode(s);
+                iconMime = "image/png";
+                iconVersion = now;
+            }
+        }
+        var row = new CatalogMapper.PlatformGame();
+        row.id = id;
+        row.name = name;
+        row.shortCode = name.substring(0, 1).toUpperCase(Locale.ROOT);
+        row.color = color;
+        row.tagline = tagline;
+        row.regions = encode(regions);
+        row.iconImage = iconBytes;
+        row.iconMime = iconMime;
+        row.iconVersion = iconVersion;
+        row.sortOrder = sortOrder;
+        row.createdAt = now;
+        row.updatedAt = now;
+        try {
+            db.insertPlatformGame(row);
+        } catch (DuplicateKeyException ex) {
+            throw new ApiException(409, "游戏名称或标识已存在");
+        }
+        audit.record(actor.name(), "新增平台游戏", id, name);
+        return gameView(row);
+    }
+
+    @Transactional
+    public Map<String,Object> updateGame(Actor actor, String id, Map<String,Object> body){
+        actor.requireOfficial();
+        actor.roles("admin");
+        require(id != null && id.matches("[A-Za-z0-9_-]{1,24}"), 400, "游戏标识无效");
+        var row = db.lockPlatformGame(id);
+        require(row != null, 404, "游戏不存在");
+        Inputs in = new Inputs(body, "name", "icon", "regions", "color", "tagline", "sortOrder");
+        if (in.has("name")) {
+            String name = in.text("name", 1, 40);
+            require(db.platformGameNameConflict(name, id) == 0, 409, "游戏名称已存在");
+            row.name = name;
+            row.shortCode = name.substring(0, 1).toUpperCase(Locale.ROOT);
+        }
+        if (in.has("regions")) {
+            row.regions = encode(parseRegions(body.get("regions")));
+        }
+        if (in.has("color") && !in.optional("color", 16).isEmpty()) {
+            String color = in.text("color", 4, 16);
+            require(color.matches("#[0-9a-fA-F]{3,8}"), 400, "颜色格式无效");
+            row.color = color;
+        }
+        if (in.has("tagline")) {
+            row.tagline = in.optional("tagline", 120);
+        }
+        if (in.has("sortOrder")) {
+            row.sortOrder = in.integer("sortOrder", 0, 9999);
+        }
+        long now = clock.millis();
+        row.updatedAt = now;
+        try {
+            db.updatePlatformGame(row);
+        } catch (DuplicateKeyException ex) {
+            throw new ApiException(409, "游戏名称已存在");
+        }
+        if (in.has("icon")) {
+            Object rawIcon = body.get("icon");
+            if (rawIcon == null || (rawIcon instanceof String s && s.isBlank())) {
+                row.iconImage = null;
+                row.iconMime = null;
+                row.iconVersion = 0;
+            } else {
+                require(rawIcon instanceof String, 400, "游戏图标格式无效");
+                row.iconImage = GameIconImage.decode((String) rawIcon);
+                row.iconMime = "image/png";
+                row.iconVersion = now;
+            }
+            db.updatePlatformGameIcon(row);
+        }
+        audit.record(actor.name(), "修改平台游戏", id, row.name);
+        return gameView(row);
+    }
+
+    @Transactional
+    public void deleteGame(Actor actor, String id){
+        actor.requireOfficial();
+        actor.roles("admin");
+        require(id != null && id.matches("[A-Za-z0-9_-]{1,24}"), 400, "游戏标识无效");
+        var row = db.lockPlatformGame(id);
+        require(row != null, 404, "游戏不存在");
+        require(db.platformGameCount() > 1, 409, "平台至少需要保留一款游戏");
+        int refs = db.gameReferenceCount(id, "%\"" + id + "\"%");
+        require(refs == 0, 409, "该游戏已有商品、订单或成员资格记录，无法删除");
+        db.deletePlatformGame(id);
+        audit.record(actor.name(), "删除平台游戏", id, row.name);
+    }
     public static String type(String value){require(Set.of("hourly","escort").contains(value),400,"请选择组队或护航类型");return value;}
     public List<String> strings(String data){return json.readValue(data,new TypeReference<List<String>>(){});}
     public String encode(Object data){return json.writeValueAsString(data);}
@@ -93,7 +281,7 @@ public class CatalogService {
         return map("memberships",memberships(q),"id",p.id,"userId",p.userId,"name",p.name,"subtitle",ClubBrand.profileSubtitle(p.subtitle),"gameIds",strings(p.gameIds),"tags",strings(p.tags),"rating",p.rating,"completed",p.completed,"price",p.price,"commissionBps",p.commissionBps,"color",p.color,"avatar",p.avatar,"available",q.stream().anyMatch(v->v.available),"busy",busy,"approved",p.approved&&!q.isEmpty(),"qualifications",new ArrayList<>(directions.keySet()),"qualificationGames",directions,"bio",p.bio);
     }
     public List<Map<String,Object>> profiles(Actor actor,String game){
-        if(game!=null)game(game);Map<String,List<Qualification>> q=db.allQualifications(actor.clubId(),false).stream().collect(Collectors.groupingBy(v->v.playerId));Set<String> busy=new HashSet<>(actor.staff()?orders.busyInClub(actor.clubId()):orders.busyPlayers());
+        if(game!=null)requireGame(game);Map<String,List<Qualification>> q=db.allQualifications(actor.clubId(),false).stream().collect(Collectors.groupingBy(v->v.playerId));Set<String> busy=new HashSet<>(actor.staff()?orders.busyInClub(actor.clubId()):orders.busyPlayers());
         return db.profiles(actor.clubId()).stream().filter(p->actor.staff()||q.containsKey(p.id)||p.userId.equals(actor.id()))
             .filter(p->game==null||q.getOrDefault(p.id,List.of()).stream().anyMatch(v->v.gameId.equals(game)))
             .map(p->{
@@ -142,7 +330,7 @@ public class CatalogService {
         return profiles.getFirst();
     }
     private List<Map<String,Object>> publicProfiles(Actor visitor,String id,String game,String type,String search,List<String> clubs,String follower,String gender){
-        if(game!=null)game(game);
+        if(game!=null)requireGame(game);
         if(type!=null)type(type);
         var layout=id==null?rankings.layout("members"):null;
         var publicProfiles=db.escorts(visitor==null||visitor.staff()?null:visitor.id(),id,game,type,search,clubs,follower,
@@ -197,12 +385,12 @@ public class CatalogService {
     @Transactional(readOnly=true)
     public Map<String,Object> productPage(Actor visitor,String game,String type,String query,String club,boolean following,String cursor){
         type(type);
-        if(game!=null)game(game);
+        if(game!=null)requireGame(game);
         var clubs=directoryClubs(club);
         var user=follower(visitor,following);
         var term=query==null?"":query.strip().toLowerCase(Locale.ROOT);
         var search=term.isEmpty()?null:Inputs.like(term);
-        var matchingGames=GAMES.stream().filter(g->g.get("name").toString().contains(term))
+        var matchingGames=allGames().stream().filter(g->g.get("name").toString().toLowerCase(Locale.ROOT).contains(term))
                 .map(g->g.get("id").toString()).toList();
         var layout=rankings.layout("products");
         var pins=layout.ids();
@@ -253,7 +441,7 @@ public class CatalogService {
         Inputs in = new Inputs(body,"gameId","serviceType","title","description","price","requestId");
         Product product = new Product();
         product.gameId = in.text("gameId",1,24);
-        game(product.gameId);
+        requireGame(product.gameId);
         product.serviceType = type(in.text("serviceType",1,12));
         product.title = in.text("title",1,40);
         product.description = in.optional("description",200);
@@ -322,7 +510,7 @@ public class CatalogService {
     @Transactional public Map<String,Object> apply(Actor actor,Map<String,Object> body){
         actor.user();Inputs in=new Inputs(body,"clubId","clubName","serviceType","gameIds","introduction","memberNickname","memberPhone","gender","expectedUserId");
         require(!in.has("expectedUserId")||actor.id().equals(in.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开入驻页");
-        String type=type(in.text("serviceType",1,12));List<String> games=in.strings("gameIds",1);String gameId=games.getFirst();game(gameId);
+        String type=type(in.text("serviceType",1,12));List<String> games=in.strings("gameIds",1);String gameId=games.getFirst();var targetGame=requireGame(gameId);
         require(in.has("clubId")&&in.has("clubName"),400,"请选择俱乐部 ID 和名称");
         String number=in.text("clubId",6,6);
         require(number.matches("[0-9]{6}"),400,"俱乐部 ID 应为 6 位数字");
@@ -342,7 +530,7 @@ public class CatalogService {
         a.serviceType=type;a.gameIds=encode(List.of(gameId));a.introduction=intro;a.status="pending";
         a.activeKey=Crypto.sha256(club.id+":"+actor.id()+":"+type+":"+gameId);a.createdAt=clock.millis();
         db.insertApplication(a);
-        audit.record(actor.name(),"提交入驻申请",a.id,club.name+" · "+game(gameId).get("name")+" · "+(type.equals("escort")?"护航资格":"组队资格"));
+        audit.record(actor.name(),"提交入驻申请",a.id,club.name+" · "+targetGame.get("name")+" · "+(type.equals("escort")?"护航资格":"组队资格"));
         return applicationView(a);
     }
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> review(Actor actor,String id,Map<String,Object> body){

@@ -4,6 +4,7 @@ import { clubsFromProducts, money, type CatalogQuery, type Game, type Product, t
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import ReservationNotice from './ReservationNotice.vue';
 import GameIcon from './GameIcon.vue';
+import { registerGames } from '../services/game-icons';
 import ClubSelector from './ClubSelector.vue';
 import {useButtonKeys} from '../services/button-keys';
 import {miniOrderAmount} from '../services/mobile-amounts';
@@ -59,8 +60,10 @@ defineExpose({
 
 const services = [
   { id: 'hourly', title: '招募队员', detail: '按时长组队' },
-  { id: 'escort', title: '招募护航', detail: '按份招募护航' },
+  { id: 'escort', title: '招募护航', detail: '按任务组队' },
 ] as const;
+
+watch(() => props.games, (list) => { registerGames(list); }, { immediate: true });
 
 const gamesExpanded=ref(false);
 const moreGames=computed(()=>props.games.length>VISIBLE_OPTIONS);
@@ -112,7 +115,7 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
         <button v-for="game in visibleGames" :key="game.id" class="catalog-game"
             role="button" tabindex="0" :class="{ active: gameId === game.id }" :aria-pressed="gameId === game.id"
           hover-class="club-pressed" @tap="selectGame(game.id)">
-          <GameIcon :game-id="game.id" :size="27"/>
+          <GameIcon :game-id="game.id" :icon-url="game.iconUrl" :size="27"/>
           <text class="catalog-game-label">{{ game.name }}</text>
         </button>
       </view>

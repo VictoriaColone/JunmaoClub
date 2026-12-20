@@ -5,11 +5,16 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.2**，已冻结源码发布快照 |
-| 结构版本 | 本地源码 **Flyway V42**，生产数据库 **Flyway V42** |
+| 结构版本 | 本地源码 **Flyway V43**，生产数据库 **Flyway V42** |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
+
+## 2026-12-20 · 1.0.2 V43 平台游戏目录表（本地开发）
+
+- [V43](../../server/src/main/resources/db/migration/V43__platform_games.sql) 新增 `platform_game(id, name, short_code, color, tagline, regions, icon_image, icon_mime, icon_version, sort_order, created_at, updated_at)`，带唯一约束 `uk_platform_game_name(name)`，并预置原有 3 款内置游戏（`delta`、`valorant`、`lol`），保持既有商品、订单与入驻资格完全兼容。
+- 发布顺序：先做 RDS 手工快照，再部署 V43 后端完成建表与种子初始化，随后同步更新网关配置与双端前端；产品版本保持 **1.0.2**。
 
 ## 2026-12-19 · 1.0.2 V42 自营俱乐部结算和管理（已部署生产）
 

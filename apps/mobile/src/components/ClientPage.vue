@@ -13,6 +13,7 @@ import CheckoutQuantity from './CheckoutQuantity.vue';
 import { acceptanceMode, accountServiceAvailable, api, useIdentity, httpMode, type ClubWorkspace } from '../store';
 import SmsLogin from './SmsLogin.vue';
 import GameIcon from './GameIcon.vue';
+import { registerGames } from '../services/game-icons';
 import CatalogPager from './CatalogPager.vue';
 import junmaoIcon from '../static/junmao.png';
 import {createFeedSwipe,homeFilters,homeTabs,homeIndex,type HomeTab} from '../services/home-catalog';
@@ -332,7 +333,7 @@ async function loadOnce(silent:boolean,visibleOnly:boolean,forceCatalog:boolean)
         const [latestGames,latestSettings]=await Promise.all([
           refreshCatalog?api.games():games.value,visibility??api.settings()]);
         if(!identity.session){
-          games.value=latestGames;settings.value=latestSettings;
+          games.value=latestGames;registerGames(latestGames);settings.value=latestSettings;
           if(refreshCatalog)catalogLoadedAt=Date.now();
           error.value='';
         }
@@ -345,7 +346,7 @@ async function loadOnce(silent:boolean,visibleOnly:boolean,forceCatalog:boolean)
     const resources=mobileRefreshResources(activeMobileView.value,sheet.value,canReceiveOrders.value,!visibleOnly);
     const updates:Promise<()=>void>[]=[];
     const request=<T,>(promise:Promise<T>,apply:(value:T)=>void)=>updates.push(promise.then(value=>()=>apply(value)));
-    if(refreshCatalog)request(api.games(),value=>games.value=value);
+    if(refreshCatalog)request(api.games(),value=>{games.value=value;registerGames(value);});
     if(refreshCatalog&&!visibility)request(api.settings(),value=>settings.value=value);
     if(resources.includes('players'))request(api.players(),value=>players.value=value);
     if(resources.includes('orders'))request(api.orders(),value=>orders.value=value);

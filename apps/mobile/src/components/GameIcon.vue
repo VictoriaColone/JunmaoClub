@@ -3,10 +3,11 @@ import { computed } from 'vue';
 import delta from '../static/games/delta.png';
 import valorant from '../static/games/valorant.png';
 import lol from '../static/games/lol.png';
+import { gameIconUrl, resolveGameIconUrl } from '../services/game-icons';
 
-const props = withDefaults(defineProps<{ gameId: string; size?: number }>(), { size: 24 });
+const props = withDefaults(defineProps<{ gameId: string; iconUrl?: string; size?: number }>(), { size: 24 });
 const icons: Record<string, string> = { delta, valorant, lol };
-const source = computed(() => icons[props.gameId]);
+const source = computed(() => resolveGameIconUrl(props.iconUrl) || gameIconUrl(props.gameId) || icons[props.gameId]);
 </script>
 
 <template>

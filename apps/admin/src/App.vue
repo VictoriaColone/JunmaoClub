@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { ArrowRight, Bell, Search, Refresh, Download, TrendCharts, Fold, Expand, Sort, Operation, Picture, Grid, Goods, Tickets, User, UserFilled, Service, TopRight, Check, Close, CircleCheck, Clock, CreditCard } from '@element-plus/icons-vue';
+import { ArrowRight, Bell, Search, Refresh, Download, TrendCharts, Fold, Expand, Sort, Operation, Picture, Grid, Goods, Tickets, User, UserFilled, Service, TopRight, Check, Close, CircleCheck, Clock, CreditCard, Setting } from '@element-plus/icons-vue';
 import { api, useStaff, httpMode, acceptanceMode } from './store';
 import {vCopyOnHold} from './copy-on-hold';
 import ClubDesk from './components/ClubDesk.vue';
 import ClubBannerPanel from './components/ClubBannerPanel.vue';
 import HomeRankingPanel from './components/HomeRankingPanel.vue';
 import PlatformSwitchPanel from './components/PlatformSwitchPanel.vue';
+import PlatformDesk from './components/PlatformDesk.vue';
 import ClubReports from './components/ClubReports.vue';
 import ClubDefaultCommission from './components/ClubDefaultCommission.vue';
 import StaffLogin from './components/StaffLogin.vue';
@@ -22,7 +23,7 @@ const officialRoute=location.pathname===base+'official';
 const workspaceTitle=officialRoute?'官方管理后台':'俱乐部管理后台';
 document.title=workspaceTitle+' · '+CLUB_NAME;
 const platform=computed(()=>officialRoute&&staff.session?.official===true&&staff.session.role==='admin');
-const nav=[{id:'dashboard',label:'概览看板',icon:Grid},{id:'orders',label:'订单管理',icon:Tickets},{id:'products',label:'商品管理',icon:Goods},{id:'banners',label:'俱乐部广告位管理',icon:Picture},{id:'players',label:'打手管理',icon:UserFilled},{id:'users',label:'成员管理',icon:User},{id:'refunds',label:'退款售后',icon:Service},{id:'withdrawals',label:'收益管理',icon:CreditCard},{id:'ranking',label:'广告位管理',icon:Sort},{id:'clubs',label:'俱乐部管理',icon:Grid},{id:'switches',label:'开关管理',icon:Operation}];
+const nav=[{id:'dashboard',label:'概览看板',icon:Grid},{id:'orders',label:'订单管理',icon:Tickets},{id:'products',label:'商品管理',icon:Goods},{id:'banners',label:'俱乐部广告位管理',icon:Picture},{id:'players',label:'打手管理',icon:UserFilled},{id:'users',label:'成员管理',icon:User},{id:'refunds',label:'退款售后',icon:Service},{id:'withdrawals',label:'收益管理',icon:CreditCard},{id:'ranking',label:'广告位管理',icon:Sort},{id:'clubs',label:'俱乐部管理',icon:Grid},{id:'platform',label:'平台管理',icon:Setting},{id:'switches',label:'开关管理',icon:Operation}];
 const legacyPages:Record<string,string>={customers:'players',applications:'players',settlements:'orders',settings:'dashboard'};
 const defaultPage=officialRoute?'users':'dashboard';
 const initialPage=location.hash.slice(1)||defaultPage;
@@ -63,10 +64,10 @@ const canFinance=computed(()=>!officialRoute&&['admin','finance'].includes(staff
 const canDispatch=computed(()=>!officialRoute&&['admin','customer_service'].includes(staff.session?.role||''));
 const canBrowseProducts=computed(()=>isAdmin.value||isViewer.value);
 const canBrowseFinance=computed(()=>!officialRoute&&(canFinance.value||isViewer.value));
-const platformPages=['users','ranking','clubs','switches','withdrawals'];
+const platformPages=['users','ranking','clubs','platform','switches','withdrawals'];
 const availableNav=computed(()=>officialRoute
   ?platform.value?platformPages.map(id=>nav.find(n=>n.id===id)!):[]
-  :nav.filter(n=>!['users','clubs','switches','ranking'].includes(n.id)&&(n.id!=='banners'||isAdmin.value)&&(n.id!=='products'||canBrowseProducts.value)&&(n.id!=='withdrawals'||canBrowseFinance.value||isAdmin.value)));
+  :nav.filter(n=>!['users','clubs','platform','switches','ranking'].includes(n.id)&&(n.id!=='banners'||isAdmin.value)&&(n.id!=='products'||canBrowseProducts.value)&&(n.id!=='withdrawals'||canBrowseFinance.value||isAdmin.value)));
 const pageLabel=computed(()=>nav.find(n=>n.id===page.value)?.label||'概览看板');
 const pendingRefunds=computed(()=>orders.value.filter(o=>o.refundStatus==='pending'));
 const pendingWithdrawalsCount=ref(0);
@@ -330,7 +331,7 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
     <div v-if="!httpMode" class="demo-bar"><div><span class="demo-badge">DEMO</span> {{acceptanceMode?'内部验收：数据保存在服务器独立测试库，两端共享；收付款均为模拟。':'演示模式：所有收付款均为模拟，数据仅保存在当前浏览器。'}}</div><button @click="openMobile">打开 H5 联动体验 <el-icon><TopRight/></el-icon></button></div>
     <main class="main-content" v-loading="loading">
       <el-alert v-if="staff.session.clubStatus==='paused'" type="warning" title="俱乐部已暂停营业。请继续处理已有订单及售后。" :closable="false"/><el-alert v-if="isViewer" title="只读浏览账号：当前仅拥有所列页面的查看权限，不支持执行任何编辑、审批或资金操作。" type="info" show-icon :closable="false" style="margin-bottom:16px"/><el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false"><el-button link @click="load()">重新加载</el-button></el-alert>
-      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',banners:'设置本俱乐部主页的轮播图片及跳转内容。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，管理分佣与收款资料。',withdrawals:officialRoute?'核算平台收益、各俱乐部服务报酬及结算进度。':'核算俱乐部与陪玩之间的服务报酬。',ranking:'管理小程序和 H5 首页的商品卡、俱乐部和陪玩广告位，每类最多 5 个。',switches:'管理全平台的功能开关，修改后立即生效。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'&&page!=='ranking'&&page!=='banners'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
+      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',banners:'设置本俱乐部主页的轮播图片及跳转内容。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，管理分佣与收款资料。',platform:'配置平台基础资料与支持的游戏目录。',withdrawals:officialRoute?'核算平台收益、各俱乐部服务报酬及结算进度。':'核算俱乐部与陪玩之间的服务报酬。',ranking:'管理小程序和 H5 首页的商品卡、俱乐部和陪玩广告位，每类最多 5 个。',switches:'管理全平台的功能开关，修改后立即生效。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'&&page!=='ranking'&&page!=='banners'&&page!=='platform'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
 
       <template v-if="page==='dashboard' && dashboard">
         <div class="stats-grid"><div class="stat-card revenue-card"><div class="stat-head">今日实收（元）<div class="stat-icon green"><el-icon><CreditCard/></el-icon></div></div><div class="stat-value"><span>¥</span>{{compactMoney(dashboard.todayRevenue)}}</div><div class="stat-foot"><span class="stat-note">已扣除已完成退款</span><span class="tiny-chart">▁▂▁▃▂▅▄▆▅█</span></div></div><div class="stat-card"><div class="stat-head">今日新增订单<div class="stat-icon purple"><el-icon><Tickets/></el-icon></div></div><div class="stat-value">{{dashboard.todayOrders}}<small>笔</small></div><div class="stat-foot"><span class="stat-chip purple-chip">{{dashboard.liveOrders}} 笔服务流转中</span><button @click="navigate('orders')">查看订单 <el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">在线成员<div class="stat-icon blue"><el-icon><UserFilled/></el-icon></div></div><div class="stat-value">{{dashboard.onlinePlayers}}<small>/ {{dashboard.totalPlayers}} 人</small></div><div class="stat-foot"><span class="stat-chip green-chip"><i/> {{dashboard.availablePlayers}} 位可立即接单</span><button @click="navigate('players')"><el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">待处理售后<div class="stat-icon orange"><el-icon><Service/></el-icon></div></div><div class="stat-value">{{dashboard.refundPending}}<small>笔</small></div><div class="stat-foot"><span class="stat-note">及时回应，安心服务</span><button class="orange-link" @click="navigate('refunds')">去处理 <el-icon><ArrowRight/></el-icon></button></div></div></div>
@@ -352,6 +353,7 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
       <HomeRankingPanel v-else-if="page==='ranking'&&platform" @expired="clearWorkspace" />
       <PlatformSwitchPanel v-else-if="page==='switches'&&platform" :state="switches" :saving="savingSwitch" :error="!!loadError" @change="updateMiniIosVisibility"/>
       <ClubDesk v-else-if="page==='clubs'&&platform" :key="clubReviewRequest" v-model:filter="clubFilter" :clubs="clubs" @reload="load(true,true)" @expired="clearWorkspace" />
+      <PlatformDesk v-else-if="page==='platform'&&platform" :readonly="!isAdmin" @reload="load(true,true)" @expired="clearWorkspace" />
       <section v-else-if="page==='users'&&platform" class="panel">
         <div class="table-toolbar">
           <el-input v-model="query" :prefix-icon="Search" clearable aria-label="搜索成员" placeholder="搜索用户昵称或编号" class="search-input"/>

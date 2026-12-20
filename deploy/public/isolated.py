@@ -34,6 +34,7 @@ map "$request_method:$uri" $jm_staff_route {
     ~^POST:/api/v1/orders/[A-Za-z0-9_-]+/(assign|review-refund|refund|cancel)$ 1;
     ~^GET:/api/v1/catalog/clubs/[A-Za-z0-9_-]+/banners/[A-Za-z0-9_-]+/(cover|activity)$ 1;
     ~^GET:/api/v1/catalog/escorts/[A-Za-z0-9_-]+/(avatar|voice)$ 1;
+    ~^GET:/api/v1/catalog/games/[A-Za-z0-9_-]+/icon$ 1;
 }
 map $http_x_session_audience $jm_user_client {
     default 0;
@@ -204,6 +205,8 @@ def api_locations(kind, domain, waf):
             # The slash-terminated proxy below would otherwise redirect the club list request.
             + location("admin/clubs")
             + location("admin/clubs/", payout_limits, prefix=True)
+            + location("admin/games", payout_limits)
+            + location("admin/games/", payout_limits, prefix=True)
             + location("")
         )
     return (

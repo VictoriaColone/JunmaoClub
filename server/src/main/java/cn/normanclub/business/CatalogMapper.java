@@ -234,4 +234,42 @@ public interface CatalogMapper {
     @Select("SELECT * FROM qualification_application WHERE id=#{id} FOR UPDATE") Application lockApplication(String id);
     @Insert("INSERT INTO qualification_application(club_id,id,user_id,player_id,name,service_type,game_ids,introduction,status,active_key,created_at) VALUES(#{clubId},#{id},#{userId},#{playerId},#{name},#{serviceType},#{gameIds},#{introduction},#{status},#{activeKey},#{createdAt})") void insertApplication(Application a);
     @Update("UPDATE qualification_application SET status=#{status},active_key=#{activeKey},score=#{score},review_note=#{reviewNote},reviewed_at=#{reviewedAt} WHERE id=#{id}") void updateApplication(Application a);
+
+    class PlatformGame {
+        public String id;
+        public String name;
+        public String shortCode;
+        public String color;
+        public String tagline;
+        public String regions;
+        public byte[] iconImage;
+        public String iconMime;
+        public long iconVersion;
+        public int sortOrder;
+        public long createdAt;
+        public long updatedAt;
+    }
+
+    @Select("SELECT id,name,short_code,color,tagline,regions,icon_mime,icon_version,sort_order,created_at,updated_at FROM platform_game ORDER BY sort_order ASC,created_at ASC,id ASC")
+    List<PlatformGame> platformGames();
+    @Select("SELECT id,name,short_code,color,tagline,regions,icon_mime,icon_version,sort_order,created_at,updated_at FROM platform_game WHERE id=#{id}")
+    PlatformGame platformGame(String id);
+    @Select("SELECT id,name,short_code,color,tagline,regions,icon_mime,icon_version,sort_order,created_at,updated_at FROM platform_game WHERE id=#{id} FOR UPDATE")
+    PlatformGame lockPlatformGame(String id);
+    @Select("SELECT id,icon_image,icon_mime,icon_version FROM platform_game WHERE id=#{id}")
+    PlatformGame platformGameIcon(String id);
+    @Select("SELECT COUNT(*) FROM platform_game")
+    int platformGameCount();
+    @Select("SELECT COUNT(*) FROM platform_game WHERE name=#{name} AND id<>#{excludeId}")
+    int platformGameNameConflict(String name,String excludeId);
+    @Insert("INSERT INTO platform_game(id,name,short_code,color,tagline,regions,icon_image,icon_mime,icon_version,sort_order,created_at,updated_at) VALUES(#{id},#{name},#{shortCode},#{color},#{tagline},#{regions},#{iconImage},#{iconMime},#{iconVersion},#{sortOrder},#{createdAt},#{updatedAt})")
+    void insertPlatformGame(PlatformGame game);
+    @Update("UPDATE platform_game SET name=#{name},short_code=#{shortCode},color=#{color},tagline=#{tagline},regions=#{regions},sort_order=#{sortOrder},updated_at=#{updatedAt} WHERE id=#{id}")
+    void updatePlatformGame(PlatformGame game);
+    @Update("UPDATE platform_game SET icon_image=#{iconImage},icon_mime=#{iconMime},icon_version=#{iconVersion},updated_at=#{updatedAt} WHERE id=#{id}")
+    void updatePlatformGameIcon(PlatformGame game);
+    @Delete("DELETE FROM platform_game WHERE id=#{id}")
+    void deletePlatformGame(String id);
+    @Select("SELECT (SELECT COUNT(*) FROM product WHERE game_id=#{id}) + (SELECT COUNT(*) FROM club_order WHERE game_id=#{id}) + (SELECT COUNT(*) FROM service_qualification WHERE game_id=#{id}) + (SELECT COUNT(*) FROM qualification_application WHERE game_ids LIKE #{pattern})")
+    int gameReferenceCount(String id,String pattern);
 }
