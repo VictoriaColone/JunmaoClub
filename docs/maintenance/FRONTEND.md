@@ -14,6 +14,8 @@
 
 当前构建的中文品牌为「君茂竞技」，英文为 Junmao Esports。用户 H5、微信小程序和 PC 管理后台共用当前品牌。微信公众平台登记名称在该平台独立管理。
 
+- `apps/admin/src/App.vue` 在官方工作站「成员管理」列表新增 **「注册时间」** 列（直接读取 `GET /v1/admin/users` 已返回的 `createdAt` 字段）。
+
 ## 2026-12-21 · 1.0.2 修复用户端新增游戏图标加载
 
 - 修复 `apps/mobile/src/services/game-icons.ts` 与 `apps/mobile/src/components/GameIcon.vue`：

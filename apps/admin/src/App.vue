@@ -363,6 +363,7 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
         <el-table :data="platformUsers" row-key="id" class="member-table" empty-text="没有找到匹配的用户" @row-click="openMemberDetails">
           <el-table-column label="用户昵称" min-width="160"><template #default="{row}"><button class="member-name" @click.stop="openMemberDetails(row)">{{row.name}}</button></template></el-table-column>
           <el-table-column label="用户编号" prop="id" min-width="240"/>
+          <el-table-column label="注册时间" min-width="165"><template #default="{row}">{{row.createdAt?time(row.createdAt):'—'}}</template></el-table-column>
           <el-table-column label="操作" width="185"><template #default="{row}">
             <el-button link type="primary" @click.stop="openMemberDetails(row)">查看详情</el-button>
             <el-button link type="danger" :disabled="busy" @click.stop="deleteMember(row)">删除用户</el-button>

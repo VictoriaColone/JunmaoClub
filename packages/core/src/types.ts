@@ -75,7 +75,7 @@ export interface Player { gender?:MemberGender; memberships?:ClubMembership[]; i
 export interface AccountProfile { userId: string; nickname: string; avatar: string; defaultWechat?: string; walletEligible?:boolean; escort: { gender?:MemberGender; name?:string; avatar: string; bio: string; voiceUrl?:string; voiceDurationMs?:number } | null }
 export interface AccountProfileInput { expectedUserId: string; nickname?: string; avatar?: string; defaultWechat?: string; escort?: { gender?:MemberGender; avatar?: string; bio?: string; voicePcm?:string } }
 export type EscortProfile = Pick<Player,'memberships'|'id'|'name'|'gameIds'|'qualifications'|'qualificationGames'|'available'|'bio'> & { gender?:MemberGender; following?:boolean; busy: boolean; avatarUrl: string; voiceUrl?:string; voiceDurationMs?:number };
-export interface ClubUser { id:string; name:string; playerId?:string }
+export interface ClubUser { id:string; name:string; playerId?:string; createdAt?:number }
 export interface AdminMemberDetails {
   userAvatar?:string|null;
   memberAvatar?:string|null;
