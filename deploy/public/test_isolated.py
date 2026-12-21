@@ -189,7 +189,7 @@ class SecurityPolicyTests(unittest.TestCase):
         self.assertNotIn("$request_uri", conf.split("log_format jm_origin")[1].split(";")[0])
         self.assertEqual(conf.count("limit_conn jm_streams 24;"), 2)
         locations = re.findall(r"    location (?:=|\^~) (/api/v1/\S*) \{(.*?)\n    \}", conf, re.S)
-        self.assertEqual(len(locations), 15)
+        self.assertEqual(len(locations), 17)
         banner = [location for url, location in locations if url == "/api/v1/admin/club-banners"]
         self.assertEqual(len(banner), 1)
         self.assertIn("limit_req zone=jm_ops ", banner[0])
