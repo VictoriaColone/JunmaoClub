@@ -14,6 +14,10 @@
 
 当前构建的中文品牌为「君茂竞技」，英文为 Junmao Esports。用户 H5、微信小程序和 PC 管理后台共用当前品牌。微信公众平台登记名称在该平台独立管理。
 
+## 2026-12-21 · 1.0.2 官方管理后台更名为「官方工作站」
+
+- `apps/admin/src/App.vue` 将官方入口标题 `workspaceTitle` 由「官方管理后台」改为 **「官方工作站」**（同步覆盖浏览器标签标题、登录页标题、侧栏副标题、顶部面包屑与页脚）。
+
 ## 2026-12-20 · 1.0.2 修复服务号 H5 绑定微信 OAuth 校验拦截
 
 - 修复 `apps/mobile/src/services/wechat-login.ts` 中 `wechatOAuthUrl()`：放行服务号绑定微信时后端返回的 `scope=snsapi_userinfo`（同时保留 `snsapi_base` 与同源 `redirect_uri` 校验，继续拒绝其他未知 `scope`），解决在微信服务号内打开 H5 绑定当前微信输入验证码后提示「微信授权地址无效，请联系平台」的问题。
