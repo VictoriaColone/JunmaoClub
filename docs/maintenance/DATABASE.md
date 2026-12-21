@@ -11,6 +11,11 @@
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
 
+## 2026-12-21 · 1.0.2 官方管理员账号更新（生产 V43，无迁移）
+
+- 先核对官方管理员唯一且新登录名未占用，在同一事务内更新原 `staff_account` 的 `username`、`name`、`password_hash`，保留员工 ID、所属俱乐部、角色及历史关联。仅撤销该员工的后台会话和登录挑战，并记录维护操作。
+- 生产已完成原地更新，无须停机或等待发版。回查仅命中新登录名，权限与归属不变。旧环境应先核对并更新原账号，再使用新版验收脚本。不要重新建号。
+
 ## 2026-12-20 · 1.0.2 V43 平台游戏目录表（已部署生产）
 
 - [V43](../../server/src/main/resources/db/migration/V43__platform_games.sql) 新增 `platform_game(id, name, short_code, color, tagline, regions, icon_image, icon_mime, icon_version, sort_order, created_at, updated_at)`，带唯一约束 `uk_platform_game_name(name)`，并预置原有 3 款内置游戏（`delta`、`valorant`、`lol`），保持既有商品、订单与入驻资格完全兼容。
@@ -176,7 +181,7 @@ V8 为 `club_user` 增加 7 个可空字段，为 `sms_code` 增加 `purpose`。
 | `norman_acceptance` | 历史验收库，2026-12-04 起由公网普通构建使用；旧验收应用停用，历史数据保留 |
 | `norman_service` | 应用连接RDS用的普通数据库账号，当前无ALTER权限，不是打手或后台账号 |
 | `norman_app` | 数据库管理账号，不供网页业务登录，也不供应用日常连接 |
-| `norman_app_manager` | `staff_account.username`，网页登录最高权限管理员，和前两者完全不同 |
+| `junmao_sm` | `staff_account.username`，网页登录最高权限管理员，和前两者完全不同 |
 
 旧应用服务器上的 MySQL 和 Adminer 已移除。公共接单池默认使用进程缓存，本地代码也支持 Redis 保存候选订单 ID。完整订单保存在 `club_order`；会话、限流和任务也在 RDS。接入缓存没有改变数据库结构。
 
@@ -315,7 +320,7 @@ flowchart LR
 
 ### 3. `staff_account` — 后台员工账号
 
-管理后台账号体系，与普通用户和 RDS 数据库账号分别独立。当前使用 norman_app_manager。
+管理后台账号体系，与普通用户和 RDS 数据库账号分别独立。官方管理员「君茂超管」的登录名为 `junmao_sm`。
 
 主键：`(id)`。
 

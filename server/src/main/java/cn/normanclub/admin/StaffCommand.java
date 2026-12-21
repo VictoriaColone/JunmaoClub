@@ -15,7 +15,7 @@ public class StaffCommand implements ApplicationRunner {
     private final StaffService staff;private final Environment env;
     public StaffCommand(StaffService staff,Environment env){this.staff=staff;this.env=env;}
     @Override public void run(ApplicationArguments args)throws Exception{
-        String username=env.getRequiredProperty("club.username"),name=env.getProperty("club.staff-name","平台管理员"),command=env.getRequiredProperty("club.command");
+        String username=env.getRequiredProperty("club.username"),name=env.getProperty("club.staff-name",StaffService.MANAGER_NAME),command=env.getRequiredProperty("club.command");
         char[] password;
         String file=env.getProperty("CLUB_PASSWORD_FILE");
         if(file!=null){Path path=Path.of(file);var permissions=Files.getPosixFilePermissions(path);if(permissions.stream().anyMatch(p->p.name().startsWith("GROUP_")||p.name().startsWith("OTHERS_")))throw new IllegalStateException("密码文件权限必须为 600");password=Files.readString(path).strip().toCharArray();}

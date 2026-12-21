@@ -16,6 +16,11 @@
 
 - `apps/admin/src/App.vue` 在官方工作站「成员管理」列表新增 **「注册时间」** 列（直接读取 `GET /v1/admin/users` 已返回的 `createdAt` 字段）。
 
+## 2026-12-21 · 1.0.2 后台管理员显示名与本机验收
+
+- 官方管理员显示名改为「君茂超管」，由服务端会话返回。两套后台仍共用员工登录，旧会话需重新登录。已核对公网登录和会话返回的新显示名。
+- `scripts/admin-local.mjs` 下次启动使用新登录名，仍独立生成本机临时密码。后台入口、登录表单和请求方式不变。
+
 ## 2026-12-21 · 1.0.2 修复用户端新增游戏图标加载
 
 - 修复 `apps/mobile/src/services/game-icons.ts` 与 `apps/mobile/src/components/GameIcon.vue`：

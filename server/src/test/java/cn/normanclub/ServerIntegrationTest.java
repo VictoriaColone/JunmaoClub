@@ -619,13 +619,36 @@ class ServerIntegrationTest {
         for(int attempt=0;attempt<10;attempt++){int index=attempt;assertEquals(401,assertThrows(ApiException.class,()->auth.staffLogin(username,"bad-password","198.51.100."+(index+1))).status);}
         assertEquals(429,assertThrows(ApiException.class,()->auth.staffLogin(username,PASSWORD,"198.51.100.22")).status);
     }
-    @Test void managerProvisioningIsIdempotentAndAcceptsConfiguredPasswordPolicy(){
+    @Test @org.springframework.transaction.annotation.Transactional
+    void managerProvisioningIsIdempotentAndAcceptsConfiguredPasswordPolicy(){
         String hash=new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12).encode(PASSWORD);
-        staff.provisionManager(hash);var manager=authDb.staffByUsername("norman_app_manager");assertEquals("admin",manager.role);assertFalse(manager.disabled);
+        staff.provisionManager(hash);
+        var manager=authDb.staffByUsername("junmao_sm");
+        assertEquals("君茂超管",manager.name);assertEquals(Actor.OFFICIAL,manager.clubId);
+        assertEquals("admin",manager.role);assertFalse(manager.disabled);
+        assertNull(authDb.staffByUsername("norman_app_manager"));
         staff.provisionManager(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12).encode("OtherPassword_42"));
-        assertEquals(hash,authDb.staffByUsername("norman_app_manager").passwordHash);
+        assertEquals(hash,authDb.staffByUsername("junmao_sm").passwordHash);
         assertThrows(ApiException.class,()->staff.provisionManager("plaintext-is-not-a-hash"));
         assertDoesNotThrow(()->StaffService.validatePassword("Example_42"));assertThrows(ApiException.class,()->StaffService.validatePassword("short1"));
+    }
+    @Test @org.springframework.transaction.annotation.Transactional
+    void legacyManagerIsNotDuplicatedOrResetByProvisioning(){
+        String hash=new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12).encode(PASSWORD);
+        var original=new AuthMapper.Staff();
+        original.id=Crypto.id("s_");original.username="norman_app_manager";original.name="平台管理员";
+        original.role="admin";original.passwordHash=hash;original.createdAt=clock.millis();
+        authDb.insertStaff(original);
+        staff.provisionManager(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12).encode("OtherPassword_42"));
+        assertNull(authDb.staffByUsername("junmao_sm"));
+        var retained=authDb.staffByUsername("norman_app_manager");
+        assertEquals(original.id,retained.id);assertEquals(hash,retained.passwordHash);
+    }
+    @Test void clubOwnersCannotClaimManagerLogins(){
+        for(String account:List.of("Junmao_SM","Norman_App_Manager")){
+            var error=assertThrows(ApiException.class,()->registerClub(map("username",account,"ownerName","主理人","password",PASSWORD,"name","保留名测试"+unique())));
+            assertEquals(400,error.status);assertEquals("请更换登录名",error.getMessage());
+        }
     }
     @Test void viewerStaffCanBrowseAllAdminPagesButCannotMutateOrReadSensitiveDetails() throws Exception {
         String viewerName = staffAccount("viewer");

@@ -27,7 +27,7 @@ def login(role='user', user='u-boss'):
     global audience
     audience = 'user' if role == 'user' else 'staff'
     if audience == 'staff':
-        return request('POST', '/v1/auth/staff/login', {'username': 'norman_app_manager', 'password': getpass.getpass('Manager password (hidden): ')})
+        return request('POST', '/v1/auth/staff/login', {'username': 'junmao_sm', 'password': getpass.getpass('Manager password (hidden): ')})
     return request('POST', '/v1/auth/sms/login/acceptance', {'role': role, 'accountId': user})
 
 login()

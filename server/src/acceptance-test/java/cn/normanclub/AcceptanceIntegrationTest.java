@@ -44,7 +44,7 @@ class AcceptanceIntegrationTest {
     }
     JsonNode login(String role,String user)throws Exception{
         String audience=role.equals("user")?"user":"staff";
-        var response=role.equals("user")?request("POST","/v1/auth/sms/login/acceptance",json.writeValueAsString(Map.of("role",role,"accountId",user)),audience):request("POST","/v1/auth/staff/login",json.writeValueAsString(Map.of("username","norman_app_manager","password",STAFF_PASSWORD)),audience);assertEquals(200,response.statusCode(),response.body());
+        var response=role.equals("user")?request("POST","/v1/auth/sms/login/acceptance",json.writeValueAsString(Map.of("role",role,"accountId",user)),audience):request("POST","/v1/auth/staff/login",json.writeValueAsString(Map.of("username","junmao_sm","password",STAFF_PASSWORD)),audience);assertEquals(200,response.statusCode(),response.body());
         for(String cookie:response.headers().allValues("Set-Cookie"))if(cookie.startsWith("norman-"+(role.equals("user")?"user":"staff")+"-csrf="))csrfTokens.put(role.equals("user")?"user":"staff",cookie.substring(cookie.indexOf('=')+1,cookie.indexOf(';')));
         if(role.equals("user")){
             var current=json.readTree(request("GET","/v1/account/identity",null,"user").body()).path("data");

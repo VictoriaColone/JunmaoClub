@@ -64,7 +64,7 @@ async function start(){
       if(build.status!==0)throw new Error('本地验收构建未完成。');
     }
   }
-  const account='norman_app_manager';
+  const account='junmao_sm';
   const password='Test7-'+randomBytes(12).toString('base64url');
   const result=spawnSync('htpasswd',['-niB','-C','12',account],{input:password+'\n',encoding:'utf8',env});
   const hash=result.stdout?.trim().split(':')[1];

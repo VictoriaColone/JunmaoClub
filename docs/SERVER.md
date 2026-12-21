@@ -2,7 +2,7 @@
 
 当前 **1.0.2** 的完整接口、权限和能力清单见[后端维护手册](maintenance/BACKEND.md)，逐表字段见[数据库维护手册](maintenance/DATABASE.md)。源码发布快照见[1.0.2 发布记录](releases/1.0.2/README.md)。本文继续保留启动、配置与部署指引。
 
-管理后台使用账号密码登录，当前最高权限账号为 `norman_app_manager`。账号初始化仅在服务器本地读取私有 BCrypt 哈希文件，源码不包含默认密码。用户端仍可使用免登录体验身份，短信及支付继续保留接口。后台已经移除员工演示身份和切换入口。
+管理后台使用账号密码登录，官方管理员显示名为「君茂超管」。账号初始化仅在服务器本地读取私有 BCrypt 哈希文件，源码不包含默认密码。用户端仍可使用免登录体验身份，短信及支付继续保留接口。后台已经移除员工演示身份和切换入口。
 
 服务端使用 **Java 21、Spring Boot 4.1.2、Spring Security、MyBatis 4.1.0、MySQL 8.4、Flyway**。一个应用处理用户端和员工后台。会话、验证码、限流与后台任务使用 MySQL。Redis 可选，用于共享公共接单候选索引。
 
@@ -112,7 +112,7 @@ npm run preview:http        # 用户端和后台：http://127.0.0.1:4180/
 - 用户端：`http://127.0.0.1:4180/mobile/`
 - 员工后台：`http://127.0.0.1:4180/admin/`
 - 健康检查：`http://127.0.0.1:8080/actuator/health`
-- 当前云端管理账号：`norman_app_manager`；管理员密码不在公开仓库中。登录只需要账号和密码，无身份验证器步骤。
+- 当前云端管理账号见[后端维护手册](maintenance/BACKEND.md)。管理员密码不在公开仓库中。登录只需要账号和密码，无身份验证器步骤。
 - 本地短信收件箱在 `.local/sms-outbox.jsonl`，权限 600。`delivery=development-outbox` **不发送真实短信**；填写测试手机号、点击获取验证码后读取此文件，再填写六位码登录。
 - 新手机号自动创建普通用户，无组队／护航资格。先从“我的”提交申请，再由后台客户管理审核和录入考核成绩。
 - 新数据库会初始化平台商品目录。虚构订单和付款记录仅用于演示环境。
@@ -138,13 +138,13 @@ npm run preview:http        # 用户端和后台：http://127.0.0.1:4180/
 没有默认员工密码，也没有公开的管理员注册接口。首次初始化与密码恢复均是服务器本地维护操作：
 
 ```bash
-npm run server:bootstrap -- norman_app_manager
-npm run server:reset-staff -- norman_app_manager
+npm run server:bootstrap -- junmao_sm
+npm run server:reset-staff -- junmao_sm
 ```
 
 命令会在交互终端询问新密码。自动化初始化可用权限 **600** 的 `CLUB_PASSWORD_FILE` 提供一次性密码文件；不要把密码放在命令行参数中。`reset-staff` 重置密码，并撤销旧会话，必须由有服务器管理权限的人执行。
 
-也可通过 `CLUB_MANAGER_PASSWORD_HASH_FILE` 指定仅文件所有者可读的 BCrypt cost=12 哈希文件，用于首次创建 `norman_app_manager`（admin 权限）。初始化对已有账号不覆盖密码，应用重启也不会恢复旧密码。不要把密码或哈希放进公开仓库、构建后的前端或命令行参数。云端配置脚本见 `deploy/rds/enable-manager.sh`。密码规则为至少 8 位、包含字母和数字、最多 72 UTF-8 字节。
+也可通过 `CLUB_MANAGER_PASSWORD_HASH_FILE` 指定仅文件所有者可读的 BCrypt cost=12 哈希文件，用于首次创建「君茂超管」账号（admin 权限）。若仍使用旧登录名，先在原记录上更新。初始化会保留已存在的管理员及其密码。不要把密码或哈希放进公开仓库、构建后的前端或命令行参数。云端配置脚本见 `deploy/rds/enable-manager.sh`。密码规则为至少 8 位、包含字母和数字、最多 72 UTF-8 字节。
 
 管理员也可调用 `POST /v1/admin/staff` 创建客服、财务或其他管理员，`PATCH /v1/admin/staff/{id}` 停用员工。员工停用立即撤销会话，且不能停用最后一位管理员。当前 PC 页面提供登录、认证、退出；员工创建和停用接口供运维/API 工具使用，尚未新增员工管理页面。
 

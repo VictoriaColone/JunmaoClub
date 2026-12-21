@@ -15,22 +15,30 @@ import static cn.normanclub.business.Rows.map;
 
 @Service
 public class StaffService {
+    private static final String MANAGER_USERNAME="junmao_sm";
+    static final String MANAGER_NAME="君茂超管";
+    private static final String LEGACY_MANAGER_USERNAME="norman_app_manager";
     private final AuthMapper db;private final AdminMapper admin;private final AuditService audit;private final PasswordEncoder passwords;private final Clock clock;
     public StaffService(AuthMapper db,AdminMapper admin,AuditService audit,PasswordEncoder passwords,Clock clock){this.db=db;this.admin=admin;this.audit=audit;this.passwords=passwords;this.clock=clock;}
     public static void validatePassword(String password){require(password!=null&&password.length()>=8&&password.getBytes(StandardCharsets.UTF_8).length<=72,400,"密码至少 8 位且不能超过 72 字节");require(password.chars().anyMatch(Character::isLetter)&&password.chars().anyMatch(Character::isDigit),400,"密码需要同时包含字母与数字");}
     /** Initial provisioning only: never overwrites an existing account on restart. */
     @Transactional public void provisionManager(String hash){
         require(hash!=null&&hash.matches("\\$2[aby]\\$12\\$[./A-Za-z0-9]{53}"),400,"管理员初始化需要 BCrypt cost=12 哈希");
-        AuthMapper.Staff existing=db.staffByUsername("norman_app_manager");
-        if(existing!=null){require(existing.role.equals("admin")&&!existing.disabled,409,"管理员账号状态不正确，请使用本机维护命令处理");return;}
-        AuthMapper.Staff s=new AuthMapper.Staff();s.id=Crypto.id("s_");s.username="norman_app_manager";s.name="平台管理员";s.role="admin";s.passwordHash=hash;s.createdAt=clock.millis();s.lastTotpStep=-1;
+        AuthMapper.Staff existing=db.staffByUsername(MANAGER_USERNAME);
+        // 旧环境须原地改名，启动时不另外创建一个有最高权限的账号。
+        if(existing==null)existing=db.staffByUsername(LEGACY_MANAGER_USERNAME);
+        if(existing!=null){
+            require(Actor.OFFICIAL.equals(existing.clubId)&&"admin".equals(existing.role)&&!existing.disabled,409,"管理员账号状态不正确，请使用本机维护命令处理");
+            return;
+        }
+        AuthMapper.Staff s=new AuthMapper.Staff();s.id=Crypto.id("s_");s.username=MANAGER_USERNAME;s.name=MANAGER_NAME;s.role="admin";s.passwordHash=hash;s.createdAt=clock.millis();s.lastTotpStep=-1;
         db.insertStaff(s);audit.record("本机初始化","创建平台管理员",s.id,"最高权限账号已初始化；未记录密码或哈希");
     }
     @Transactional public Map<String,Object> create(Actor actor,Map<String,Object> body){actor.requireOfficial();actor.roles("admin");Inputs in=new Inputs(body,"username","name","role","password");return insert(in.text("username",3,64),in.text("name",2,60),in.text("role",1,24),in.secret("password",8,72),actor.name(),Actor.OFFICIAL);}
     @Transactional public Map<String,Object> bootstrap(String username,String name,String password){require(db.adminCount()==0,409,"管理员已存在，请通过已有管理员创建员工");return insert(username,name,"admin",password,"本机初始化",Actor.OFFICIAL);}
     String createOwner(String clubId,Inputs in){
         String username=in.text("username",3,64);
-        require(!username.equalsIgnoreCase("norman_app_manager"),400,"请更换登录名");
+        require(!username.equalsIgnoreCase(MANAGER_USERNAME)&&!username.equalsIgnoreCase(LEGACY_MANAGER_USERNAME),400,"请更换登录名");
         return (String)insert(username,in.text("ownerName",2,60),"admin",in.secret("password",8,72),"俱乐部入驻",clubId).get("id");
     }
     private Map<String,Object> insert(String username,String name,String role,String password,String actor,String clubId){
