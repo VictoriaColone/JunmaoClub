@@ -14,6 +14,12 @@
 
 当前构建的中文品牌为「君茂竞技」，英文为 Junmao Esports。用户 H5、微信小程序和 PC 管理后台共用当前品牌。微信公众平台登记名称在该平台独立管理。
 
+## 2026-12-21 · 1.0.2 修复用户端新增游戏图标加载
+
+- 修复 `apps/mobile/src/services/game-icons.ts` 与 `apps/mobile/src/components/GameIcon.vue`：
+  - H5 端将相对路径 `/api/v1/catalog/games/{id}/icon` 转为完整同源 URL，避免 `uni-image` 按静态资源相对路径解析失败；
+  - 小程序端增加与 `EscortAvatar.vue` 一致的 `@error` 兜底恢复逻辑：原生 `<image>` 直连失败时通过 `uni.request`（携带 `X-Session-Audience`、`X-Client-Type` 并校验 PNG 魔数）拉取并转为 Base64 缓存渲染，同时加载失败回退至 `✦` 占位而非空白。
+
 ## 2026-12-21 · 1.0.2 官方工作站更名与黑金尊享主题色系
 
 - `apps/admin/src/App.vue` 将官方入口标题 `workspaceTitle` 由「官方管理后台」改为 **「官方工作站」**（同步覆盖浏览器标签标题、登录页标题、侧栏副标题、顶部面包屑与页脚），并在官方入口为根节点附加 `official-theme` 类名。
