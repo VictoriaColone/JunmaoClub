@@ -70,3 +70,135 @@ body,.main-shell{background:var(--club-bg)}.sidebar{background:#151922;border-co
   .quick-actions.with-clubs{flex-wrap:wrap}
   .quick-actions.with-clubs>button{min-width:30%}
 }
+
+/* Official Workstation: Black & Champagne Gold theme (club admin remains default dark lime). */
+html.dark.official-theme:root {
+  --club-bg: #0f0e0d;
+  --club-surface: #181614;
+  --club-raised: #221f1c;
+  --club-border: #302b24;
+  --club-text: #f4efe6;
+  --club-secondary: #b8ae9e;
+  --club-muted: #847a6b;
+  --club-primary: #f0c975;
+  --club-primary-hover: #f8da96;
+  --club-purple: #e0b464;
+  --club-purple-bg: #e0b46416;
+  --club-green-bg: #f0c97514;
+  --el-color-primary: #f0c975;
+  --el-color-primary-light-3: #f8da96;
+  --el-color-primary-light-5: #d9b466;
+  --el-color-primary-light-7: #665430;
+  --el-color-primary-light-8: #423721;
+  --el-color-primary-light-9: #2c2518;
+  --el-color-primary-dark-2: #d8b15e;
+  --el-bg-color: #181614;
+  --el-bg-color-page: #0f0e0d;
+  --el-bg-color-overlay: #221f1c;
+  --el-fill-color: #26221e;
+  --el-fill-color-light: #221f1c;
+  --el-fill-color-lighter: #1f1c19;
+  --el-fill-color-extra-light: #1b1815;
+  --el-fill-color-blank: #181614;
+  --el-fill-color-dark: #2f2a24;
+  --el-text-color-primary: #f4efe6;
+  --el-text-color-regular: #c8bfb0;
+  --el-text-color-secondary: #9d9384;
+  --el-text-color-placeholder: #756c5f;
+  --el-text-color-disabled: #5c5449;
+  --el-border-color: #3a342b;
+  --el-border-color-light: #302b24;
+  --el-border-color-lighter: #29251f;
+  --el-border-color-extra-light: #231f1a;
+  --el-border-color-dark: #4a4236;
+  --el-disabled-bg-color: #211e1a;
+}
+html.dark.official-theme .sidebar { background: #141210; }
+html.dark.official-theme .top-header { background: #13110f; }
+html.dark.official-theme .sidebar nav > button.active { background: var(--club-primary); color: #1c1507; }
+html.dark.official-theme .active .nav-count { background: #d8b15e; color: #1c1507; }
+html.dark.official-theme .nav-count { background: #2c2721; color: #c8bfb0; }
+html.dark.official-theme .staff-avatar,
+html.dark.official-theme .header-avatar,
+html.dark.official-theme .staff-role-option .staff-avatar { background: #f0c9751f; color: #f0c975; }
+html.dark.official-theme .staff-card strong { color: #ece5d8; }
+html.dark.official-theme .breadcrumb strong { color: #dfd7c9; }
+html.dark.official-theme .revenue-card { background: linear-gradient(120deg, #f0c97512, var(--club-surface)); border-color: #f0c97538; }
+html.dark.official-theme .stat-icon.green,
+html.dark.official-theme .quick-action-icon,
+html.dark.official-theme .green-chip { color: #f0c975; }
+html.dark.official-theme .green-chip i,
+html.dark.official-theme .dashboard-footer i { background: #f0c975; }
+html.dark.official-theme .stat-value > span { color: #f0c975; }
+html.dark.official-theme .quick-actions > button,
+html.dark.official-theme .panel-footnote { background: #141210; }
+html.dark.official-theme .quick-actions > button:hover { background: var(--club-raised); border-color: #544939; }
+html.dark.official-theme .quick-actions strong { color: #ebe4d7; }
+html.dark.official-theme .panel-heading h2,
+html.dark.official-theme h2 { color: #f1ebe0; }
+html.dark.official-theme .chart-legend strong { color: #f6dfad; }
+html.dark.official-theme .el-button {
+  --el-button-text-color: #cfc5b4;
+  --el-button-bg-color: #221f1c;
+  --el-button-border-color: #3e372d;
+  --el-button-hover-bg-color: #2c2721;
+  --el-button-hover-text-color: #f4efe6;
+  --el-button-hover-border-color: #5c5141;
+  --el-button-active-bg-color: #352f27;
+  --el-button-active-border-color: #70624d;
+  --el-button-active-text-color: #fff;
+}
+html.dark.official-theme .el-button--primary:not(.is-link):not(.is-text) {
+  --el-button-text-color: #1c1507;
+  --el-button-bg-color: #f0c975;
+  --el-button-border-color: #f0c975;
+  --el-button-hover-text-color: #1c1507;
+  --el-button-hover-bg-color: #f8da96;
+  --el-button-hover-border-color: #f8da96;
+  --el-button-active-text-color: #1c1507;
+  --el-button-active-bg-color: #d8b15e;
+  --el-button-disabled-text-color: #857350;
+  --el-button-disabled-bg-color: #362e1e;
+  --el-button-disabled-border-color: #362e1e;
+}
+html.dark.official-theme .el-table {
+  --el-table-header-bg-color: #1e1b18;
+  --el-table-bg-color: #181614;
+  --el-table-tr-bg-color: #181614;
+  --el-table-row-hover-bg-color: #26221d;
+  --el-table-text-color: #c0b7a8;
+  --el-table-header-text-color: #958a7a;
+  --el-table-border-color: #2e2922;
+}
+html.dark.official-theme .table-tabs > button > span { background: #2c2721; color: #9c9283; }
+html.dark.official-theme .table-tabs > button.active > span { background: var(--club-green-bg); color: #f0c975; }
+html.dark.official-theme .el-input__wrapper,
+html.dark.official-theme .el-select__wrapper,
+html.dark.official-theme .el-textarea__inner {
+  background: #13110f;
+  box-shadow: 0 0 0 1px #3a342b inset !important;
+}
+html.dark.official-theme .el-input__wrapper:hover,
+html.dark.official-theme .el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px #5c5141 inset !important;
+}
+html.dark.official-theme .el-input__wrapper.is-focus,
+html.dark.official-theme .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px #f0c975 inset !important;
+}
+html.dark.official-theme .el-input__inner { color: #ece5d8; }
+html.dark.official-theme .el-input__inner::placeholder { color: #756c5f; }
+html.dark.official-theme .el-pagination.is-background .el-pager li.is-active { color: #1c1507; }
+html.dark.official-theme .el-dialog,
+html.dark.official-theme .el-message-box { border-color: #463d30 !important; }
+html.dark.official-theme .dialog-order-summary { border-color: #f0c97530; }
+html.dark.official-theme .dialog-order-summary > span { color: #f2dfb3; }
+html.dark.official-theme .dialog-order-summary > strong { color: #b5a37e; }
+html.dark.official-theme .staff-role-option { border-color: #3d362c; }
+html.dark.official-theme .staff-role-option.selected { border-color: #f0c97566; background: #f0c97514; }
+html.dark.official-theme .drawer-note { background: #13110f; }
+html.dark.official-theme .activity-dot.dot-1 { color: #f0c975; background: #f0c97514; border-color: #f0c97528; }
+html.dark.official-theme ::-webkit-scrollbar-thumb { background: #4a4134; }
+@media (hover: none) {
+  html.dark.official-theme .quick-actions > button:hover { background: #141210; border-color: var(--club-border); }
+}

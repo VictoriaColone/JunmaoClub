@@ -21,6 +21,7 @@ const authReady=ref(false);
 const base=import.meta.env.BASE_URL||'/admin/';
 const officialRoute=location.pathname===base+'official';
 const workspaceTitle=officialRoute?'官方工作站':'俱乐部管理后台';
+document.documentElement.classList.toggle('official-theme',officialRoute);
 document.title=workspaceTitle+' · '+CLUB_NAME;
 const platform=computed(()=>officialRoute&&staff.session?.official===true&&staff.session.role==='admin');
 const nav=[{id:'dashboard',label:'概览看板',icon:Grid},{id:'orders',label:'订单管理',icon:Tickets},{id:'products',label:'商品管理',icon:Goods},{id:'banners',label:'俱乐部广告位管理',icon:Picture},{id:'players',label:'打手管理',icon:UserFilled},{id:'users',label:'成员管理',icon:User},{id:'refunds',label:'退款售后',icon:Service},{id:'withdrawals',label:'收益管理',icon:CreditCard},{id:'ranking',label:'广告位管理',icon:Sort},{id:'clubs',label:'俱乐部管理',icon:Grid},{id:'platform',label:'平台管理',icon:Setting},{id:'switches',label:'开关管理',icon:Operation}];
