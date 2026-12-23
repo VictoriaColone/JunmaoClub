@@ -379,7 +379,7 @@
     "/v1/admin/clubs/reports/{section}": {
       "get": {
         "summary": "平台查询打手、订单或收益列表",
-        "description": "仅限官方管理员。打手列表按店铺与成员去重，打手列表只接受 all 来源。每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围。收益报表可按俱乐部及上海自然日截止日期筛选已完成订单。",
+        "description": "仅限官方管理员。打手列表按店铺与成员去重，打手列表只接受 all 来源。每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围。订单列表按下单日期筛选，收益报表按完成日期筛选。打手列表不支持日期筛选。",
         "security": [
           {
             "StaffCookie": []
@@ -416,10 +416,13 @@
             "required": false,
             "in": "query"
           },
+          { "name": "startDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "起始日，按北京时间含当天，省略时不限起点。" },
+          { "name": "endDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "结束日，按北京时间含当天，不得早于起始日，省略时不限终点。" },
           {
             "name": "cutoffDate",
             "schema": { "type": "string", "format": "date" },
-            "description": "仅收益报表支持。按订单完成时间筛选，上海时间截止到所选日期当天结束。",
+            "deprecated": true,
+            "description": "兼容旧版官方收益报表的结束日，不能与 endDate 同传。",
             "required": false,
             "in": "query"
           },
@@ -498,7 +501,7 @@
     "/v1/admin/wallet/revenue": {
       "get": {
         "summary": "查询本店收益明细",
-        "description": "本店管理员、财务和只读员工按登录身份查看本俱乐部收益明细。第三方俱乐部不返回平台收益或平台抽佣比例。每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围。",
+        "description": "本店管理员、财务和只读员工按登录身份查看本俱乐部收益明细。第三方俱乐部不返回平台收益或平台抽佣比例。每页 20 条。金额单位为分，收益汇总覆盖整个筛选范围，按订单完成日期筛选。",
         "security": [
           {
             "StaffCookie": []
@@ -513,6 +516,8 @@
             "required": true,
             "in": "header"
           },
+          { "name": "startDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "起始日，按北京时间含当天，省略时不限起点。" },
+          { "name": "endDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "结束日，按北京时间含当天，不得早于起始日，省略时不限终点。" },
           {
             "name": "q",
             "schema": {
@@ -3242,6 +3247,44 @@
         },
         "description": "接单状态由平台控制。用户仅可查询状态；该旧写入口对已登录调用始终返回403，管理员使用 PATCH /v1/admin/players/{id}。",
         "deprecated": true
+      }
+    },
+    "/v1/admin/orders": {
+      "get": {
+        "summary": "分页查询本俱乐部订单及各状态笔数",
+        "description": "俱乐部范围取自员工会话。按下单日期、类型、游戏和关键词筛选后统计各状态笔数，再按状态分页。按下单时间、订单号倒序排列。",
+        "security": [{ "StaffCookie": [] }],
+        "parameters": [
+          { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "const": "staff" } },
+          { "name": "startDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "起始日，按北京时间含当天，省略时不限起点。" },
+          { "name": "endDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "结束日，按北京时间含当天，不得早于起始日，省略时不限终点。" },
+          { "name": "query", "in": "query", "schema": { "type": "string", "maxLength": 100 }, "description": "订单号、下单用户、成员或游戏名" },
+          { "name": "gameId", "in": "query", "schema": { "type": "string" } },
+          { "name": "serviceType", "in": "query", "schema": { "enum": ["all","hourly","escort"] } },
+          { "name": "status", "in": "query", "schema": { "enum": ["all","unpaid","waiting","accepted","serving","confirming","completed","cancelled"] } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 8 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "counts 含 all 和各非零状态笔数。totalCount 为选中状态的总数，items 沿用员工订单视图。",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Envelope" },
+              { "type": "object", "required": ["data"], "properties": { "data": {
+                "type": "object", "required": ["counts","totalCount","page","pageSize","items"],
+                "properties": {
+                  "counts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+                  "totalCount": { "type": "integer", "minimum": 0 },
+                  "page": { "type": "integer" }, "pageSize": { "type": "integer" },
+                  "items": { "type": "array", "items": { "type": "object" } }
+                }
+              } } }
+            ] } } }
+          },
+          "400": { "description": "筛选条件或分页无效" },
+          "401": { "description": "请先登录" },
+          "403": { "description": "需要关联俱乐部的员工会话" }
+        }
       }
     },
     "/v1/orders": {
@@ -10341,10 +10384,12 @@
     "/v1/admin/wallet/overview": {
       "get": {
         "summary": "本店管理员、财务和只读员工查看俱乐部及成员收益",
-        "description": "只读，按后台会话的 clubId 限定范围。俱乐部已结、待结、成员报酬和俱乐部余额使用所属订单快照及结算记录，自营俱乐部满足结算条件时自动记账。成员提现由本店管理员或财务独立处理。金额单位为分。",
+        "description": "只读，按后台会话的 clubId 限定范围。俱乐部已结、待结、成员报酬和俱乐部收益使用所属订单快照及结算记录，自营俱乐部满足结算条件时自动记账。按订单完成日期筛选汇总、来源与成员明细，反映相应报酬当前的资金状态。提现审批单独处理。金额单位为分。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
           { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "const": "staff" } },
+          { "name": "startDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "起始日，按北京时间含当天，省略时不限起点。" },
+          { "name": "endDate", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "结束日，按北京时间含当天，不得早于起始日，省略时不限终点。" },
           { "name": "page", "in": "query", "description": "成员明细页码，每页 20 条", "schema": { "type": "integer", "minimum": 1, "default": 1 } }
         ],
         "responses": {
@@ -10355,9 +10400,9 @@
               { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/WalletFinanceOverview" } } }
             ] } } }
           },
-          "400": { "description": "页码无效" },
+          "400": { "description": "日期或页码无效" },
           "401": { "description": "请先登录" },
-          "403": { "description": "需要管理员或财务权限" }
+          "403": { "description": "需要管理员、财务或只读权限" }
         }
       }
     },

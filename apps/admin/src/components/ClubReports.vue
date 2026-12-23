@@ -7,6 +7,8 @@ import {ApiError, money, requestKey, statusLabels, time, type ClubReport, type C
   type ClubBatchSettlementInput, type ClubBatchSettlementOrder} from '@stellar/core';
 import {api,useStaff} from '../store';
 import {canManuallySettleRevenue,isSelfOperatedRevenue,revenueRateLabel,revenueSettlementLabel} from '../club-revenue';
+import type {ReportDates} from '@stellar/core';
+import ReportDateFilter from './ReportDateFilter.vue';
 import VirtualSettlementDesk from './VirtualSettlementDesk.vue';
 
 const props=defineProps<{section:ClubReportSection; clubs?:OperatingClub[]; own?:boolean; showPlatformProfit?:boolean}>();
@@ -15,7 +17,7 @@ const staff=useStaff();
 const clubId=defineModel<string>('clubId',{default:''});
 const source=ref<ClubReportFilters['source']>('all');
 const search=ref('');
-const cutoffDate=ref('');
+const dates=defineModel<ReportDates>('dates',{default:()=>({})});
 const data=ref<ClubReport>();
 const totals=computed(()=>data.value?.totals);
 const loading=ref(false),error=ref('');
@@ -29,7 +31,7 @@ const prices=computed(()=>{
   }
   const order=totals.value?.amount==null&&data.value?.totalCount
     ? ['orderNet','订单净额'] as const : ['amount','订单金额'] as const;
-  return [order,['memberCost','陪玩报酬'],['clubProfit','俱乐部余额']] as const;
+  return [order,['memberCost','陪玩报酬'],['clubProfit','俱乐部收益']] as const;
 });
 const primaryMetric=computed(()=>props.showPlatformProfit?'platformProfit':'clubProfit');
 const empty=computed(()=>isPlayers.value?'暂无符合条件的打手':isRevenue.value?'暂无已完成且核实付款的订单':'暂无符合条件的订单');
@@ -41,12 +43,13 @@ let settlementRevision=0;
 const canSettle=computed(()=>isRevenue.value&&props.showPlatformProfit&&!props.own&&staff.session?.official&&staff.session.role==='admin');
 const maxBatchOrders=100;
 const selectedOrders=ref(new Map<string,number>());
-const batchScopeReady=computed(()=>canSettle.value&&!!clubId.value&&/^\d{4}-\d{2}-\d{2}$/.test(cutoffDate.value));
-const cutoffEnd=computed(()=>Date.parse(cutoffDate.value+'T00:00:00+08:00')+86_400_000);
+const batchScopeReady=computed(()=>canSettle.value&&!!clubId.value&&!!dates.value.startDate&&!!dates.value.endDate);
+const rangeStart=computed(()=>Date.parse(dates.value.startDate+'T00:00:00+08:00'));
+const rangeEnd=computed(()=>Date.parse(dates.value.endDate+'T00:00:00+08:00')+86_400_000);
 const selectedTotal=computed(()=>Array.from(selectedOrders.value.values()).reduce((sum,value)=>sum+value,0));
 function eligibleForBatch(row:ClubReportRow){
   return batchScopeReady.value&&row.clubId===clubId.value&&!!row.orderId&&!pendingOrder(row.orderId)&&canManuallySettleRevenue(row)&&
-    (row.finishedAt??Infinity)<cutoffEnd.value;
+    row.finishedAt!=null&&row.finishedAt>=rangeStart.value&&row.finishedAt<rangeEnd.value;
 }
 const selectablePage=computed(()=>(data.value?.items??[]).filter(eligibleForBatch));
 const selectedOnPage=computed(()=>selectablePage.value.filter(row=>selectedOrders.value.has(row.orderId!)).length);
@@ -76,13 +79,13 @@ function reconcileSelection(rows:ClubReportRow[]){
   }
   if(changed)ElMessage.warning('部分订单的待结金额或状态已变化，已取消选择。');
 }
-type BatchDraft={clubName:string;total:number;input:ClubBatchSettlementInput};
+type BatchDraft={clubName:string;startDate:string;total:number;input:ClubBatchSettlementInput};
 const batchDraft=ref<BatchDraft>();
 // Preserve the exact payload after an uncertain response so a retry can only register the original transfer.
 const pendingBatch=ref<BatchDraft>();
 const retryingBatch=computed(()=>!!batchDraft.value&&batchDraft.value.input.requestId===pendingBatch.value?.input.requestId);
 const settlementContext=computed(()=>batchDraft.value?{
-  clubName:batchDraft.value.clubName,label:`截止 ${batchDraft.value.input.cutoffDate}（上海时间，含当日） · ${batchDraft.value.input.orders.length} 笔订单`,amount:batchDraft.value.total
+  clubName:batchDraft.value.clubName,label:`完成日期 ${batchDraft.value.startDate} 至 ${batchDraft.value.input.cutoffDate}（北京时间） · ${batchDraft.value.input.orders.length} 笔订单`,amount:batchDraft.value.total
 }:settlementRow.value?{clubName:settlementRow.value.clubName,label:settlementRow.value.orderId,amount:settlementRow.value.clubUnsettled}:null);
 const channelOpen=ref(false);
 const hasPayee=computed(()=>{
@@ -104,7 +107,8 @@ async function openBatch(){
   if(!club){ElMessage.warning('请先选择待结算俱乐部');return;}
   const orders:ClubBatchSettlementOrder[]=Array.from(selectedOrders.value,([orderId,amount])=>({orderId,amount}));
   clearSettlement();
-  batchDraft.value={clubName:club.name,total:selectedTotal.value,input:{clubId:club.id,cutoffDate:cutoffDate.value,
+  batchDraft.value={clubName:club.name,startDate:dates.value.startDate!,total:selectedTotal.value,
+    input:{clubId:club.id,cutoffDate:dates.value.endDate!,
     orders,requestId:globalThis.crypto?.randomUUID?.()??requestKey()}};
   await openPayout(club.id);
 }
@@ -177,7 +181,7 @@ async function load(){
   error.value='';
   try{
     const next=await api.clubReport(props.section,{clubId:clubId.value,page:page.value,
-      source:isPlayers.value?'all':source.value,q:search.value,cutoffDate:canSettle.value?cutoffDate.value||undefined:undefined},props.own);
+      source:isPlayers.value?'all':source.value,q:search.value,...dates.value},props.own);
     if(!current())return;
     if(!next.items.length&&page.value>1){paginate(Math.max(1,Math.ceil(next.totalCount/next.pageSize)));return;}
     data.value=next;
@@ -206,8 +210,8 @@ function reset(debounce=false){
 function refreshVisible(){
   if(!document.hidden&&!loading.value)void load();
 }
-watch(()=>props.section,()=>{search.value='';source.value='all';});
-watch([()=>props.section,clubId,source,search,()=>staff.session,cutoffDate],(next,last)=>{
+watch(()=>props.section,()=>{search.value='';source.value='all';dates.value={};});
+watch([()=>props.section,clubId,source,search,()=>staff.session,dates],(next,last)=>{
   if(next[0]!==last[0]||next[1]!==last[1]||next[4]!==last[4]||next[5]!==last[5])selectedOrders.value.clear();
   if(next[4]!==last[4]){settlementOpen.value=false;clearSettlement();pendingBatch.value=undefined;}
   reset(next[3]!==last[3]&&!!next[3]&&next[0]===last[0]);
@@ -240,11 +244,10 @@ onUnmounted(()=>{
       <el-select v-if="!isPlayers" v-model="source" class="report-source" aria-label="筛选来源">
         <el-option label="全部来源" value="all"/><el-option label="H5" value="h5"/><el-option label="小程序" value="mini"/>
       </el-select>
-      <label v-if="canSettle" class="cutoff-date">
-        <span>截止日期（上海，含当日）</span>
-        <input v-model="cutoffDate" type="date" aria-label="结算截止日期（上海时间，含当日）"/>
-      </label>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <div class="report-actions">
+        <ReportDateFilter v-if="!own&&!isPlayers" v-model="dates" :label="isRevenue?'完成日期':'下单日期'"/>
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </div>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
     <div v-if="totals" class="panel report-summary">
@@ -260,7 +263,7 @@ onUnmounted(()=>{
       <div v-if="canSettle" class="batch-toolbar">
         <div class="batch-summary">
           <strong>已选 {{selectedOrders.size}} 笔 · 合计 <b>{{amount(selectedTotal)}}</b></strong>
-          <span class="cell-sub">{{batchScopeReady?'可跨页勾选待付款的合作订单，每批最多 100 笔。':'选择一个俱乐部和截止日期后，可勾选符合付款条件的合作订单。'}}</span>
+          <span class="cell-sub">{{batchScopeReady?'可跨页勾选待付款的合作订单，每批最多 100 笔。':'选择一个俱乐部和完成日期范围后，可勾选符合付款条件的合作订单。'}}</span>
         </div>
         <div class="batch-tools">
           <el-button :disabled="!selectedOrders.size||settling" @click="selectedOrders.clear()">清空选择</el-button>
@@ -368,13 +371,11 @@ onUnmounted(()=>{
 <style scoped>
 .club-report{display:grid;gap:14px;min-width:0;font-variant-numeric:tabular-nums}
 .report-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px}
-.club-scope{flex:0 1 230px}
-.report-keywords{flex:1 1 232px;min-width:0}
-.report-source{flex:0 1 132px}
+.club-scope{flex:0 1 200px}
+.report-keywords{flex:1 1 212px;min-width:0}
+.report-source{flex:0 1 120px}
+.report-actions{display:flex;align-items:center;gap:10px;margin-left:auto}
 .report-toolbar :deep(.el-select__wrapper),.report-toolbar :deep(.el-input__wrapper),.report-toolbar .el-button{min-height:44px;font-size:13px}
-.cutoff-date{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--club-secondary)}
-.cutoff-date input{min-height:44px;padding:8px 10px;border:1px solid var(--club-border);border-radius:7px;color:var(--club-text);background:var(--club-raised);color-scheme:dark;font:inherit}
-.cutoff-date input:focus-visible{outline:2px solid var(--club-primary);outline-offset:2px}
 .report-summary{padding:18px}
 .report-summary dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));margin:0;gap:18px 12px}
 .report-summary dt,.report-summary p{font-size:13px;line-height:1.6;color:var(--club-secondary)}
@@ -409,6 +410,8 @@ onUnmounted(()=>{
 @media(max-width:720px){
   .club-scope,.report-keywords{flex-basis:100%}
   .report-source{flex:1 1 126px}
+  .report-actions{display:contents}
+  .report-actions .report-date{order:1;flex-basis:100%}
   .report-summary dl.with-platform{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 </style>

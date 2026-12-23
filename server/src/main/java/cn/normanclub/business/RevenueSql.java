@@ -4,6 +4,15 @@ package cn.normanclub.business;
 public final class RevenueSql {
     private RevenueSql() {}
 
+    public static final String CREATED_RANGE = """
+         AND (#{dates.fromInclusive} IS NULL OR o.created_at >= #{dates.fromInclusive})
+         AND (#{dates.untilExclusive} IS NULL OR o.created_at < #{dates.untilExclusive})
+        """;
+    public static final String FINISHED_RANGE = """
+         AND (#{dates.fromInclusive} IS NULL OR o.finished_at >= #{dates.fromInclusive})
+         AND (#{dates.untilExclusive} IS NULL OR o.finished_at < #{dates.untilExclusive})
+        """;
+
     // Left join for unpaid orders and old income rows. Only the actual, matched capture has a source.
     public static final String PAYMENT = """
          LEFT JOIN payment_attempt p ON p.id=o.payment_id AND p.order_id=o.id AND p.user_id=o.boss_id

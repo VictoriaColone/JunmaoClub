@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ArrowDown, ArrowUp, Refresh } from '@element-plus/icons-vue';
-import { ApiError, money, type AdminWalletOverview } from '@stellar/core';
+import { ApiError, money, type AdminWalletOverview, type ReportDates } from '@stellar/core';
 import { api, useStaff } from '../store';
+import ReportDateFilter from './ReportDateFilter.vue';
 import WithdrawalDesk from './WithdrawalDesk.vue';
 import ClubReports from './ClubReports.vue';
 
@@ -19,6 +20,7 @@ const statuses = [
   { key: 'withdrawn', label: '已提现' },
 ] as const;
 const active = ref<(typeof sections.value)[number]['id']>('platform');
+const dates = ref<ReportDates>({});
 const overview = ref<AdminWalletOverview | null>(null);
 const loading = ref(false);
 const loadError = ref('');
@@ -57,7 +59,7 @@ async function load(page = overview.value?.members.page ?? 1) {
   loading.value = true;
   loadError.value = '';
   try {
-    const result = await api.adminWalletOverview(page);
+    const result = await api.adminWalletOverview(page,dates.value);
     if (current()) overview.value = result;
   } catch (error) {
     if (!current()) return;
@@ -72,6 +74,11 @@ function refreshWhenVisible() {
   if (!document.hidden && !loading.value) void load();
 }
 
+watch(dates, () => {
+  overview.value = null;
+  void load(1);
+});
+
 watch(() => staff.session, () => {
   version++;
   overview.value = null;
@@ -80,7 +87,7 @@ watch(() => staff.session, () => {
   loading.value = false;
   revenueOpen.value = false;
   withdrawalsOpen.value = false;
-  void load(1);
+  dates.value = {};
 });
 
 onMounted(() => {
@@ -107,6 +114,7 @@ onUnmounted(() => {
           <span v-if="section.id==='members'&&pendingCount" class="todo-badge">{{pendingCount}}</span>
         </button>
       </nav>
+      <ReportDateFilter v-model="dates" label="完成日期" />
       <el-button :icon="Refresh" :loading="loading" @click="load()">刷新收益</el-button>
     </div>
 
@@ -121,7 +129,7 @@ onUnmounted(() => {
               <dt>{{showNet?'订单净额':'订单总金额'}}</dt>
               <dd>{{amount(showNet?overview.platform.orderNet:overview.platform.amount??0)}}</dd>
             </div>
-            <div class="wallet-primary"><dt>俱乐部余额</dt><dd>{{amount(overview.platform.profit)}}</dd></div>
+            <div class="wallet-primary"><dt>俱乐部收益</dt><dd>{{amount(overview.platform.profit)}}</dd></div>
             <div><dt>陪玩报酬</dt><dd>{{amount(overview.platform.memberCost)}}</dd></div>
           </dl>
           <dl v-if="overview.platform.clubReceivable!=null" class="wallet-metrics receipt-metrics">
@@ -143,7 +151,7 @@ onUnmounted(() => {
               <td>{{amount(row.memberCost)}}</td>
             </tr></tbody>
           </table>
-          <p class="wallet-note">俱乐部应收为订单净额扣除约定平台分佣后的服务报酬，俱乐部余额另扣除陪玩报酬。自营订单满足结算条件后自动记为已收，合作订单按实际付款记录确认。俱乐部与陪玩的结算独立办理。</p>
+          <p class="wallet-note">俱乐部应收为订单净额扣除约定平台分佣后的服务报酬，俱乐部收益为应收扣除陪玩报酬后的金额。自营订单满足结算条件后自动记为已收，合作订单按实际付款记录确认。俱乐部与陪玩的结算独立办理。</p>
         </div>
 
         <div class="panel wallet-disclosure">
@@ -151,7 +159,7 @@ onUnmounted(() => {
             订单收益明细 <el-icon><component :is="revenueOpen?ArrowUp:ArrowDown"/></el-icon>
           </button>
           <div v-show="revenueOpen" id="wallet-revenue-details" class="wallet-disclosure-body">
-            <ClubReports v-if="revenueOpen" section="revenue" own @expired="emit('expired')"/>
+            <ClubReports v-if="revenueOpen" section="revenue" own :dates="dates" @expired="emit('expired')"/>
           </div>
         </div>
       </template>
@@ -170,7 +178,7 @@ onUnmounted(() => {
                 <th scope="row">{{row.label}}</th><td v-for="{key} in statuses" :key="key">{{amount(row[key])}}</td>
               </tr></tbody>
             </table>
-            <p class="wallet-note">余额包含待解冻报酬。H5 订单完成且核实实付后可提现，虚拟支付订单经渠道足额结算核验后可提现。俱乐部可用自有资金向陪玩付款，独立办理提现。</p>
+            <p class="wallet-note"><template v-if="dates.startDate">仅统计所选期间完成的订单，提现审批仍显示全部申请。</template>余额包含待解冻报酬。H5 订单完成且核实实付后可提现，虚拟支付订单经渠道足额结算核验后可提现。俱乐部可用自有资金向陪玩付款，独立办理提现。</p>
           </div>
 
           <section class="panel wallet-member-table" aria-labelledby="wallet-member-heading">
@@ -211,9 +219,9 @@ onUnmounted(() => {
 
 <style scoped>
 .wallet-overview,.wallet-overview-pane{display:grid;min-width:0;gap:16px}
-.wallet-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:0 16px 0 0}
+.wallet-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:0 16px}
 .wallet-toolbar>.el-button,.wallet-sections>button{min-height:44px}
-.wallet-sections{flex:1 1 auto;border-bottom:0}
+.wallet-sections{flex:1 1 auto;border-bottom:0;padding-inline:0}
 .wallet-sections>button{margin:0}
 .wallet-loading,.wallet-empty{margin:0;padding:20px;color:var(--el-text-color-regular)}
 .wallet-platform{padding:20px}
@@ -240,9 +248,12 @@ onUnmounted(() => {
 @media (hover:hover){.wallet-disclosure>button:hover{background:var(--el-fill-color-lighter)}}
 .wallet-disclosure>button:focus-visible,.wallet-sections>button:focus-visible{outline:2px solid var(--el-color-primary);outline-offset:-3px}
 .wallet-disclosure-body{min-width:0;padding:0 16px 16px}
+@media(max-width:720px){
+  .wallet-toolbar{padding:0 12px 12px;gap:8px}
+  .wallet-toolbar .report-date{order:1;flex-basis:100%}
+  .wallet-sections{gap:14px}
+}
 @media(max-width:560px){
-  .wallet-toolbar{padding-right:10px}
-  .wallet-sections{gap:8px;padding-inline:10px}
   .wallet-platform{padding:12px}
   .wallet-metrics{gap:6px}
   .wallet-metrics>div{padding:8px}

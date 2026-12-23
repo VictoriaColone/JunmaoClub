@@ -1907,6 +1907,23 @@ class ServerIntegrationTest {
         var clubHeaders=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",username,"password",PASSWORD),Map.of()),true);
         String report="/v1/admin/clubs/reports/revenue",settle=report+"/batch-settle";
         LocalDate finishedDate=Instant.ofEpochMilli(orderDb.order(oid).finishedAt).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
+        LocalDate createdDate=Instant.ofEpochMilli(orderDb.order(oid).createdAt).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
+        String placed="?startDate="+createdDate+"&endDate="+createdDate;
+        String completed="?startDate="+finishedDate+"&endDate="+finishedDate;
+        String later="?startDate="+finishedDate.plusDays(1);
+        String clubOrders="/v1/admin/orders",allOrders="/v1/admin/clubs/reports/orders";
+        assertEquals(1,data(request("GET",clubOrders+placed+"&query="+oid,null,clubHeaders)).path("totalCount").asInt());
+        assertEquals(0,data(request("GET",clubOrders+placed+"&query="+oid,null,adminHeaders)).path("totalCount").asInt());
+        assertEquals(403,request("GET",clubOrders+placed,null,bearer(buyer)).statusCode());
+        assertEquals(1,data(request("GET",allOrders+placed+"&q="+oid,null,adminHeaders)).path("totalCount").asInt());
+        assertEquals(0,data(request("GET",allOrders+later+"&q="+oid,null,adminHeaders)).path("totalCount").asInt());
+        assertEquals(1900,data(request("GET",report+completed+"&clubId="+clubId,null,adminHeaders)).path("totals").path("clubProfit").asInt());
+        assertEquals(0,data(request("GET",report+later+"&clubId="+clubId,null,adminHeaders)).path("totalCount").asInt());
+        assertEquals(1900,data(request("GET","/v1/admin/wallet/overview"+completed,null,clubHeaders)).path("platform").path("profit").asInt());
+        assertEquals(0,data(request("GET","/v1/admin/wallet/overview"+later,null,clubHeaders)).path("members").path("totalCount").asInt());
+        assertEquals(0,data(request("GET","/v1/admin/wallet/revenue"+later,null,clubHeaders)).path("totalCount").asInt());
+        for(String endpoint:List.of(clubOrders,allOrders,report,"/v1/admin/wallet/overview","/v1/admin/wallet/revenue"))
+            assertEquals(400,request("GET",endpoint+"?startDate=2026-12-20&endDate=2026-12-19",null,adminHeaders).statusCode(),endpoint);
         String scope="?clubId="+clubId+"&q="+oid+"&cutoffDate=";
         assertEquals(0,data(request("GET",report+scope+finishedDate.minusDays(1),null,adminHeaders)).path("totalCount").asInt());
         var before=data(request("GET",report+scope+finishedDate,null,adminHeaders)).path("items").get(0);

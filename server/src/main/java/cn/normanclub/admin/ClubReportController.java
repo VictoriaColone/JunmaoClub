@@ -9,13 +9,11 @@ import cn.normanclub.business.Rows.Order;
 import cn.normanclub.common.ApiResponse;
 import cn.normanclub.common.ApiException;
 import cn.normanclub.common.Inputs;
+import cn.normanclub.common.ReportDateRange;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
-import java.time.DateTimeException;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +34,6 @@ import static cn.normanclub.common.ApiException.require;
 @Transactional(readOnly=true)
 public class ClubReportController {
     private static final int MAX_BATCH_ORDERS=100;
-    private static final ZoneId REPORT_ZONE=ZoneId.of("Asia/Shanghai");
     private final ClubReportMapper db;
     private final OrderMapper orders;
     private final LedgerMapper ledger;
@@ -50,6 +47,7 @@ public class ClubReportController {
     ApiResponse<?> platform(@AuthenticationPrincipal Actor actor,@PathVariable String section,
             @RequestParam(required=false) String clubId,@RequestParam(defaultValue="") String q,
             @RequestParam(defaultValue="all") String source,@RequestParam(defaultValue="1") int page,
+            @RequestParam(required=false) String startDate,@RequestParam(required=false) String endDate,
             @RequestParam(required=false) String cutoffDate,
             HttpServletRequest request){
         actor.requireOfficial();
@@ -57,20 +55,24 @@ public class ClubReportController {
         require(Set.of("players","orders","revenue").contains(section),404,"报表不存在");
         var scope=clubId==null||clubId.isBlank()?null:Inputs.identifier(clubId);
         require(cutoffDate==null||section.equals("revenue"),400,"仅收益报表支持结算截止日期");
-        Long finishedBefore=cutoffDate==null||cutoffDate.isBlank()?null:finishedBefore(cutoffDate);
-        return ApiResponse.ok(report(section,scope,q,source,page,true,finishedBefore),request);
+        // Older admin bundles send a single revenue cutoff. Never silently mix two upper bounds.
+        require(cutoffDate==null||endDate==null,400,"请只指定一个结束日期");
+        var dates=ReportDateRange.parse(startDate,cutoffDate==null?endDate:cutoffDate);
+        require(!section.equals("players")||dates.equals(ReportDateRange.ALL),400,"打手列表不支持日期筛选");
+        return ApiResponse.ok(report(section,scope,q,source,page,true,dates),request);
     }
 
     @GetMapping("/wallet/revenue")
     ApiResponse<?> ownRevenue(@AuthenticationPrincipal Actor actor,@RequestParam(defaultValue="") String q,
             @RequestParam(defaultValue="all") String source,@RequestParam(defaultValue="1") int page,
+            @RequestParam(required=false) String startDate,@RequestParam(required=false) String endDate,
             @RequestParam(required=false) String cutoffDate,
             HttpServletRequest request){
         actor.roles("admin","finance","viewer");
         // This route never accepts a client-provided scope, even on the official club account.
         require(actor.clubId()!=null&&!actor.clubId().isBlank(),403,"当前账号未关联俱乐部");
         require(cutoffDate==null,400,"仅平台收益报表支持结算截止日期");
-        return ApiResponse.ok(report("revenue",actor.clubId(),q,source,page,false,null),request);
+        return ApiResponse.ok(report("revenue",actor.clubId(),q,source,page,false,ReportDateRange.parse(startDate,endDate)),request);
     }
 
     @RequestMapping(path="/clubs/reports/revenue/{orderId}/settle",method={RequestMethod.POST,RequestMethod.PUT})
@@ -109,7 +111,7 @@ public class ClubReportController {
         var in=new Inputs(body,"clubId","cutoffDate","orders","reference","requestId");
         String clubId=Inputs.identifier(in.text("clubId",1,48));
         String cutoffDate=in.text("cutoffDate",10,10);
-        long cutoff=finishedBefore(cutoffDate);
+        long cutoff=ReportDateRange.parse(null,cutoffDate).untilExclusive();
         String requestId=in.text("requestId",8,80);
         require(requestId.matches("[A-Za-z0-9_-]{8,80}"),400,"批次请求编号无效");
         String reference=paymentReference(in);
@@ -169,15 +171,6 @@ public class ClubReportController {
         return ref.isEmpty()?null:ref;
     }
 
-    private static long finishedBefore(String cutoffDate){
-        require(cutoffDate.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"),400,"结算截止日期须为 YYYY-MM-DD");
-        try{
-            var date=LocalDate.parse(cutoffDate);
-            require(date.getYear()>0,400,"结算截止日期无效");
-            return date.plusDays(1).atStartOfDay(REPORT_ZONE).toInstant().toEpochMilli();
-        }catch(DateTimeException e){throw new ApiException(400,"结算截止日期无效");}
-    }
-
     private static TreeMap<String,Integer> selectedOrders(Object value){
         require(value instanceof List<?> list&&!list.isEmpty()&&list.size()<=MAX_BATCH_ORDERS,400,"每批请选择 1 至 "+MAX_BATCH_ORDERS+" 笔订单");
         var selected=new TreeMap<String,Integer>();
@@ -202,7 +195,7 @@ public class ClubReportController {
 
     private void verifySettlement(Order order,int amount,long now,Long cutoff){
         var filter=new ClubReportMapper.Filter();
-        filter.clubId=order.clubId;filter.orderId=order.id;filter.term="%";filter.source="all";filter.now=now;filter.finishedBefore=cutoff;
+        filter.clubId=order.clubId;filter.orderId=order.id;filter.term="%";filter.source="all";filter.now=now;filter.dates=new ReportDateRange(null,cutoff);
         var candidate=db.settlementCandidate(filter);
         require(candidate!=null,409,"订单尚未完成或原付款未核验："+order.id);
         require(candidate.settlementEligible,409,candidate.settlementBlockReason+"："+order.id);
@@ -230,7 +223,7 @@ public class ClubReportController {
         return batchView(batch);
     }
 
-    private Map<String,Object> report(String section,String clubId,String q,String source,int page,boolean showPlatformProfit,Long finishedBefore){
+    private Map<String,Object> report(String section,String clubId,String q,String source,int page,boolean showPlatformProfit,ReportDateRange dates){
         require(page>0 && Set.of("all","h5","mini").contains(source),400,"请检查页码和收益来源");
         require(!section.equals("players")||source.equals("all"),400,"打手列表不支持收益来源筛选");
         var filter=new ClubReportMapper.Filter();
@@ -238,7 +231,7 @@ public class ClubReportController {
         filter.term=Inputs.like(q);
         filter.source=source;
         filter.now=clock.millis();
-        filter.finishedBefore=finishedBefore;
+        filter.dates=dates;
         filter.size=20;
         filter.offset=(page-1L)*filter.size;
         var result=map("page",page,"pageSize",filter.size);

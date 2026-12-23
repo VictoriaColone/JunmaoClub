@@ -3,6 +3,7 @@ package cn.normanclub.business;
 import java.time.Clock;
 import java.util.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import cn.normanclub.auth.AuthMapper;
 import cn.normanclub.auth.UserIdentityService;
@@ -14,6 +15,7 @@ import static cn.normanclub.common.ApiException.require;
 
 @Service
 public class OrderService {
+    private static final Set<String> STATUSES=Set.of("unpaid","waiting","accepted","serving","confirming","completed","cancelled");
     public static final long AUTO_CONFIRM_DELAY_MS = 3_600_000L;
     private final Crypto crypto;private final PublicOrderPool pool;private final OrderMapper db;private final CatalogMapper catalog;private final CatalogService services;private final AuthMapper users;
     private final LedgerMapper payments;private final LedgerService ledger;private final AuditService audit;private final OrderViews views;private final Clock clock;private final TaskService tasks;
@@ -22,12 +24,42 @@ public class OrderService {
     public OrderService(OrderMapper db,CatalogMapper catalog,CatalogService services,AuthMapper users,LedgerMapper payments,LedgerService ledger,AuditService audit,OrderViews views,Clock clock,TaskService tasks,PublicOrderPool pool,Crypto crypto,UserIdentityService identities,cn.normanclub.wallet.WalletService wallets,PlatformSwitchService switches){this.switches=switches;this.wallets=wallets;this.identities=identities;this.crypto=crypto;this.pool=pool;this.db=db;this.catalog=catalog;this.services=services;this.users=users;this.payments=payments;this.ledger=ledger;this.audit=audit;this.views=views;this.clock=clock;this.tasks=tasks;}
     public void mayRead(Order o,Actor a){if(a.staff())a.requireClub(o.clubId);require(a.staff()||o.bossId.equals(a.id())||db.members(o.id).stream().anyMatch(m->m.playerId.equals(a.playerId()))||("waiting".equals(o.status)&&Objects.equals(o.preferredPlayerId,a.playerId())&&a.playerId()!=null&&catalog.certificate(a.playerId(),o.clubId,o.serviceType,o.gameId)!=null),403,"无权查看该订单");}
     public Map<String,Object> get(Actor a,String id){Order o=db.order(Inputs.identifier(id));require(o!=null,404,"订单不存在");mayRead(o,a);return views.view(o,a);}
+    /** Club management has its own paged read model. The recent-order feed is capped at 500. */
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> adminPage(Actor actor,int page,int pageSize,String status,String type,String game,
+                                        String query,ReportDateRange dates){
+        require(actor.staff()&&actor.clubId()!=null&&!actor.clubId().isBlank(),403,"仅俱乐部管理人员可查询");
+        require(page>=1&&pageSize>=1&&pageSize<=200,400,"请检查页码和每页条数");
+        var filter=new OrderMapper.AdminFilter();
+        filter.clubId=actor.clubId();
+        filter.dates=dates;
+        filter.type=nonAll(type);
+        filter.game=nonAll(game);
+        filter.status=nonAll(status);
+        if(filter.type!=null)CatalogService.type(filter.type);
+        if(filter.game!=null)Inputs.identifier(filter.game);
+        require(filter.status==null||STATUSES.contains(filter.status),400,"订单状态无效");
+        filter.term=query.isBlank()?null:Inputs.like(query.toLowerCase(Locale.ROOT));
+        filter.size=pageSize;
+        filter.offset=(page-1L)*pageSize;
+        var counts=new LinkedHashMap<String,Long>();
+        long total=0;
+        for(var row:db.adminCounts(filter)){
+            counts.put(row.status,row.total);
+            total+=row.total;
+        }
+        counts.put("all",total);
+        long matches=filter.status==null?total:counts.getOrDefault(filter.status,0L);
+        var items=filter.offset>=matches?List.of():views.list(db.adminPage(filter),actor,false,null);
+        return Rows.map("counts",counts,"totalCount",matches,"items",items,"page",page,"pageSize",pageSize);
+    }
+
     public List<Map<String,Object>> list(Actor a,Map<String,String> filter){
         require(Set.of("scope","status","serviceType","gameId","query","refund").containsAll(filter.keySet()),400,"筛选条件不受支持");
         String scope=filter.getOrDefault("scope","mine");require(Set.of("mine","all","hall").contains(scope),400,"订单范围无效");
         String type=nonAll(filter.get("serviceType")),game=nonAll(filter.get("gameId")),status=nonAll(filter.get("status")),refund=nonAll(filter.get("refund"));
         if(type!=null)CatalogService.type(type);if(game!=null)services.requireGame(game);
-        if(status!=null)require(Set.of("unpaid","waiting","accepted","serving","confirming","completed","cancelled").contains(status),400,"订单状态无效");
+        if(status!=null)require(STATUSES.contains(status),400,"订单状态无效");
         if(refund!=null)require(Set.of("none","pending","processing","refunded","rejected").contains(refund),400,"售后状态无效");
         boolean hall=scope.equals("hall"), memberHall=hall&&!a.staff();
         var qualifications=memberHall?catalog.qualifications(a.playerId()):List.<Qualification>of();

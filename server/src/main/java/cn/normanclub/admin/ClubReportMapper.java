@@ -2,6 +2,7 @@ package cn.normanclub.admin;
 
 import cn.normanclub.business.CatalogMapper;
 import cn.normanclub.business.RevenueSql;
+import cn.normanclub.common.ReportDateRange;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
@@ -12,7 +13,7 @@ public interface ClubReportMapper {
     class Filter {
         public String clubId,term,source,orderId;
         public long offset,now;
-        public Long finishedBefore;
+        public ReportDateRange dates=ReportDateRange.ALL;
         public int size;
     }
     class Attribution {
@@ -76,12 +77,13 @@ public interface ClubReportMapper {
              OR c.name LIKE #{term} ESCAPE '!' OR c.club_no LIKE #{term} ESCAPE '!'
              OR o.player_name LIKE #{term} ESCAPE '!' OR o.boss_name LIKE #{term} ESCAPE '!')
         """;
-    @Select("SELECT COUNT(*) " + ORDERS)
+    @Select("SELECT COUNT(*) " + ORDERS + RevenueSql.CREATED_RANGE)
     long orderCount(Filter filter);
     @Select("""
         SELECT o.club_id,c.name club_name,c.club_no,o.id order_id,o.product_title,o.game_name,o.service_type,
           o.boss_name,o.player_name,o.status,o.refund_status,o.amount,o.created_at,o.paid_at,
-        """ + RevenueSql.SOURCE + " AS source " + ORDERS + " ORDER BY o.created_at DESC,o.id DESC LIMIT #{size} OFFSET #{offset}")
+        """ + RevenueSql.SOURCE + " AS source " + ORDERS + RevenueSql.CREATED_RANGE
+        + " ORDER BY o.created_at DESC,o.id DESC LIMIT #{size} OFFSET #{offset}")
     List<OrderRow> orders(Filter filter);
 
     // An inconsistent or missing historical partner rate stays unpriced.
@@ -109,7 +111,7 @@ public interface ClubReportMapper {
         + RevenueSql.VIRTUAL_ALLOCATED + " AS virtual_allocated, "
         + CatalogMapper.PAYOUT_CONFIGURED + " AS payout_configured, "
         + RevenueSql.AUTO_SETTLEMENT_READY + " AS automatic_settled, " + RevenueSql.CLUB_SETTLED + " AS club_settled "
-        + ORDERS + " AND " + RevenueSql.COMPLETED + " AND (#{finishedBefore} IS NULL OR o.finished_at<#{finishedBefore})) income) revenue ";
+        + ORDERS + " AND " + RevenueSql.COMPLETED + RevenueSql.FINISHED_RANGE + ") income) revenue ";
     @Select("""
         SELECT COUNT(*) total_count,COALESCE(SUM(amount),0) amount,COALESCE(SUM(order_net),0) order_net,
           COALESCE(SUM(member_cost),0) member_cost,

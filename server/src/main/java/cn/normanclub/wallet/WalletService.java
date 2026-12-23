@@ -256,10 +256,10 @@ public class WalletService {
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    public Map<String,Object> financeOverview(Actor a,int page){
+    public Map<String,Object> financeOverview(Actor a,int page,ReportDateRange dates){
         a.roles("admin","finance","viewer");
         require(page>=1,400,"页码须大于等于 1");
-        var sources=db.platformSources(a.clubId());
+        var sources=db.platformSources(a.clubId(),dates);
         long amount=sources.stream().mapToLong(row->row.amount).sum();
         long net=sources.stream().mapToLong(row->row.orderNet).sum();
         long cost=sources.stream().mapToLong(row->row.memberCost).sum();
@@ -268,13 +268,13 @@ public class WalletService {
         long clubUnsettled=sources.stream().mapToLong(row->row.clubUnsettled).sum();
         long clubSettled=sources.stream().mapToLong(row->row.clubSettled).sum();
         long unpricedCount=sources.stream().mapToLong(row->row.unpricedCount).sum();
-        var members=db.memberFundTotals(a.clubId());
+        var members=db.memberFundTotals(a.clubId(),dates);
         long offset=(page-1L)*MEMBER_FUNDS_PAGE_SIZE;
-        List<WalletMapper.MemberFunds> items=offset>=members.totalCount?List.of():db.memberFunds(a.clubId(),MEMBER_FUNDS_PAGE_SIZE,offset);
+        List<WalletMapper.MemberFunds> items=offset>=members.totalCount?List.of():db.memberFunds(a.clubId(),dates,MEMBER_FUNDS_PAGE_SIZE,offset);
         return map("platform",map("amount",amount,"orderNet",net,"memberCost",cost,"profit",profit,"clubReceivable",clubReceivable,
                 "clubUnsettled",clubUnsettled,"clubSettled",clubSettled,
                 "unpricedCount",unpricedCount,"sources",sources),
-            "members",map("sources",db.memberSources(a.clubId()),"balance",members.balance,"withdrawing",members.withdrawing,"withdrawn",members.withdrawn,
+            "members",map("sources",db.memberSources(a.clubId(),dates),"balance",members.balance,"withdrawing",members.withdrawing,"withdrawn",members.withdrawn,
                 "items",items,"totalCount",members.totalCount,"page",page,"pageSize",MEMBER_FUNDS_PAGE_SIZE));
     }
 

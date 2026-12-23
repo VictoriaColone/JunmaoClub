@@ -2,6 +2,7 @@ package cn.normanclub.wallet;
 
 import java.util.List;
 import cn.normanclub.business.RevenueSql;
+import cn.normanclub.common.ReportDateRange;
 import org.apache.ibatis.annotations.*;
 
 @Mapper
@@ -124,9 +125,9 @@ public interface WalletMapper {
         + " COALESCE(SUM(GREATEST(COALESCE("+ RevenueSql.CLUB_RECEIVABLE + ",0)-("+RevenueSql.CLUB_SETTLED+"),0)),0) club_unsettled,"
         + " COALESCE(SUM("+RevenueSql.CLUB_SETTLED+"),0) club_settled,COUNT(*)-COUNT("+RevenueSql.PLATFORM_PROFIT+") unpriced_count"
         + " FROM club_order o " + RevenueSql.PAYMENT
-        + " WHERE o.club_id=#{clubId} AND " + RevenueSql.COMPLETED
+        + " WHERE o.club_id=#{clubId} AND " + RevenueSql.COMPLETED + RevenueSql.FINISHED_RANGE
         + " GROUP BY " + RevenueSql.SOURCE)
-    List<PlatformFunds> platformSources(String clubId);
+    List<PlatformFunds> platformSources(@Param("clubId") String clubId,@Param("dates") ReportDateRange dates);
 
     String MEMBER_FUND_AMOUNTS = """
         COALESCE(SUM(CASE WHEN w.fund_mode='virtual_pending' THEN w.amount
@@ -134,17 +135,18 @@ public interface WalletMapper {
         COALESCE(SUM(CASE WHEN w.fund_mode='real' THEN w.frozen ELSE 0 END),0) withdrawing,
         COALESCE(SUM(CASE WHEN w.fund_mode='real' THEN w.paid ELSE 0 END),0) withdrawn
         """;
-    String MEMBER_FUND_FILTER = "WHERE w.fund_mode IN ('real','virtual_pending') AND w.amount>0 AND w.club_id=#{clubId}";
+    String MEMBER_FUND_FILTER = "WHERE w.fund_mode IN ('real','virtual_pending') AND w.amount>0 AND w.club_id=#{clubId}"
+        + RevenueSql.FINISHED_RANGE;
 
-    @Select("SELECT " + MEMBER_FUND_AMOUNTS + ",COUNT(DISTINCT w.player_id) total_count FROM wallet_income w "
+    @Select("SELECT " + MEMBER_FUND_AMOUNTS + ",COUNT(DISTINCT w.player_id) total_count FROM wallet_income w LEFT JOIN club_order o ON o.id=w.order_id "
         + MEMBER_FUND_FILTER)
-    MemberFundTotals memberFundTotals(String clubId);
+    MemberFundTotals memberFundTotals(@Param("clubId") String clubId,@Param("dates") ReportDateRange dates);
 
     String MEMBER_ORIGIN = " FROM wallet_income w LEFT JOIN club_order o ON o.id=w.order_id " + RevenueSql.PAYMENT;
 
     @Select("SELECT " + RevenueSql.SOURCE + " AS source," + MEMBER_FUND_AMOUNTS + MEMBER_ORIGIN
         + MEMBER_FUND_FILTER + " GROUP BY " + RevenueSql.SOURCE)
-    List<SourceFunds> memberSources(String clubId);
+    List<SourceFunds> memberSources(@Param("clubId") String clubId,@Param("dates") ReportDateRange dates);
 
     @Select("SELECT w.player_id,COALESCE(NULLIF(s.name,''),w.player_id) name,"
         + " MAX(CASE WHEN " + RevenueSql.SOURCE + "='h5' THEN 1 ELSE 0 END) has_h5,"
@@ -154,7 +156,8 @@ public interface WalletMapper {
         + MEMBER_FUND_FILTER + """
          GROUP BY w.player_id,s.name ORDER BY balance DESC,w.player_id LIMIT #{limit} OFFSET #{offset}
         """)
-    List<MemberFunds> memberFunds(@Param("clubId") String clubId,@Param("limit") int limit,@Param("offset") long offset);
+    List<MemberFunds> memberFunds(@Param("clubId") String clubId,@Param("dates") ReportDateRange dates,
+                                  @Param("limit") int limit,@Param("offset") long offset);
 
     @Select("""
         SELECT * FROM wechat_virtual_settlement_receipt

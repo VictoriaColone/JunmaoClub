@@ -1,11 +1,16 @@
 import { createMockTransport, ApiError } from './mock';
 import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import { isClubProduct } from './types';
+import type {AdminOrderFilters,AdminOrderPage,ReportDates} from './types';
 import type {SocialCounts,SocialList,SocialPage,ClubBanner,ClubBannerSettings,ClubBannerInput} from './types';
 import type {CatalogClub,ClubFollows,CatalogQuery,ProductPage,HomeRanking,HomeRankingKind,RankingOption} from './types';
 import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,ClubBatchSettlementInput,ClubBatchSettlementResult,OperatingClub,ClubPayout,ClubDefaultCommission,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
 import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, GameInput, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
+function appendDates(params:URLSearchParams,dates:ReportDates){
+  if(dates.startDate)params.set('startDate',dates.startDate);
+  if(dates.endDate)params.set('endDate',dates.endDate);
+}
 export class ClubApi {
   constructor(private transport:Transport=createMockTransport(),public session:Session|null=null){}
   private pendingRequests=new Map<string,string>();
@@ -144,7 +149,7 @@ export class ClubApi {
     const params=new URLSearchParams({page:String(filters.page),source:filters.source});
     if(filters.clubId&&!own)params.set('clubId',filters.clubId);
     if(filters.q.trim())params.set('q',filters.q.trim());
-    if(filters.cutoffDate&&section==='revenue'&&!own)params.set('cutoffDate',filters.cutoffDate);
+    if(section!=='players')appendDates(params,filters);
     return this.request<ClubReport>('GET',path+'?'+params.toString());
   }
   platformSwitches(){return this.request<PlatformSwitches>('GET','/v1/admin/switches');}
@@ -215,7 +220,20 @@ export class ClubApi {
   }
   cancelWithdrawal(id:string){return this.request<Withdrawal>('POST',`/v1/wallet/withdrawals/${id}/cancel`);}
   withdrawals(){return this.request<Withdrawal[]>('GET','/v1/admin/withdrawals');}
-  adminWalletOverview(page=1){return this.request<AdminWalletOverview>('GET',`/v1/admin/wallet/overview?page=${page}`);}
+  adminOrders(filters:AdminOrderFilters,page=1,pageSize=8){
+    const params=new URLSearchParams({page:String(page),pageSize:String(pageSize)});
+    for(const key of ['status','gameId','serviceType'] as const){
+      if(filters[key]!=='all')params.set(key,filters[key]);
+    }
+    if(filters.query.trim())params.set('query',filters.query.trim());
+    appendDates(params,filters);
+    return this.request<AdminOrderPage>('GET','/v1/admin/orders?'+params.toString());
+  }
+  adminWalletOverview(page=1,dates:ReportDates={}){
+    const params=new URLSearchParams({page:String(page)});
+    appendDates(params,dates);
+    return this.request<AdminWalletOverview>('GET','/v1/admin/wallet/overview?'+params.toString());
+  }
   virtualSettlement(){
     return this.request<VirtualSettlementOverview>('GET','/v1/admin/wallet/virtual-settlement');
   }

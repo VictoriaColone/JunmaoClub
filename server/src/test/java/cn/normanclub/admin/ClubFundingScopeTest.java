@@ -4,6 +4,7 @@ import cn.normanclub.business.AuditService;
 import cn.normanclub.business.LedgerMapper;
 import cn.normanclub.business.OrderMapper;
 import cn.normanclub.common.ApiException;
+import cn.normanclub.common.ReportDateRange;
 import cn.normanclub.security.Actor;
 import cn.normanclub.wallet.WalletMapper;
 import java.sql.Connection;
@@ -107,7 +108,7 @@ class ClubFundingScopeTest {
 
                 filter.orderId=null;
                 var totals=reports.totals(filter);
-                var sources=wallets.platformSources("official");
+                var sources=wallets.platformSources("official",ReportDateRange.ALL);
                 assertEquals(5000,totals.clubProfit);
                 assertEquals(29000,totals.clubReceivable);
                 assertEquals(totals.clubReceivable,totals.clubSettled);

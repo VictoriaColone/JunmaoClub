@@ -1,7 +1,10 @@
 package cn.normanclub.admin;
 
 import cn.normanclub.business.LedgerMapper;
+import cn.normanclub.business.OrderService;
 import cn.normanclub.common.ApiException;
+import cn.normanclub.common.ReportDateRange;
+import cn.normanclub.wallet.WalletService;
 import cn.normanclub.security.Actor;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -30,8 +33,80 @@ class ClubBatchSettlementTest {
     private static final Actor ADMIN=new Actor("batch-admin","平台管理员","admin",null,"","staff",false);
     private static final Actor CLUB_ADMIN=new Actor("partner-admin","俱乐部管理员","admin",null,"","staff",false,CLUB);
     @Autowired ClubReportController reports;
+    @Autowired OrderService orders;
+    @Autowired WalletService wallets;
     @Autowired LedgerMapper ledger;
     @Autowired JdbcTemplate db;
+
+    @Test void orderManagementPagesTheEntireClubAndFindsHistoryBeyondTheRecentFeed(){
+        String scope="long-history";
+        club(scope,"711004");
+        var manager=new Actor("history-admin","主管","admin",null,"","staff",false,scope);
+        order("history-first",scope,END-1);
+        db.update("""
+            INSERT INTO club_order(id,club_id,self_operated,platform_bps,boss_id,boss_name,game_id,game_name,region,
+                service_type,task,unit_price,quantity,amount,commission_bps,earnings,status,note,created_at,expires_at)
+            SELECT CONCAT('history-',gen.n),?,FALSE,500,'buyer-history-first','买家','delta','三角洲','国服','escort','',
+                   10000,1,10000,2000,8000,'unpaid','',?,? FROM SYSTEM_RANGE(1,500) AS gen(n)
+            """,scope,END,END+600000);
+        var last=orders.adminPage(manager,6,100,null,null,null,"",ReportDateRange.ALL);
+        assertEquals(501L,last.get("totalCount"));
+        assertEquals("history-first",((Map<?,?>)((List<?>)last.get("items")).getFirst()).get("id"));
+        var history=orders.adminPage(manager,1,8,null,null,null,"",ReportDateRange.parse(DATE,DATE));
+        assertEquals(1L,history.get("totalCount"));
+        assertEquals(1L,((Map<?,?>)history.get("counts")).get("completed"));
+        assertNull(((Map<?,?>)history.get("counts")).get("unpaid"));
+        assertEquals(400,assertThrows(ApiException.class,()->orders.adminPage(manager,1,201,null,null,null,"",ReportDateRange.ALL)).status);
+    }
+
+    @Test void reportsUseShanghaiCreationOrCompletionDaysBeforeCountingAndPaging(){
+        String scope="dated-partner";
+        club(scope,"711003");
+        var manager=new Actor("dates-admin","主管","admin",null,"","staff",false,scope);
+        var request=new MockHttpServletRequest();
+        var dates=ReportDateRange.parse(DATE,DATE);
+        // Each fixture is placed two seconds before completion.
+        order("dated-before",scope,END-86_400_001);
+        order("dated-first",scope,END-86_400_000);
+        order("dated-last",scope,END-1);
+        order("dated-next",scope,END);
+        db.update("UPDATE payment_attempt SET channel='wechat_virtual' WHERE order_id='dated-last'");
+
+        var placed=(Map<?,?>)reports.platform(ADMIN,"orders",scope,"","all",1,DATE,DATE,null,request).data();
+        assertEquals(2L,placed.get("totalCount"));
+        assertEquals(List.of("dated-next","dated-last"),((List<?>)placed.get("items")).stream()
+            .map(ClubReportMapper.OrderRow.class::cast).map(o->o.orderId).toList());
+        var page=orders.adminPage(manager,2,1,"completed","escort","delta","DATED",dates);
+        assertEquals(2L,page.get("totalCount"));
+        assertEquals(2L,((Map<?,?>)page.get("counts")).get("all"));
+        assertEquals("dated-last",((Map<?,?>)((List<?>)page.get("items")).getFirst()).get("id"));
+        assertEquals(0L,orders.adminPage(manager,1,8,"waiting",null,null,"",dates).get("totalCount"));
+
+        var revenue=(Map<?,?>)reports.platform(ADMIN,"revenue",scope,"","all",1,DATE,DATE,null,request).data();
+        var totals=(ClubReportMapper.Totals)revenue.get("totals");
+        assertEquals(2L,totals.totalCount);
+        assertEquals(3000,totals.clubProfit);
+        var own=(Map<?,?>)reports.ownRevenue(manager,"","mini",1,DATE,DATE,null,request).data();
+        assertEquals(1L,own.get("totalCount"));
+        assertEquals("dated-last",((Map<?,?>)((List<?>)own.get("items")).getFirst()).get("orderId"));
+        assertFalse(((Map<?,?>)own.get("totals")).containsKey("platformProfit"));
+        var summary=wallets.financeOverview(manager,1,dates);
+        var platform=(Map<?,?>)summary.get("platform");
+        var members=(Map<?,?>)summary.get("members");
+        assertEquals(totals.clubProfit,platform.get("profit"));
+        assertEquals(20000L,platform.get("amount"));
+        assertEquals(2L,members.get("totalCount"));
+        assertEquals(16000L,members.get("balance"));
+        assertEquals(2,((List<?>)members.get("sources")).size());
+        assertEquals(2,((List<?>)members.get("items")).size());
+        assertEquals(4L,orders.adminPage(manager,1,8,null,null,null,"",ReportDateRange.ALL).get("totalCount"));
+        var throughDate=(Map<?,?>)reports.platform(ADMIN,"revenue",scope,"","all",1,null,DATE,null,request).data();
+        assertEquals(3L,throughDate.get("totalCount"));
+        assertEquals(2L,orders.adminPage(manager,1,8,null,null,null,"",ReportDateRange.parse(DATE,null)).get("totalCount"));
+        assertEquals(400,assertThrows(ApiException.class,()->ReportDateRange.parse("2026-12-19",DATE)).status);
+        assertEquals(400,assertThrows(ApiException.class,()->ReportDateRange.parse("2026-02-29",null)).status);
+        assertEquals(400,assertThrows(ApiException.class,()->reports.platform(ADMIN,"revenue",scope,"","all",1,DATE,DATE,DATE,request)).status);
+    }
 
     @Test void cutoffScopeAndAtomicBatchReceiptAreEnforcedAndRetriesAreIdempotent() throws Exception {
         club(CLUB,"711001");club(OTHER,"711002");
@@ -46,10 +121,10 @@ class ClubBatchSettlementTest {
         db.update("UPDATE payment_attempt SET channel='wechat_virtual' WHERE order_id='virtual-pending'");
 
         var request=new MockHttpServletRequest();
-        assertEquals(403,assertThrows(ApiException.class,()->reports.platform(CLUB_ADMIN,"revenue",CLUB,"","all",1,DATE,request)).status);
-        assertEquals(400,assertThrows(ApiException.class,()->reports.ownRevenue(CLUB_ADMIN,"","all",1,DATE,request)).status);
-        assertEquals(400,assertThrows(ApiException.class,()->reports.platform(ADMIN,"orders",CLUB,"","all",1,DATE,request)).status);
-        assertEquals(400,assertThrows(ApiException.class,()->reports.platform(ADMIN,"revenue",CLUB,"","all",1,"2026-02-30",request)).status);
+        assertEquals(403,assertThrows(ApiException.class,()->reports.platform(CLUB_ADMIN,"revenue",CLUB,"","all",1,null,null,DATE,request)).status);
+        assertEquals(400,assertThrows(ApiException.class,()->reports.ownRevenue(CLUB_ADMIN,"","all",1,null,null,DATE,request)).status);
+        assertEquals(400,assertThrows(ApiException.class,()->reports.platform(ADMIN,"orders",CLUB,"","all",1,null,null,DATE,request)).status);
+        assertEquals(400,assertThrows(ApiException.class,()->reports.platform(ADMIN,"revenue",CLUB,"","all",1,null,null,"2026-02-30",request)).status);
         var filtered=platform(CLUB,DATE);
         assertEquals(5L,filtered.get("totalCount"));
         var items=(List<?>)filtered.get("items");
@@ -108,7 +183,7 @@ class ClubBatchSettlementTest {
     }
 
     private Map<?,?> platform(String club,String date){
-        return (Map<?,?>)reports.platform(ADMIN,"revenue",club,"","all",1,date,new MockHttpServletRequest()).data();
+        return (Map<?,?>)reports.platform(ADMIN,"revenue",club,"","all",1,null,null,date,new MockHttpServletRequest()).data();
     }
 
     private static Map<String,Object> item(String id){return Map.of("orderId",id,"amount",9500);}

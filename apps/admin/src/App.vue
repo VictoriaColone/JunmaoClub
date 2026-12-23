@@ -9,6 +9,9 @@ import ClubBannerPanel from './components/ClubBannerPanel.vue';
 import HomeRankingPanel from './components/HomeRankingPanel.vue';
 import PlatformSwitchPanel from './components/PlatformSwitchPanel.vue';
 import PlatformDesk from './components/PlatformDesk.vue';
+import ReportDateFilter from './components/ReportDateFilter.vue';
+import {useOrderReport} from './order-report';
+import type {ReportDates} from '@stellar/core';
 import ClubReports from './components/ClubReports.vue';
 import ClubDefaultCommission from './components/ClubDefaultCommission.vue';
 import StaffLogin from './components/StaffLogin.vue';
@@ -48,7 +51,7 @@ function productSaved(product:Product) {
 }
 const serviceFilter=ref('all');
 const orders=ref<Order[]>([]),players=ref<Player[]>([]),games=ref<Game[]>([]),dashboard=ref<Dashboard|null>(null),settings=ref<ClubSettings|null>(null);
-const loading=ref(true),refreshing=ref(false),busy=ref(false),loadError=ref(''),query=ref(''),globalSearch=ref(''),gameFilter=ref('all'),statusFilter=ref('all'),refundFilter=ref('pending'),currentPage=ref(1),pageSize=8,sidebarCollapsed=ref(false);
+const loading=ref(true),refreshing=ref(false),busy=ref(false),loadError=ref(''),query=ref(''),globalSearch=ref(''),gameFilter=ref('all'),statusFilter=ref('all'),refundFilter=ref('pending'),sidebarCollapsed=ref(false);
 const sidebarViewport=window.matchMedia('(max-width: 800px)');
 const isCompactViewport=ref(sidebarViewport.matches),mobileSidebarOpen=ref(false);
 const sidebarExpanded=computed(()=>isCompactViewport.value?mobileSidebarOpen.value:!sidebarCollapsed.value);
@@ -85,8 +88,14 @@ function openPendingClubs(){
   clubReviewRequest.value++;
   clubFilter.value='pending';
 }
-const filteredOrders=computed(()=>orders.value.filter(o=>(statusFilter.value==='all'||o.status===statusFilter.value)&&(serviceFilter.value==='all'||o.serviceType===serviceFilter.value)&&(gameFilter.value==='all'||o.gameId===gameFilter.value)&&[o.id,o.bossName,o.playerName,o.gameName].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())));
-const pagedOrders=computed(()=>filteredOrders.value.slice((currentPage.value-1)*pageSize,currentPage.value*pageSize));
+const orderDates=ref<ReportDates>({});
+const orderFilters=computed(()=>page.value==='orders'&&!officialRoute?{
+  ...orderDates.value,status:statusFilter.value,gameId:gameFilter.value,serviceType:serviceFilter.value,query:query.value.trim()
+}:null);
+const {currentPage,pageSize,counts:orderCounts,total:orderTotal,items:pagedOrders,pending:ordersPending,
+  error:orderError,refresh:refreshOrders,exportRows}=useOrderReport(orderFilters,clearWorkspace);
+const exportingOrders=ref(false);
+const orderCount=(status:string)=>orderCounts.value[status]??0;
 const filteredRefunds=computed(()=>orders.value.filter(o=>o.refundStatus!=='none'&&(refundFilter.value==='all'||o.refundStatus===refundFilter.value)&&[o.id,o.bossName,o.playerName].join(' ').includes(query.value)));
 const qualificationTags=(p?:Player)=>p?games.value.flatMap(g=>(['hourly','escort'] as const).filter(type=>canServe(p,type,g.id)).map(type=>g.name+' · '+(type==='escort'?'护航':'组队'))):[];
 const roster=computed(()=>{
@@ -147,7 +156,14 @@ const trendPoints=computed(()=>dashboard.value?.revenueTrend.map((d,i)=>`${55+i*
 const chartArea=computed(()=>`M 55 200 L ${trendPoints.value.split(' ').join(' L ')} L 595 200 Z`);
 const totalGameOrders=computed(()=>dashboard.value?.gameDistribution.reduce((n,g)=>n+g.orders,0)||0);
 const ringStyle=computed(()=>{let start=0;const stops=dashboard.value?.gameDistribution.map(g=>{const end=start+g.orders/(totalGameOrders.value||1)*100;const v=`${g.color} ${start}% ${end}%`;start=end;return v;});return {background:`conic-gradient(${stops?.join(',')||'#eee 0% 100%'})`};});
-watch([query,gameFilter,statusFilter,serviceFilter],()=>currentPage.value=1);
+function resetOrderFilters(){
+  orderDates.value={};
+  query.value='';
+  gameFilter.value='all';
+  statusFilter.value='all';
+  serviceFilter.value='all';
+  currentPage.value=1;
+}
 function normalizeAdminHomePath(){
   if(!httpMode&&!acceptanceMode)return;
   const base=import.meta.env.BASE_URL||'/admin/';
@@ -156,7 +172,7 @@ function normalizeAdminHomePath(){
     history.replaceState(null,'',`${home}${location.search}${location.hash}`);
   }
 }
-function navigate(id:string){if(staff.session&&!availableNav.value.some(n=>n.id===id))id=defaultPage;notification.value?.hide();clubFilter.value='all';normalizeAdminHomePath();mobileSidebarOpen.value=false;page.value=id;location.hash=id;query.value='';gameFilter.value='all';statusFilter.value='all';serviceFilter.value='all';memberFilter.value='all';acceptanceFilter.value='all';currentPage.value=1;}
+function navigate(id:string){if(staff.session&&!availableNav.value.some(n=>n.id===id))id=defaultPage;notification.value?.hide();clubFilter.value='all';normalizeAdminHomePath();mobileSidebarOpen.value=false;page.value=id;location.hash=id;resetOrderFilters();memberFilter.value='all';acceptanceFilter.value='all';}
 function onHash(){const raw=location.hash.slice(1)||defaultPage,id=legacyPages[raw]||raw;if(availableNav.value.some(n=>n.id===id)){if(id!==raw)navigate(id);else page.value=id;}else navigate(defaultPage);}
 let catalogLoadedAt=0,refreshAgain=false,refreshVisibleAgain=false,adminMounted=false;
 async function load(silent=false,visibleOnly=false){
@@ -171,7 +187,8 @@ async function load(silent=false,visibleOnly=false){
     const request=<T,>(promise:Promise<T>,apply:(value:T)=>void)=>updates.push(promise.then(value=>()=>apply(value)));
     const refreshCatalog=!officialRoute&&(!catalogLoadedAt||!silent||Date.now()-catalogLoadedAt>=CATALOG_TTL_MS);
     if(refreshCatalog){request(api.games(),value=>games.value=value);request(api.settings(),value=>settings.value=value);}
-    if(resources.includes('orders'))request(api.orders({scope:'all'}),value=>orders.value=value);
+    const reportRefresh=orderFilters.value?refreshOrders():null;
+    if(!reportRefresh&&resources.includes('orders'))request(api.orders({scope:'all'}),value=>orders.value=value);
     const rosterRevision=memberRevision;
     if(resources.includes('players'))request(api.players(),value=>{if(rosterRevision===memberRevision)players.value=value;});
     if(page.value==='products'&&canBrowseProducts.value){
@@ -185,9 +202,13 @@ async function load(silent=false,visibleOnly=false){
     if(platform.value)request(api.adminClubs(),value=>clubs.value=value);
     if(platform.value&&page.value==='users')request(api.users(),value=>{if(rosterRevision===memberRevision)registeredUsers.value=value;});
     if(resources.includes('applications'))request(api.applications(),value=>applications.value=value);
-    const apply=await Promise.all(updates);if(staff.session!==requestSession)return;
+    const [apply]=await Promise.all([Promise.all(updates),reportRefresh]);if(staff.session!==requestSession)return;
     apply.forEach(update=>update());if(refreshCatalog)catalogLoadedAt=Date.now();
-    if(selectedOrder.value)selectedOrder.value=orders.value.find(o=>o.id===selectedOrder.value?.id)||selectedOrder.value;loadError.value='';
+    if(selectedOrder.value){
+      const rows=orderFilters.value?pagedOrders.value:orders.value;
+      selectedOrder.value=rows.find(o=>o.id===selectedOrder.value?.id)||selectedOrder.value;
+    }
+    loadError.value='';
   }catch(e){if(requestSession&&staff.session!==requestSession)return;if(e instanceof ApiError&&e.code===401){clearWorkspace();return;}loadError.value=e instanceof Error?e.message:'数据加载失败';}
   finally{loading.value=false;refreshing.value=false;if(refreshAgain||refreshVisibleAgain){const visible=!refreshAgain;refreshAgain=false;refreshVisibleAgain=false;void load(true,visible);}}
 }
@@ -197,6 +218,7 @@ watch(page,()=>{memberDetailsFor.value=null;if(adminMounted){void load(true,true
 watch(()=>staff.session,session=>{
   memberDetailsFor.value=null;
   adminProducts.value=[]; productRevision++;
+  resetOrderFilters();
   if(session&&adminMounted){
     if(!availableNav.value.some(n=>n.id===page.value))navigate(defaultPage);
     void load();
@@ -304,9 +326,20 @@ async function updateMiniIosVisibility(hidden:boolean){
 }
 function clearWorkspace(){switches.value=null;staff.clear();roleDialog.value=false;orders.value=[];players.value=[];registeredUsers.value=[];clubs.value=[];applications.value=[];pendingWithdrawalsCount.value=0;memberDetailsFor.value=null;dashboard.value=null;selectedOrder.value=null;orderDrawer.value=false;progressDrawer.value=false;customerDrawer.value=false;assignDialog.value=false;refundDialog.value=false;playerDialog.value=false;applicationDialog.value=false;catalogLoadedAt=0;}
 async function logout(){await run(async()=>{await staff.logout();clearWorkspace();query.value='';globalSearch.value='';ElMessage.success('已退出登录');});}
-function exportCsv(){
+async function exportCsv(){
+  if(exportingOrders.value||!orderTotal.value)return;
+  exportingOrders.value=true;
+  try{
+    const rows=await exportRows();
+    if(rows.length)downloadOrders(rows);
+  }catch(error){
+    if(error instanceof ApiError&&error.code===401)clearWorkspace();
+    else ElMessage.error(error instanceof Error?error.message:'订单导出失败');
+  }finally{exportingOrders.value=false;}
+}
+function downloadOrders(list:Order[]){
   let rows:(string|number)[][];
-  rows=[['订单号','下单用户','游戏','区服','成员','服务类型','履约要求','金额（元）','状态','售后状态','创建时间'],...filteredOrders.value.map(o=>[o.id,o.bossName,o.gameName,o.region,orderMembers(o).map(m=>m.name).join('、')||'待接单',serviceLabels[o.serviceType],orderSummary(o),money(o.amount),statusLabels[o.status],o.refundStatus,time(o.createdAt)])];
+  rows=[['订单号','下单用户','游戏','区服','成员','服务类型','履约要求','金额（元）','状态','售后状态','创建时间'],...list.map(o=>[o.id,o.bossName,o.gameName,o.region,orderMembers(o).map(m=>m.name).join('、')||'待接单',serviceLabels[o.serviceType],orderSummary(o),money(o.amount),statusLabels[o.status],o.refundStatus,time(o.createdAt)])];
   const escape=(v:string|number)=>{const text=String(v).replace(/^[\s]*[=+\-@]/,"'$&");return '"'+text.replace(/"/g,'""')+'"';};
   const blob=new Blob(['\ufeff'+rows.map(row=>row.map(escape).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`${CLUB_NAME}-订单-${new Date().toISOString().slice(0,10)}.csv`;a.click();URL.revokeObjectURL(url);ElMessage.success('CSV 已导出');
 }
@@ -332,7 +365,7 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
     <div v-if="!httpMode" class="demo-bar"><div><span class="demo-badge">DEMO</span> {{acceptanceMode?'内部验收：数据保存在服务器独立测试库，两端共享；收付款均为模拟。':'演示模式：所有收付款均为模拟，数据仅保存在当前浏览器。'}}</div><button @click="openMobile">打开 H5 联动体验 <el-icon><TopRight/></el-icon></button></div>
     <main class="main-content" v-loading="loading">
       <el-alert v-if="staff.session.clubStatus==='paused'" type="warning" title="俱乐部已暂停营业。请继续处理已有订单及售后。" :closable="false"/><el-alert v-if="isViewer" title="只读浏览账号：当前仅拥有所列页面的查看权限，不支持执行任何编辑、审批或资金操作。" type="info" show-icon :closable="false" style="margin-bottom:16px"/><el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false"><el-button link @click="load()">重新加载</el-button></el-alert>
-      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',banners:'设置本俱乐部主页的轮播图片及跳转内容。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，管理分佣与收款资料。',platform:'配置平台基础资料与支持的游戏目录。',withdrawals:officialRoute?'核算平台收益、各俱乐部服务报酬及结算进度。':'核算俱乐部与陪玩之间的服务报酬。',ranking:'管理小程序和 H5 首页的商品卡、俱乐部和陪玩广告位，每类最多 5 个。',switches:'管理全平台的功能开关，修改后立即生效。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'&&page!=='ranking'&&page!=='banners'&&page!=='platform'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
+      <div class="page-top"><div><div class="page-eyebrow">{{page==='dashboard'?'YOUR CLUB, AT A GLANCE':CLUB_NAME_EN+' / OPERATIONS'}}</div><h1>{{page==='dashboard'?'工作概览':pageLabel}}<span v-if="page==='dashboard'" class="greeting-sun">✳</span></h1><p>{{page==='dashboard'?`欢迎回来，${staff.session?.name||'管理员'}。这里是俱乐部今天的运营情况。`:({orders:'从下单到完成，让每一次服务都有迹可循。',products:'管理本俱乐部的商品、售价和上下架状态。',banners:'设置本俱乐部主页的轮播图片及跳转内容。',players:'审核打手入驻申请，管理本俱乐部的接单权限和抽佣比例。',users:'管理平台用户账号和资料。',clubs:'审核俱乐部入驻，管理分佣与收款资料。',platform:'管理游戏目录和小程序分享卡片。',withdrawals:officialRoute?'核算平台收益、各俱乐部服务报酬及结算进度。':'核算俱乐部与陪玩之间的服务报酬。',ranking:'管理小程序和 H5 首页的商品卡、俱乐部和陪玩广告位，每类最多 5 个。',switches:'管理全平台的功能开关，修改后立即生效。',refunds:'审核退款申请，核实服务记录并更新订单。'} as Record<string,string>)[page]}}</p></div><div class="page-top-actions"><span v-if="page==='dashboard'" class="today-date"><el-icon><Clock/></el-icon>{{formatDate}}</span><el-button v-if="page==='orders'" :icon="Download" :loading="exportingOrders" :disabled="ordersPending||!orderTotal||!!orderError" @click="exportCsv()">导出订单</el-button><el-button v-if="page!=='withdrawals'&&page!=='ranking'&&page!=='banners'&&page!=='platform'" :icon="Refresh" :loading="refreshing" @click="load(true)">{{page==='dashboard'?'刷新数据':'刷新'}}</el-button></div></div>
 
       <template v-if="page==='dashboard' && dashboard">
         <div class="stats-grid"><div class="stat-card revenue-card"><div class="stat-head">今日实收（元）<div class="stat-icon green"><el-icon><CreditCard/></el-icon></div></div><div class="stat-value"><span>¥</span>{{compactMoney(dashboard.todayRevenue)}}</div><div class="stat-foot"><span class="stat-note">已扣除已完成退款</span><span class="tiny-chart">▁▂▁▃▂▅▄▆▅█</span></div></div><div class="stat-card"><div class="stat-head">今日新增订单<div class="stat-icon purple"><el-icon><Tickets/></el-icon></div></div><div class="stat-value">{{dashboard.todayOrders}}<small>笔</small></div><div class="stat-foot"><span class="stat-chip purple-chip">{{dashboard.liveOrders}} 笔服务流转中</span><button @click="navigate('orders')">查看订单 <el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">在线成员<div class="stat-icon blue"><el-icon><UserFilled/></el-icon></div></div><div class="stat-value">{{dashboard.onlinePlayers}}<small>/ {{dashboard.totalPlayers}} 人</small></div><div class="stat-foot"><span class="stat-chip green-chip"><i/> {{dashboard.availablePlayers}} 位可立即接单</span><button @click="navigate('players')"><el-icon><ArrowRight/></el-icon></button></div></div><div class="stat-card"><div class="stat-head">待处理售后<div class="stat-icon orange"><el-icon><Service/></el-icon></div></div><div class="stat-value">{{dashboard.refundPending}}<small>笔</small></div><div class="stat-foot"><span class="stat-note">及时回应，安心服务</span><button class="orange-link" @click="navigate('refunds')">去处理 <el-icon><ArrowRight/></el-icon></button></div></div></div>
@@ -343,8 +376,35 @@ onUnmounted(()=>{sidebarViewport.removeEventListener('change',onSidebarViewportC
       </template>
 
       <template v-else-if="page==='orders'">
-        <div class="summary-strip"><div><span>全部订单</span><strong>{{orders.length}}</strong></div><div><span>待接单</span><strong class="purple-text">{{orders.filter(o=>o.status==='waiting').length}}</strong></div><div><span>服务流转中</span><strong>{{orders.filter(o=>['accepted','serving','confirming'].includes(o.status)).length}}</strong></div><div><span>已完成</span><strong>{{orders.filter(o=>o.status==='completed').length}}</strong></div></div>
-        <section class="panel order-panel"><div class="table-tabs"><button v-for="f in [{id:'all',label:'全部订单'},...Object.entries(statusLabels).map(([id,label])=>({id,label}))]" :key="f.id" :class="{active:statusFilter===f.id}" @click="statusFilter=f.id">{{f.label}}<span v-if="f.id==='waiting'&&canDispatch&&pendingUnassignedCount" class="todo-badge">{{pendingUnassignedCount}}</span><span v-else>{{f.id==='all'?orders.length:orders.filter(o=>o.status===f.id).length}}</span></button></div><div class="table-toolbar"><el-input v-model="query" :prefix-icon="Search" placeholder="搜索订单号、下单用户、成员" clearable class="search-input"/><el-select v-model="serviceFilter" class="game-select" aria-label="订单类型" v-if="page==='orders'"><el-option label="全部类型" value="all"/><el-option label="护航订单" value="escort"/><el-option label="组队订单" value="hourly"/></el-select><el-select v-model="gameFilter" class="game-select"><el-option label="全部游戏" value="all"/><el-option v-for="g in games" :key="g.id" :label="g.name" :value="g.id"/></el-select><span class="result-count">共 {{filteredOrders.length}} 笔订单</span><el-button text :icon="Refresh" @click="query='';gameFilter='all';statusFilter='all';serviceFilter='all'">重置筛选</el-button></div><el-table :data="pagedOrders" empty-text="没有匹配的订单，请调整筛选条件"><el-table-column label="订单 / 创建时间" min-width="190"><template #default="{row}"><button class="order-id-link" v-copy-on-hold="row.id" @click="openOrder(row)">{{row.id}}</button><div class="cell-sub">{{time(row.createdAt)}}</div></template></el-table-column><el-table-column label="游戏 / 区服" min-width="160"><template #default="{row}"><div class="table-game"><div class="game-tile small-tile" :style="{background:gameBy(row.gameId)?.color+'19',color:gameBy(row.gameId)?.color}">{{gameBy(row.gameId)?.short}}</div><div><strong>{{row.gameName}}</strong><small>{{row.region}} · {{serviceLabels[row.serviceType as keyof typeof serviceLabels]}}</small></div></div></template></el-table-column><el-table-column label="下单用户" min-width="90"><template #default="{row}"><span v-copy-on-hold="row.bossName">{{row.bossName}}</span></template></el-table-column><el-table-column label="成员" min-width="90"><template #default="{row}"><span v-copy-on-hold="row.playerName" :class="{'cell-muted':!row.playerName}">{{row.playerName||'待接单'}}</span></template></el-table-column><el-table-column label="金额" width="100"><template #default="{row}"><strong class="table-money">¥{{money(row.amount)}}</strong></template></el-table-column><el-table-column label="状态" width="118"><template #default="{row}"><span class="status-badge" :class="row.status"><i/>{{statusLabels[row.status as keyof typeof statusLabels]}}</span><div v-if="refundFrozen(row)" class="refund-hint">售后处理中</div></template></el-table-column><el-table-column label="操作" min-width="150" fixed="right"><template #default="{row}"><el-button link type="primary" @click="openOrder(row)">详情</el-button><el-button v-if="canDispatch&&['waiting','accepted'].includes(row.status)&&!refundFrozen(row)" link type="primary" @click="openAssign(row)">{{row.playerId?'改派':'派单'}}</el-button><el-button v-if="canDispatch&&row.status==='unpaid'" link @click="cancelOrder(row)">取消</el-button></template></el-table-column></el-table><div class="table-pagination"><span>显示第 {{filteredOrders.length?((currentPage-1)*pageSize+1):0}}～{{Math.min(currentPage*pageSize,filteredOrders.length)}} 条，共 {{filteredOrders.length}} 条</span><el-pagination v-model:current-page="currentPage" :page-size="pageSize" :total="filteredOrders.length" layout="prev, pager, next" background/></div></section>
+        <el-alert v-if="orderError" type="error" :title="orderError" :closable="false" show-icon/>
+        <div class="summary-strip">
+          <div><span>全部订单</span><strong>{{orderCount('all')}}</strong></div>
+          <div><span>待接单</span><strong class="purple-text">{{orderCount('waiting')}}</strong></div>
+          <div><span>服务流转中</span><strong>{{orderCount('accepted')+orderCount('serving')+orderCount('confirming')}}</strong></div>
+          <div><span>已完成</span><strong>{{orderCount('completed')}}</strong></div>
+        </div>
+        <section class="panel order-panel">
+          <div class="table-tabs">
+            <button v-for="f in [{id:'all',label:'全部订单'},...Object.entries(statusLabels).map(([id,label])=>({id,label}))]"
+              :key="f.id" :class="{active:statusFilter===f.id}" @click="statusFilter=f.id">
+              {{f.label}}<span :class="{'todo-badge':f.id==='waiting'&&canDispatch&&orderCount(f.id)}">{{orderCount(f.id)}}</span>
+            </button>
+          </div>
+          <div class="table-toolbar order-filters">
+            <el-input v-model="query" :prefix-icon="Search" placeholder="搜索订单号、下单用户、成员" aria-label="搜索订单" :maxlength="100" clearable class="search-input"/>
+            <el-select v-model="serviceFilter" class="game-select" aria-label="订单类型">
+              <el-option label="全部类型" value="all"/><el-option label="护航订单" value="escort"/><el-option label="组队订单" value="hourly"/>
+            </el-select>
+            <el-select v-model="gameFilter" class="game-select" aria-label="筛选游戏">
+              <el-option label="全部游戏" value="all"/><el-option v-for="g in games" :key="g.id" :label="g.name" :value="g.id"/>
+            </el-select>
+            <ReportDateFilter v-model="orderDates" label="下单日期"/>
+            <div class="order-filter-actions">
+              <span class="result-count">共 {{orderTotal}} 笔订单</span>
+              <el-button text :icon="Refresh" @click="resetOrderFilters">重置筛选</el-button>
+            </div>
+          </div>
+          <el-table :data="pagedOrders" :aria-busy="ordersPending" :empty-text="ordersPending?'正在查询订单…':'没有匹配的订单，请调整筛选条件'"><el-table-column label="订单 / 创建时间" min-width="190"><template #default="{row}"><button class="order-id-link" v-copy-on-hold="row.id" @click="openOrder(row)">{{row.id}}</button><div class="cell-sub">{{time(row.createdAt)}}</div></template></el-table-column><el-table-column label="游戏 / 区服" min-width="160"><template #default="{row}"><div class="table-game"><div class="game-tile small-tile" :style="{background:gameBy(row.gameId)?.color+'19',color:gameBy(row.gameId)?.color}">{{gameBy(row.gameId)?.short}}</div><div><strong>{{row.gameName}}</strong><small>{{row.region}} · {{serviceLabels[row.serviceType as keyof typeof serviceLabels]}}</small></div></div></template></el-table-column><el-table-column label="下单用户" min-width="90"><template #default="{row}"><span v-copy-on-hold="row.bossName">{{row.bossName}}</span></template></el-table-column><el-table-column label="成员" min-width="90"><template #default="{row}"><span v-copy-on-hold="row.playerName" :class="{'cell-muted':!row.playerName}">{{row.playerName||'待接单'}}</span></template></el-table-column><el-table-column label="金额" width="100"><template #default="{row}"><strong class="table-money">¥{{money(row.amount)}}</strong></template></el-table-column><el-table-column label="状态" width="118"><template #default="{row}"><span class="status-badge" :class="row.status"><i/>{{statusLabels[row.status as keyof typeof statusLabels]}}</span><div v-if="refundFrozen(row)" class="refund-hint">售后处理中</div></template></el-table-column><el-table-column label="操作" min-width="150" fixed="right"><template #default="{row}"><el-button link type="primary" @click="openOrder(row)">详情</el-button><el-button v-if="canDispatch&&['waiting','accepted'].includes(row.status)&&!refundFrozen(row)" link type="primary" @click="openAssign(row)">{{row.playerId?'改派':'派单'}}</el-button><el-button v-if="canDispatch&&row.status==='unpaid'" link @click="cancelOrder(row)">取消</el-button></template></el-table-column></el-table><div class="table-pagination"><span>显示第 {{orderTotal?((currentPage-1)*pageSize+1):0}}～{{Math.min(currentPage*pageSize,orderTotal)}} 条，共 {{orderTotal}} 条</span><el-pagination v-model:current-page="currentPage" :page-size="pageSize" :total="orderTotal" layout="prev, pager, next" background/></div></section>
       </template>
 
       <ProductDesk v-else-if="page==='products'&&canBrowseProducts" :products="adminProducts" :games="games" :readonly="!isAdmin" @saved="productSaved"/>

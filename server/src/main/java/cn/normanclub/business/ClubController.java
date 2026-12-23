@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import cn.normanclub.common.ApiResponse;
 import cn.normanclub.common.ClubBrand;
+import cn.normanclub.common.ReportDateRange;
 import cn.normanclub.config.ClubConfig;
 import cn.normanclub.config.H5Site;
 import cn.normanclub.security.Actor;
@@ -115,6 +116,14 @@ public class ClubController {
     @PostMapping("/player/availability") ApiResponse<?> availability(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(catalog.availability(a,body),r);}
     @GetMapping("/player/wallet") ApiResponse<?> wallet(@AuthenticationPrincipal Actor a,HttpServletRequest r){return ApiResponse.ok(ledger.wallet(a),r);}
     @PatchMapping("/admin/players/{id}") ApiResponse<?> player(@AuthenticationPrincipal Actor a,@PathVariable String id,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(catalog.updateProfile(a,id,body),r);}
+    @GetMapping("/admin/orders")
+    ApiResponse<?> adminOrders(@AuthenticationPrincipal Actor a,
+            @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="8") int pageSize,
+            @RequestParam(required=false) String status,@RequestParam(required=false) String serviceType,
+            @RequestParam(required=false) String gameId,@RequestParam(defaultValue="") String query,
+            @RequestParam(required=false) String startDate,@RequestParam(required=false) String endDate,HttpServletRequest r){
+        return ApiResponse.ok(orders.adminPage(a,page,pageSize,status,serviceType,gameId,query,ReportDateRange.parse(startDate,endDate)),r);
+    }
     @GetMapping("/orders") ApiResponse<?> orders(@AuthenticationPrincipal Actor a,@RequestParam Map<String,String> filter,HttpServletRequest r){return ApiResponse.ok(orders.list(a,filter),r);}
     @GetMapping("/orders/{id}") ApiResponse<?> order(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){return ApiResponse.ok(orders.get(a,id),r);}
     @PostMapping("/orders") ApiResponse<?> create(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,@RequestHeader(value="Idempotency-Key",required=false)String key,HttpServletRequest r){

@@ -3,9 +3,32 @@ package cn.normanclub.business;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
 import cn.normanclub.business.Rows.*;
+import cn.normanclub.common.ReportDateRange;
 
 @Mapper
 public interface OrderMapper {
+    class AdminFilter {
+        public String clubId,term,type,game,status;
+        public ReportDateRange dates;
+        public int size;
+        public long offset;
+    }
+    class StatusCount {
+        public String status;
+        public long total;
+    }
+    String ADMIN_FILTER = " FROM club_order o WHERE o.club_id=#{clubId} " + RevenueSql.CREATED_RANGE + """
+         AND (#{type} IS NULL OR o.service_type=#{type})
+         AND (#{game} IS NULL OR o.game_id=#{game})
+         AND (#{term} IS NULL OR LOWER(o.id) LIKE #{term} ESCAPE '!' OR LOWER(o.boss_name) LIKE #{term} ESCAPE '!'
+              OR LOWER(o.player_name) LIKE #{term} ESCAPE '!' OR LOWER(o.game_name) LIKE #{term} ESCAPE '!')
+        """;
+    @Select("SELECT o.status, COUNT(*) total" + ADMIN_FILTER + " GROUP BY o.status")
+    List<StatusCount> adminCounts(AdminFilter filter);
+    @Select("SELECT o.*" + ADMIN_FILTER + " AND (#{status} IS NULL OR o.status=#{status})"
+        + " ORDER BY o.created_at DESC,o.id DESC LIMIT #{size} OFFSET #{offset}")
+    List<Order> adminPage(AdminFilter filter);
+
     String COMPLETION_SUBMITTED_EVENT = "服务已结束，等待用户确认";
     String PUBLIC_POOL_FILTER = "status='waiting' AND paid_at IS NOT NULL AND preferred_player_id IS NULL "
         + "AND player_id IS NULL AND refund_status NOT IN ('pending','processing')";
