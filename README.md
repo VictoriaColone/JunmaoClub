@@ -35,15 +35,15 @@ Demo 已按项目所有者要求设置为公开体验，任何拿到链接的人
 
 仓库已包含 `.github/workflows/pages.yml`。首次需由仓库管理员进入 **Settings → Pages → Build and deployment → Source**，选择 **GitHub Actions**。然后在 Actions 中运行 **Publish demo to GitHub Pages**；以后推送 `main` 自动检查、构建和部署。首次部署成功前，下列地址不可作为已上线链接分享：
 
-- 用户端：`https://victoriacolone.github.io/VeteranClub/mobile/`
-- 运营后台：`https://victoriacolone.github.io/VeteranClub/admin/`
+- 用户端：`https://victoriacolone.github.io/JunmaoClub/mobile/`
+- 运营后台：`https://victoriacolone.github.io/JunmaoClub/admin/`
 
 仅上传 `dist/` 静态模拟应用，不上传源码目录、环境文件、数据库或任何密钥。静态托管的后台仅显示登录页；登录和管理数据需要后端 API。访问不依赖本地电脑开机，不同设备的模拟数据独立，国内网络连通性需要实际测试。
 
 本地验证 GitHub Pages 的项目子路径构建：
 
 ```bash
-SITE_BASE_PATH=/VeteranClub/ SITE_OUTPUT_DIR=dist-pages npm run build
+SITE_BASE_PATH=/JunmaoClub/ SITE_OUTPUT_DIR=dist-pages npm run build
 ```
 
 默认 `npm run build` 仍输出根路径部署用的 `dist/`，`dist-pages/` 仅用于验证，不影响本地预览。
