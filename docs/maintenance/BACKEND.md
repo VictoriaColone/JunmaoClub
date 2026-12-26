@@ -15,6 +15,11 @@
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
+## 2026-12-26 · 1.0.2 虚拟支付提现成功时间
+
+- 官方管理员通过 `GET /v1/admin/wallet/virtual-settlement` 查看 `withdrawals[].successConfirmedAt`。仅成功记录返回系统查单确认成功的 Unix 毫秒时间，其余状态为空。原 `createdAt` 仍表示发起时间。
+- [只读历史查询](../../server/src/main/java/cn/normanclub/wallet/VirtualWithdrawalHistory.java)复用同一条查询，不调用微信，不改提现任务、账户、金额或权限。接口测试分别校验两笔成功记录的发起与确认时间，以及其他三种状态不返回成功时间。
+
 ## 2026-12-26 · 1.0.2 官方管理员授权与只读隔离（已部署生产）
 
 - [登录服务](../../server/src/main/java/cn/normanclub/auth/AuthService.java)在密码签发、微信扫码识别及电脑领取时检查工作站。官方入口要求启用的官方管理员。旧客户端省略 `workspace` 沿用俱乐部登录，仍须通过各资源的服务端鉴权。`GET /v1/auth/session?workspace=official` 对无权限账号返回 403。管理会话中的 `official` 只表示归属，`officialAdmin` 标识官方工作站权限，权限来源为服务端当次查库结果。

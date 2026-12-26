@@ -11,6 +11,11 @@
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
 
+## 2026-12-26 · 1.0.2 虚拟支付提现成功时间（沿用 V47）
+
+- 仅在 `wechat_virtual_withdrawal.state='succeeded'` 时读取 `updated_at` 作为成功确认时间。[查单写入](../../server/src/main/java/cn/normanclub/payment/VirtualWithdrawalStore.java)在成功时更新该时间并清空下次查单时间，后续查单不会重写终态。该字段无法确定银行卡实际入账时间。
+- 先发服务端再更新管理后台。历史成功记录沿用现有值，无需迁移或回填。未改变提现写入逻辑。
+
 ## 2026-12-26 · 1.0.2 V47 官方后台只读授权（已部署生产）
 
 - [V47](../../server/src/main/resources/db/migration/V47__official_admin_read_access.sql) 为 `staff_account` 增加非空布尔字段 `official_viewer`，默认值为假。约束 `ck_staff_official_viewer` 只允许官方俱乐部的 `viewer` 显式获得该授权。原官方 `admin` 继续可操作，既有访客、客服、财务和其他俱乐部账号均不自动获得官方后台访问权。迁移不改原角色、密码、微信绑定、启停状态或会话。

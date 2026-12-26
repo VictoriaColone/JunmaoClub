@@ -12935,6 +12935,7 @@
             "type": "object", "required": ["createdAt", "withdrawNo", "amount", "status"],
             "properties": {
               "createdAt": { "type": "integer", "format": "int64", "description": "平台记录的提现发起时间，Unix 毫秒" },
+              "successConfirmedAt": { "type": ["integer", "null"], "format": "int64", "description": "仅 succeeded 有值，表示系统查单确认提现成功的时间，Unix 毫秒。银行卡实际到账时间以银行记录为准。" },
               "withdrawNo": { "type": "string", "maxLength": 32, "description": "商户提现单号" },
               "sourceAccount": { "type": ["string", "null"], "description": "出款账户" },
               "destinationAccount": { "type": ["string", "null"], "pattern": "^[0-9]{2}[*]{8,15}[0-9]{2}$", "description": "脱敏入款卡号" },

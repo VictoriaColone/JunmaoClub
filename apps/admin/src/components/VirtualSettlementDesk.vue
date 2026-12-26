@@ -11,6 +11,7 @@ const amount=(fen:number)=>`¥${money(fen)}`;
 const settlementTime=new Intl.DateTimeFormat('zh-CN',{
   timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
 });
+const withdrawalTime=(timestamp?:number|null)=>timestamp==null?'—':settlementTime.format(timestamp).replaceAll('/','-');
 const remaining=computed(()=>overview.value?.receipts.reduce((total,item)=>total+item.remaining,0)??0);
 const withdrawalLabels:Record<VirtualWithdrawalRecord['status'],string>={
   submitted:'待确认',processing:'提现中',succeeded:'提现成功',failed:'提现失败',
@@ -119,23 +120,26 @@ onUnmounted(()=>{
         <span class="withdrawal-route">小程序虚拟支付资金 → 银行卡</span>
       </div>
       <template v-if="withdrawals.length">
-        <table aria-labelledby="virtual-withdrawals-title">
+        <table aria-labelledby="virtual-withdrawals-title" aria-describedby="withdrawal-time-note">
           <thead><tr>
             <th scope="col">发起时间</th><th scope="col">提现单号</th>
             <th v-if="showSource" scope="col">出款账户</th><th v-if="showDestination" scope="col">入款账户</th>
             <th scope="col" class="withdrawal-amount">金额</th><th scope="col">状态</th>
+            <th scope="col">提现成功时间</th>
           </tr></thead>
           <tbody>
             <tr v-for="item in visibleWithdrawals" :key="item.withdrawNo">
-              <td data-label="发起时间">{{settlementTime.format(item.createdAt).replaceAll('/','-')}}</td>
+              <td data-label="发起时间" class="withdrawal-time">{{withdrawalTime(item.createdAt)}}</td>
               <td data-label="提现单号" class="withdrawal-number"><span>{{item.withdrawNo}}</span></td>
               <td v-if="showSource" data-label="出款账户">{{item.sourceAccount||'—'}}</td>
               <td v-if="showDestination" data-label="入款账户">{{item.destinationAccount||'—'}}</td>
               <td data-label="金额" class="withdrawal-amount">{{amount(item.amount)}}</td>
               <td data-label="状态"><span class="withdrawal-status" :class="item.status">{{withdrawalLabels[item.status]||'待确认'}}</span></td>
+              <td data-label="提现成功时间" class="withdrawal-time">{{item.status==='succeeded'?withdrawalTime(item.successConfirmedAt):'—'}}</td>
             </tr>
           </tbody>
         </table>
+        <p id="withdrawal-time-note">提现成功时间为系统查单确认时间（北京时间），实际到账以银行记录为准。</p>
         <div v-if="withdrawals.length>pageSize" class="withdrawal-pages">
           <span>最近 {{withdrawals.length}} 笔</span>
           <el-pagination v-model:current-page="withdrawalPage" :page-size="pageSize" :total="withdrawals.length"
@@ -172,9 +176,10 @@ table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;font-va
 th,td{border-top:1px solid var(--el-border-color-light);padding:14px 12px;line-height:1.6;white-space:nowrap}
 th{font-weight:500;background:var(--el-fill-color-lighter)}
 th:first-child,td:first-child{padding-left:20px}
-th:last-child,td:last-child{padding-right:20px;padding-left:clamp(18px,4cqw,60px)}
-.withdrawal-number{width:30%;white-space:normal;overflow-wrap:anywhere}
-.withdrawal-number span{user-select:all}
+th:last-child,td:last-child{padding-right:20px}
+.withdrawal-number{width:27%;white-space:normal;overflow-wrap:anywhere}
+.withdrawal-number span{user-select:all;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;text-wrap:balance}
+#withdrawal-time-note{margin:0;padding:10px 20px;border-top:1px solid var(--el-border-color-light);color:var(--club-secondary);font-size:12px;line-height:1.6}
 .withdrawal-amount{text-align:right}
 td.withdrawal-amount{font-weight:700}
 .withdrawal-status{display:inline-flex;align-items:center;gap:6px;color:var(--el-color-warning)}
@@ -182,12 +187,16 @@ td.withdrawal-amount{font-weight:700}
 .withdrawal-status.succeeded{color:var(--el-color-success)}
 .withdrawal-status.failed{color:var(--el-color-danger)}
 .withdrawal-pages{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 20px;border-top:1px solid var(--el-border-color-light)}
+@container (max-width:980px){
+  th,td{padding-inline:8px}
+  .withdrawal-time{white-space:normal;word-break:keep-all}
+}
 @container (max-width:800px){
   table,tbody{display:block}
   thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   tbody tr{display:grid;gap:8px;padding:16px;border-top:1px solid var(--el-border-color-light)}
   tr td[data-label]{display:flex;justify-content:space-between;gap:12px;text-align:right;padding:0;width:auto;border:0;white-space:normal;overflow-wrap:anywhere}
   td::before{content:attr(data-label);color:var(--club-secondary);font-weight:400;flex:none}
-  .withdrawal-pages{padding:12px}
+  .withdrawal-pages,#withdrawal-time-note{padding:12px 16px}
 }
 </style>

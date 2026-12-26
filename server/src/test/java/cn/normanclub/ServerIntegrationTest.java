@@ -2956,7 +2956,10 @@ class ServerIntegrationTest {
             assertEquals("succeeded",rows.path(3).path("status").asText());
             assertEquals(101,rows.path(3).path("amount").asInt());
             assertEquals(first+86_400_000L,rows.path(3).path("createdAt").asLong());
+            assertEquals(first+86_400_000L+300_000L,rows.path(3).path("successConfirmedAt").asLong());
+            assertEquals(first+4*86_400_000L+300_000L,rows.path(0).path("successConfirmedAt").asLong());
             assertEquals("failed",rows.path(4).path("status").asText());
+            for(int i:new int[]{1,2,4})assertFalse(rows.path(i).hasNonNull("successConfirmedAt"));
             assertTrue(rows.path(4).path("destinationAccount").isNull()||rows.path(4).path("destinationAccount").isMissingNode());
             assertFalse(rows.toString().contains("provider-"));
             assertFalse(rows.toString().contains(app));

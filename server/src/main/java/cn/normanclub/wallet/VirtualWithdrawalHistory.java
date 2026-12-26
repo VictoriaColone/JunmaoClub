@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class VirtualWithdrawalHistory {
     record Entry(long createdAt, String withdrawNo, String sourceAccount, String destinationAccount,
-                 long amount, String status) {}
+                 long amount, String status, Long successConfirmedAt) {}
     private record Accounts(String source, String destination) {}
     private final NamedParameterJdbcTemplate db;
     private final Map<String,Accounts> changes = new HashMap<>();
@@ -39,7 +39,7 @@ class VirtualWithdrawalHistory {
     List<Entry> recent() {
         // Resolve changes outside the 200-row window and only for the same app and offer.
         return db.query("""
-            SELECT w.created_at,w.withdraw_no,w.amount_fen,w.state,
+            SELECT w.created_at,w.withdraw_no,w.amount_fen,w.state,w.updated_at,
                    (SELECT a.withdraw_no FROM wechat_virtual_withdrawal a
                     WHERE a.withdraw_no IN (:starts) AND a.app_id=w.app_id AND a.offer_id=w.offer_id
                       AND a.business_day<=w.business_day AND a.state<>'empty'
@@ -49,9 +49,12 @@ class VirtualWithdrawalHistory {
             ORDER BY w.created_at DESC,w.withdraw_no DESC LIMIT 200
             """, Map.of("starts", changes.isEmpty() ? List.of("") : changes.keySet()), (rs,i) -> {
                 Accounts accounts = changes.get(rs.getString("account_start"));
+                String status = rs.getString("state");
+                // The runner stops updating a withdrawal once it confirms a terminal state.
+                Long successConfirmedAt = "succeeded".equals(status) ? rs.getLong("updated_at") : null;
                 return new Entry(rs.getLong("created_at"),rs.getString("withdraw_no"),
                     accounts == null ? null : accounts.source(),accounts == null ? null : accounts.destination(),
-                    rs.getLong("amount_fen"),rs.getString("state"));
+                    rs.getLong("amount_fen"),status,successConfirmedAt);
             });
     }
 }

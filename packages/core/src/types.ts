@@ -138,6 +138,7 @@ export interface VirtualSettlementReceipt {id:string;reference:string;amount:num
 export interface VirtualSettlementOrder {orderId:string;orderAmount:number;memberAmount:number;memberCount:number;finishedAt:number;withdrawableAt:number;allocatedAmount?:number;requiredAmount?:number}
 export interface VirtualWithdrawalRecord {
   createdAt:number;
+  successConfirmedAt?:number|null;
   withdrawNo:string;
   sourceAccount?:string|null;
   destinationAccount?:string|null;
