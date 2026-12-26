@@ -9,7 +9,7 @@ import {clubPayoutInput,emptyClubPayout} from '../club-payout';
 import {api,useStaff} from '../store';
 
 type Status=OperatingClub['status'];
-const props=defineProps<{clubs:OperatingClub[]}>();
+const props=defineProps<{clubs:OperatingClub[];readonly?:boolean}>();
 const emit=defineEmits<{reload:[];expired:[]}>();
 const staff=useStaff();
 const sections=[['clubs','俱乐部列表'],['players','打手列表'],['orders','订单列表']] as const;
@@ -42,6 +42,7 @@ function onError(error:unknown,fallback:string){
   if(error!=='close'&&error!=='cancel')ElMessage.error(error instanceof Error?error.message:fallback);
 }
 async function openPayout(row:OperatingClub){
+  if(props.readonly)return;
   if(busy.value||payoutLoading.value)return;
   clearPayout();payoutClub.value=row;payoutOpen.value=true;payoutLoading.value=true;
   const revision=payoutRevision,session=staff.session;
@@ -56,6 +57,7 @@ async function openPayout(row:OperatingClub){
   }finally{if(revision===payoutRevision)payoutLoading.value=false;}
 }
 async function savePayout(){
+  if(props.readonly)return;
   const row=payoutClub.value;
   if(!row||!payoutReady.value||payoutLoading.value||payoutEncoding.value||busy.value)return;
   busy.value=true;
@@ -66,6 +68,7 @@ async function savePayout(){
   finally{busy.value=false;}
 }
 async function toggleSelfOperated(row:OperatingClub){
+  if(props.readonly)return;
   if(busy.value)return;
   const enabled=!selfOperated(row),label=enabled?'设为自营':'不再自营';
   const missingPayout=!enabled&&!row.bankConfigured&&!row.wechatQrConfigured&&!row.alipayQrConfigured;
@@ -81,11 +84,13 @@ async function toggleSelfOperated(row:OperatingClub){
 watch(()=>staff.session,()=>{payoutOpen.value=false;clearPayout();});
 onBeforeUnmount(clearPayout);
 function review(row:OperatingClub){
+  if(props.readonly)return;
   selected.value=row;
   rate.value=row.platformBps==null?undefined:row.platformBps/100;
   showReview.value=true;
 }
 async function saveRate(){
+  if(props.readonly)return;
   const row=selected.value;
   if(!row||busy.value||rate.value==null||!Number.isFinite(rate.value))return;
   const bps=Math.round(rate.value*100);
@@ -104,6 +109,7 @@ async function saveRate(){
   }finally{busy.value=false;emit('reload');}
 }
 async function change(row:OperatingClub,status:Status){
+  if(props.readonly)return;
   if(busy.value)return;
   const approve=status==='active'&&row.status==='pending';
   if(approve&&typeof rate.value!=='number'){ElMessage.warning('请填写约定的平台比例');return;}
@@ -156,9 +162,9 @@ async function change(row:OperatingClub,status:Status){
       </template></el-table-column>
       <el-table-column label="收款资料" min-width="150"><template #default="{row}">
         <span>{{[row.bankConfigured&&'银行卡',row.wechatQrConfigured&&'微信',row.alipayQrConfigured&&'支付宝'].filter(Boolean).join(' / ')||'未登记'}}</span>
-        <div><el-button type="primary" link :disabled="busy" @click="openPayout(row)">查看 / 修改</el-button></div>
+        <div v-if="!readonly"><el-button type="primary" link :disabled="busy" @click="openPayout(row)">查看 / 修改</el-button></div>
       </template></el-table-column>
-      <el-table-column label="操作" width="250" fixed="right"><template #default="{row}">
+      <el-table-column v-if="!readonly" label="操作" width="250" fixed="right"><template #default="{row}">
         <template v-if="row.status==='pending'">
           <el-button type="primary" link :disabled="busy" @click="review(row)">审核入驻</el-button>
           <el-button type="danger" link :disabled="busy" @click="change(row,'rejected')">拒绝</el-button>
@@ -172,7 +178,7 @@ async function change(row:OperatingClub,status:Status){
         <span v-else>—</span>
       </template></el-table-column>
     </el-table>
-    <el-dialog v-model="showReview" :title="adjusting?'调整平台抽佣':'审核俱乐部入驻'" width="min(450px,94vw)" :close-on-click-modal="false">
+    <el-dialog v-if="!readonly" v-model="showReview" :title="adjusting?'调整平台抽佣':'审核俱乐部入驻'" width="min(450px,94vw)" :close-on-click-modal="false">
       <template v-if="selected">
         <h3>{{selected.name}}</h3><p>主理人　{{selected.ownerName||(selected.id==='official'?'平台管理':'—')}}<span v-if="selected.username">（{{selected.username}}）</span></p><p>俱乐部默认抽佣 {{selected.defaultCommissionBps!=null?selected.defaultCommissionBps/100+'%':'未设置'}}</p>
         <el-form label-position="top"><el-form-item label="平台抽佣比例（%）" required>
@@ -182,7 +188,7 @@ async function change(row:OperatingClub,status:Status){
       </template>
       <template #footer><el-button @click="showReview=false">取消</el-button><el-button type="primary" :loading="busy" :disabled="rate==null||(adjusting&&Math.round(rate*100)===selected?.platformBps)" @click="saveRate">{{adjusting?'保存调整':'通过入驻'}}</el-button></template>
     </el-dialog>
-    <el-dialog v-model="payoutOpen" :title="(payoutClub?.name||'俱乐部')+' · 收款资料'" width="min(540px,94vw)"
+    <el-dialog v-if="!readonly" v-model="payoutOpen" :title="(payoutClub?.name||'俱乐部')+' · 收款资料'" width="min(540px,94vw)"
       :close-on-click-modal="false" :show-close="!busy&&!payoutEncoding" :close-on-press-escape="!busy&&!payoutEncoding" destroy-on-close @closed="clearPayout">
       <p v-if="payoutLoading" role="status">正在读取收款资料…</p>
       <el-alert v-if="payoutError" :title="payoutError" type="error" show-icon :closable="false"/>

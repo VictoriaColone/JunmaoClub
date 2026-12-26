@@ -55,7 +55,7 @@ async function poll(qr:StaffQr){
     if(active!==qr)return;
     // A dropped response may already have set the staff cookies.
     if(!props.binding&&(!(e instanceof ApiError)||e.code>=500||e.code===410)){
-      try{if(await staff.restore())return;}catch{ /* Show the retry action. */ }
+      try{if(await staff.restore(props.official))return;}catch{ /* Show the retry action. */ }
     }
     if(active===qr)fail(e instanceof Error?e.message:'连接失败，请刷新二维码');
   }

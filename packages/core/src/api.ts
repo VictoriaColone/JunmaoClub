@@ -23,7 +23,7 @@ export class ClubApi {
     catch(error){if(error instanceof ApiError&&error.code<500)this.pendingRequests.delete(fingerprint);throw error;}
   }
   async login(role:Role,accountId?:string){const s=await this.request<Session>('POST','/v1/auth/mock-login',{role,accountId});this.session=s;return s;}
-  currentSession(){return this.request<Session>('GET','/v1/auth/session');}
+  currentSession(workspace?:'official'){return this.request<Session>('GET','/v1/auth/session'+(workspace?'?workspace=official':''));}
   registrationContact(){return this.request<{userId:string;phone:string}>('GET','/v1/auth/contact');}
   userIdentity(){return this.request<UserIdentity>('GET','/v1/account/identity');}
   submitIdentity(input:UserIdentityInput){return this.request<UserIdentity>('POST','/v1/account/identity',input);}
@@ -56,7 +56,11 @@ export class ClubApi {
   bindWechatH5(smsCode:string){return this.request<{url:string}>('POST','/v1/auth/wechat/h5/bind',{smsCode});}
   resetUserPassword(phone:string,code:string,password:string){return this.request<void>('POST','/v1/auth/password/reset',{phone,code,password});}
   async closeAccount(code:string){await this.request<void>('POST','/v1/auth/account/close',{code,confirm:true});this.session=null;}
-  async staffLogin(username:string,password:string){const session=await this.request<Session>('POST','/v1/auth/staff/login',{username,password});this.session=session;return session;}
+  async staffLogin(username:string,password:string,workspace:'club'|'official'='club'){
+    const session=await this.request<Session>('POST','/v1/auth/staff/login',{username,password,workspace});
+    this.session=session;
+    return session;
+  }
   paymentChannels(){return this.request<{channel:string;enabled:boolean;message:string}[]>('GET','/v1/payments/channels');}
   createPayment(orderId:string,channel:string){return this.createIdempotent<PaymentAttempt>(`/v1/orders/${orderId}/payment-attempts`,{channel});}
   createWechatVirtualPayment(orderId:string,code:string,idempotencyKey:string,confirmRechargeId?:string){

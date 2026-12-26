@@ -79,6 +79,11 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             if(!nativeMini&&!bearer&&request.getCookies()!=null)for(Cookie cookie:request.getCookies())if(cookie.getName().equals("norman-"+audience+"-session"))token=cookie.getValue();
             Actor actor=auth.authenticate(token,audience,bearer);
             if(actor!=null){
+                // A platform viewer can manage their own sign-in, never a business resource.
+                if(actor.officialViewer() && !Set.of("GET","OPTIONS").contains(request.getMethod())) {
+                    require("POST".equals(request.getMethod()) && ("/v1/auth/logout".equals(path)
+                        || path.matches("/v1/auth/staff/wechat/(bind|pair|poll|cancel|unbind)")),403,"当前账号仅可浏览后台");
+                }
                 if(actor.miniTest()){
                     require(nativeMini&&actor.bearer(),403,"测试账号仅限小程序使用");
                     require(miniTestAccess(request.getMethod(),path),403,"测试账号仅支持浏览和用户下单");

@@ -11,9 +11,18 @@
 | 产品版本 | **1.0.2**，前后端共用产品版本 |
 | 发布状态 | **1.0.2 生产后端及网关已部署**。小程序已上传开发版，未提交审核 |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地及生产 **V46** |
+| 数据库结构 | 本地 **V47**，最近一次生产部署记录 **V46** |
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-26 · 1.0.2 官方管理员授权与只读隔离（本地开发，未部署）
+
+- [登录服务](../../server/src/main/java/cn/normanclub/auth/AuthService.java)在密码签发、微信扫码识别及电脑领取时检查工作站。官方入口要求启用的官方管理员。旧客户端省略 `workspace` 沿用俱乐部登录，仍须通过各资源的服务端鉴权。`GET /v1/auth/session?workspace=official` 对无权限账号返回 403。管理会话中的 `official` 只表示归属，`officialAdmin` 标识官方工作站权限，权限来源为服务端当次查库结果。
+- [权限判断](../../server/src/main/java/cn/normanclub/security/Actor.java)仅认 `club_id=official` 下的 `admin` 或显式授权的 `viewer`。注册用户目录、官方管理员目录、跨俱乐部查询、平台游戏、分享、广告位、开关、虚拟支付对账及平台提现历史均使用此边界。原财务、客服与普通访客保留各自俱乐部内的权限，不能使用官方专属接口。
+- 可浏览管理员按 `viewer` 签发，禁止业务写请求及方法覆盖，保留本人管理微信登录绑定、配对和退出。用户联系与收款详情、俱乐部收款详情及管理写操作仍要求官方 `admin`。具体请求见 [OpenAPI](../../server/openapi.json)。
+- [StaffService](../../server/src/main/java/cn/normanclub/admin/StaffService.java) 的 `GET /v1/admin/staff?adminsOnly=true` 仅返回官方管理员。可浏览账号始终限定为管理员目录。可操作账号沿用无筛选参数的员工列表和旧 `role` 创建方式，普通 `viewer` 不获官方权限。新增官方管理员用 `POST /v1/admin/staff` 提交 `username`、`name`、`password` 和 `access`（`view` 或 `operate`）。`PATCH /v1/admin/staff/{id}` 每次仅提交 `access` 或 `disabled`。只有已有官方管理员可被调权。原员工启停保留，其他俱乐部账号不可修改。
+- 创建和变更时在事务内锁定可操作管理员并复核操作者。禁止修改自身或内置管理员，至少保留一位可操作账号。实际变更撤销目标会话和挑战，轮换已绑定微信的绑定标识，已确认的旧扫码请求无法兑换新会话。恢复需重新登录，保留微信绑定。
+- 本地服务端 310 项测试通过，含 Redis 集成测试。覆盖密码、扫码模拟、旧会话、只读限制、旧访客与第三方主理人拒绝、已失权操作者及本人和内置账号保护。发布先执行 [V47](DATABASE.md)，再更新服务和管理后台。
 
 ## 2026-12-26 · 1.0.2 管理员服务号扫码登录（已部署生产）
 
@@ -399,7 +408,7 @@ flowchart LR
 |---|---|---|
 | `POST /v1/auth/sms/send` | 匿名；`phone` | 发送六位短信验证码；返回 `expiresIn/retryAfter/delivery`；材料未配置不假装发送成功 |
 | `POST /v1/auth/sms/login` | 匿名；`phone,code` | 只登录已注册手机号；新建用户请使用sms/register |
-| `POST /v1/auth/staff/login` | 匿名，`username,password` | 员工密码正确且已启用才发放 staff Cookie。待审主理人密码正确时提示审核中，凭据错误统一返回 401 |
+| `POST /v1/auth/staff/login` | 匿名，`username,password,workspace?` | 官方入口指定 `official`，校验官方权限后签发 staff Cookie。俱乐部入口使用 `club`。待审主理人密码正确时提示审核中，凭据错误统一返回 401 |
 | `GET /v1/auth/staff/wechat/status` | 管理站，匿名或 staff | 返回是否启用扫码及当前绑定状态 |
 | `POST /v1/auth/staff/wechat/start` | 匿名，`workspace` | 创建官方或俱乐部登录请求，二维码有效 120 秒 |
 | `POST /v1/auth/staff/wechat/bind`、`/unbind` | staff，管理密码，绑定另传 `workspace` | 发起绑定、换绑或直接解绑 |
@@ -407,7 +416,7 @@ flowchart LR
 | `POST /v1/auth/wechat/h5/staff/authorize`、`/identify`、`/decision` | 微信内同源 H5 | 依次提交票据、授权返回值、确认凭据与本人选择。已有用户会话按原规则校验 CSRF |
 | `POST /v1/auth/staff/club-applications` | 后台未登录，`name,ownerName,username,password,merchantId?` | 申请俱乐部，返回 pending 及随机回执。每 IP 每 10 分钟限 5 次 |
 | `POST /v1/auth/staff/club-applications/status` | 后台未登录，`receipt` | 只返回该申请状态。每 IP 每分钟限 30 次 |
-| `GET /v1/auth/session` | 已登录 | 恢复当前身份、名称、角色、服务档案 ID |
+| `GET /v1/auth/session` | 已登录 | 恢复当前身份、名称、角色、服务档案 ID。官方入口带 `workspace=official`，验证并返回 `officialAdmin` |
 | `GET /v1/auth/contact` | 普通用户本人 | 按短信身份返回本人注册手机号；无短信身份则为空，供招募表单默认填写；不支持跨用户查询 |
 | `POST /v1/auth/logout` | 已登录 | 撤销当前会话，清空对应 Cookie |
 | `GET /v1/club` | 匿名可读 | 名称、默认服务费 `commissionBps=2000`、待支付超时 10 分钟、公告；无设置写接口 |
@@ -552,21 +561,22 @@ stateDiagram-v2
 
 | 方法与路径 | 身份 / 参数 | 用途；当前 UI |
 |---|---|---|
-| `GET /v1/admin/users` | 官方任一员工 | 注册用户目录、档案和脱敏手机号，供成员管理使用。已关闭账号不出现在目录中 |
-| `DELETE /v1/admin/users/{id}` | 官方管理员 | `confirm:true`；关闭账号并清理资料，保留历史交易 |
-| `PATCH /v1/admin/users/{id}` | 官方管理员；`disabled` | 停用/启用用户并撤销用户会话；当前无对应按钮 |
-| `GET /v1/admin/users/{id}/details` | 官方管理员 | 注册手机号、核验银行卡尾号、小程序微信绑定状态与微信昵称（`wechatNickname`），以及默认微信号（兼容历史联系微信号）；成员详情弹窗 |
+| `GET /v1/admin/users` | 官方管理员，含可浏览 | 注册用户目录、档案和脱敏手机号，供成员管理使用。已关闭账号不出现在目录中 |
+| `DELETE /v1/admin/users/{id}` | 可操作的官方管理员 | `confirm:true`；关闭账号并清理资料，保留历史交易 |
+| `PATCH /v1/admin/users/{id}` | 可操作的官方管理员，`disabled` | 停用/启用用户并撤销用户会话；当前无对应按钮 |
+| `GET /v1/admin/users/{id}/details` | 可操作的官方管理员 | 注册手机号、核验银行卡尾号、小程序微信绑定状态与微信昵称（`wechatNickname`），以及默认微信号（兼容历史联系微信号）；成员详情弹窗 |
 | `GET /v1/admin/dashboard` | 任一员工 | 经营概览和本店待办，官方管理员另有待审俱乐部数 `pendingClubs` |
-| `GET /v1/admin/clubs` | 官方管理员 | 俱乐部列表、公开 ID、主理人和约定抽佣比例 |
-| `GET /v1/admin/clubs/reports/{section}` | 官方管理员 | 跨店只读，`players`、`orders`、`revenue`。可选 `clubId` 为内部键，可搜索六位公开 ID |
+| `GET /v1/admin/clubs` | 官方管理员，含可浏览 | 俱乐部列表、公开 ID、主理人和约定抽佣比例 |
+| `GET /v1/admin/clubs/reports/{section}` | 官方管理员，含可浏览 | 跨店只读，`players`、`orders`、`revenue`。可选 `clubId` 为内部键，可搜索六位公开 ID |
 | `GET /v1/admin/wallet/revenue` | 管理员、财务、只读员工 | 仅按登录账号所属俱乐部查询订单收益，不接受客户端指定店铺。第三方响应省略平台收益及平台抽佣比例 |
 | `GET /v1/admin/wallet/overview` | 官方管理员、财务、只读员工 | 自营订单收益与打手资金的来源汇总、打手明细和来源标志 |
-| `PATCH /v1/admin/clubs/{id}` | 官方管理员 | 状态操作传 `status`，首次通过同时传 `platformBps`。单独调佣只传 `platformBps,expectedPlatformBps`，均为 0～10000 整数，原值不一致返回 409 |
+| `PATCH /v1/admin/clubs/{id}` | 可操作的官方管理员 | 状态操作传 `status`，首次通过同时传 `platformBps`。单独调佣只传 `platformBps,expectedPlatformBps`，均为 0～10000 整数，原值不一致返回 409 |
 | `GET /v1/admin/settlements` | 官方管理员/财务 | 收入记账记录，只读；没有独立结算菜单 |
-| `GET /v1/admin/audit` | 官方管理员 | 旧后台兼容入口，返回空列表 |
-| `GET /v1/admin/staff` | 官方管理员 | 员工目录，不返回密码哈希或 TOTP 密文；无员工管理页 |
-| `POST /v1/admin/staff` | 官方管理员；`username,name,role,password` | 创建真实员工，角色 admin/customer_service/finance；无管理页 |
-| `PATCH /v1/admin/staff/{id}` | 官方管理员；`disabled` | 停用/启用并撤销会话；不能停用自己或最后一个有效管理员；无管理页 |
+| `GET /v1/admin/audit` | 可操作的官方管理员 | 旧后台兼容入口，返回空列表 |
+| `GET /v1/admin/staff` | 官方管理员，含可浏览 | 页面传 `adminsOnly=true` 加载管理员。可操作账号省略该参数可获取官方员工目录 |
+| `POST /v1/admin/staff` | 可操作的官方管理员 | 页面发送 `username,name,password,access` 创建管理员，兼容原员工创建参数 `role`，两种权限参数互斥 |
+| `PATCH /v1/admin/staff/{id}` | 可操作的官方管理员 | 传 `access` 修改管理员权限，或传 `disabled` 禁用或恢复账号。实际变更立即撤销会话 |
+| `GET /v1/admin/wallet/virtual-settlement` | 官方管理员，含可浏览 | 平台虚拟支付对账与提现历史，只读 |
 | `GET /v1/admin/security/ip-bans` | 管理员 | 封禁列表；无独立 UI |
 | `POST /v1/admin/security/ip-bans` | 管理员；`ip,reason,minutes` | IP 字面值、原因 2～200、时长 1～10080 分钟；不能封当前管理连接 IP |
 | `DELETE /v1/admin/security/ip-bans?ip=...` | 管理员 | 解除指定 IP 封禁；无独立 UI |

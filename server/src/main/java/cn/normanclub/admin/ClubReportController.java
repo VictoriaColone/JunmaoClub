@@ -50,8 +50,7 @@ public class ClubReportController {
             @RequestParam(required=false) String startDate,@RequestParam(required=false) String endDate,
             @RequestParam(required=false) String cutoffDate,
             HttpServletRequest request){
-        actor.requireOfficial();
-        actor.roles("admin");
+        actor.requireOfficialAdmin();
         require(Set.of("players","orders","revenue").contains(section),404,"报表不存在");
         var scope=clubId==null||clubId.isBlank()?null:Inputs.identifier(clubId);
         require(cutoffDate==null||section.equals("revenue"),400,"仅收益报表支持结算截止日期");

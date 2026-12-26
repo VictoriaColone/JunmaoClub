@@ -2,6 +2,7 @@
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue';
 import {money,type VirtualSettlementOverview,type VirtualWithdrawalRecord} from '@stellar/core';
 import {api,httpMode,useStaff} from '../store';
+import {isOfficialAdmin} from '../official-admin';
 
 const staff=useStaff();
 const overview=ref<VirtualSettlementOverview|null>(null);
@@ -25,7 +26,7 @@ watch(()=>withdrawals.value.length,count=>{
 let version=0,timer:ReturnType<typeof setInterval>|undefined;
 
 async function load(){
-  if(!httpMode||loading.value||!['admin','finance','viewer'].includes(staff.session?.role||''))return;
+  if(!httpMode||loading.value||!isOfficialAdmin(staff.session))return;
   const request=++version;
   loading.value=true;
   try{

@@ -5,6 +5,7 @@ import {ArrowUp,ArrowDown,Close,Plus,Refresh,Search} from '@element-plus/icons-v
 import {ApiError,type HomeRankingKind,type HomeRanking,type RankingOption} from '@stellar/core';
 import {api} from '../store';
 
+const props=defineProps<{readonly?:boolean}>();
 const emit=defineEmits<{expired:[]}>();
 const groups=[
   {key:'products',name:'商品卡',placeholder:'搜索商品名称、商品 ID 或俱乐部'},
@@ -51,7 +52,7 @@ async function load(target:HomeRankingKind){
   finally{if(token===loadToken)loading.value=false;}
 }
 async function save(){
-  if(!dirty.value||saving.value||invalid.value||!saved.value)return;
+  if(props.readonly||!dirty.value||saving.value||invalid.value||!saved.value)return;
   const token=loadToken;
   saving.value=true;
   try{
@@ -68,6 +69,7 @@ function exchange(i:number,j:number){
   [list[i],list[j]]=[list[j],list[i]];
 }
 function select(i:number){
+  if(props.readonly)return;
   keyword.value='';
   picking.value=i;
 }
@@ -119,26 +121,30 @@ void load(kind.value);
       <ol class="ranking-list">
         <li v-for="(slot,i) in slots" :key="i" :class="{assigned:slot,invalid:slot&&!slot.active}">
           <span class="ranking-number">{{i+1}}</span>
-          <button class="ranking-entry" :disabled="saving" :aria-label="'选择第 '+(i+1)+' 位'+group.name+(slot?'，当前为'+slot.name:'')" @click="select(i)">
+          <div v-if="readonly" class="ranking-entry">
+            <span v-if="slot" class="ranking-copy"><strong>{{slot.name}}</strong><small>{{slot.detail}}</small></span>
+            <span v-else class="ranking-auto">自动排序</span>
+          </div>
+          <button v-else class="ranking-entry" :disabled="saving" :aria-label="'选择第 '+(i+1)+' 位'+group.name+(slot?'，当前为'+slot.name:'')" @click="select(i)">
             <span v-if="slot" class="ranking-copy"><strong>{{slot.name}}</strong><small>{{slot.detail}}</small></span>
             <span v-else class="ranking-auto">自动排序</span>
             <span class="ranking-select"><el-icon v-if="!slot"><Plus/></el-icon>{{slot?'更换':'选择'+group.name}}</span>
           </button>
-          <div class="ranking-actions">
+          <div v-if="!readonly" class="ranking-actions">
             <button :disabled="saving||!i||!slot&&!slots[i-1]" :aria-label="'上移第 '+(i+1)+' 位'" title="上移" @click="exchange(i,i-1)"><el-icon><ArrowUp/></el-icon></button>
             <button :disabled="saving||i===4||!slot&&!slots[i+1]" :aria-label="'下移第 '+(i+1)+' 位'" title="下移" @click="exchange(i,i+1)"><el-icon><ArrowDown/></el-icon></button>
             <button :disabled="saving||!slot" :aria-label="'清空第 '+(i+1)+' 位'" title="清空" @click="slots[i]=null"><el-icon><Close/></el-icon></button>
           </div>
         </li>
       </ol>
-      <div class="ranking-footer">
+      <div v-if="!readonly" class="ranking-footer">
         <span role="status">{{invalid?'请清空或更换不可用的条目':dirty?'有未保存的改动':'已指定 '+assigned+' / 5'}}</span>
         <el-button :disabled="saving||!assigned" @click="slots=slots.map(()=>null)">全部自动</el-button>
         <el-button :disabled="saving||!dirty" @click="apply(saved)">撤销修改</el-button>
         <el-button type="primary" :loading="saving" :disabled="!dirty||invalid" @click="save">保存设置</el-button>
       </div>
     </template>
-    <el-dialog :model-value="picking!==null" :title="'选择第 '+((picking??0)+1)+' 位'+group.name" width="min(540px,92vw)" top="10vh" append-to-body @close="picking=null">
+    <el-dialog v-if="!readonly" :model-value="picking!==null" :title="'选择第 '+((picking??0)+1)+' 位'+group.name" width="min(540px,92vw)" top="10vh" append-to-body @close="picking=null">
       <el-input v-model="keyword" size="large" :prefix-icon="Search" :placeholder="group.placeholder" :aria-label="group.placeholder" :maxlength="100" clearable/>
       <div class="ranking-options">
         <p v-if="searching" role="status">正在搜索…</p>

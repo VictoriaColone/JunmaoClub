@@ -24,7 +24,7 @@ async function submit(){
   if(busy.value)return;error.value='';
   if(!username.value.trim()||!password.value){error.value='请输入账号和密码';return;}
   busy.value=true;
-  try{await staff.login(username.value.trim(),password.value);password.value='';}
+  try{await staff.login(username.value.trim(),password.value,props.official);password.value='';}
   catch(e){password.value='';error.value=e instanceof Error?e.message:'登录失败，请稍后重试';}finally{busy.value=false;}
 }
 </script>

@@ -21,9 +21,12 @@ public class AdminController {
     @GetMapping("/dashboard") ApiResponse<?> dashboard(@AuthenticationPrincipal Actor a,HttpServletRequest r){return ApiResponse.ok(admin.dashboard(a),r);}
     @GetMapping("/settlements") ApiResponse<?> settlements(@AuthenticationPrincipal Actor a,HttpServletRequest r){return ApiResponse.ok(admin.settlements(a),r);}
     @GetMapping("/audit") ApiResponse<?> audit(@AuthenticationPrincipal Actor a,HttpServletRequest r){return ApiResponse.ok(admin.audit(a),r);}
-    @GetMapping("/staff") ApiResponse<?> staff(@AuthenticationPrincipal Actor a,HttpServletRequest r){return ApiResponse.ok(staff.list(a),r);}
+    @GetMapping("/staff") ApiResponse<?> staff(@AuthenticationPrincipal Actor a,
+            @RequestParam(defaultValue="false") boolean adminsOnly,HttpServletRequest r){
+        return ApiResponse.ok(staff.list(a,adminsOnly),r);
+    }
     @PostMapping("/staff") ApiResponse<?> createStaff(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(staff.create(a,body),r);}
-    @PatchMapping("/staff/{id}") ApiResponse<?> staff(@AuthenticationPrincipal Actor a,@PathVariable String id,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(staff.disable(a,id,new Inputs(body,"disabled").bool("disabled")),r);}
+    @PatchMapping("/staff/{id}") ApiResponse<?> staff(@AuthenticationPrincipal Actor a,@PathVariable String id,@RequestBody Map<String,Object> body,HttpServletRequest r){return ApiResponse.ok(staff.change(a,id,body),r);}
     @GetMapping("/security/ip-bans") ApiResponse<?> bans(@AuthenticationPrincipal Actor a,HttpServletRequest r){return ApiResponse.ok(admin.bans(a),r);}
     @PostMapping("/security/ip-bans") ApiResponse<?> ban(@AuthenticationPrincipal Actor a,@RequestBody Map<String,Object> body,HttpServletRequest r){admin.ban(a,body,abuse.ip(r));return ApiResponse.ok(null,r);}
     @DeleteMapping("/security/ip-bans") ApiResponse<?> unban(@AuthenticationPrincipal Actor a,@RequestParam String ip,HttpServletRequest r){admin.unban(a,ip);return ApiResponse.ok(null,r);}

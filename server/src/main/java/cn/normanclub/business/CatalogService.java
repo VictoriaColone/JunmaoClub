@@ -79,8 +79,7 @@ public class CatalogService {
 
     @Transactional(readOnly=true)
     public List<Map<String,Object>> adminGames(Actor actor){
-        actor.requireOfficial();
-        actor.roles("admin","viewer");
+        actor.requireOfficialAdmin();
         return allGames();
     }
 

@@ -25,7 +25,7 @@ public class AdminService {
     private final Crypto crypto;private final WechatLoginService wechat;private final WalletMapper wallets;
     private final AccountProfileMapper profiles;
     public AdminService(AdminMapper db,AuthMapper auth,OrderMapper orders,CatalogMapper catalog,LedgerMapper ledger,OrderViews views,AuditService audit,Clock clock,SecurityMapper security,AbuseService abuse,TaskMapper tasks,Crypto crypto,WechatLoginService wechat,WalletMapper wallets,AccountProfileMapper profiles){this.profiles=profiles;this.db=db;this.auth=auth;this.orders=orders;this.catalog=catalog;this.ledger=ledger;this.views=views;this.audit=audit;this.clock=clock;this.security=security;this.abuse=abuse;this.tasks=tasks;this.crypto=crypto;this.wechat=wechat;this.wallets=wallets;}
-    public List<AdminMapper.UserView> users(Actor a){a.requireOfficial();a.roles("admin","finance","customer_service","viewer");return db.users();}
+    public List<AdminMapper.UserView> users(Actor a){a.requireOfficialAdmin();return db.users();}
     public record BankDetails(String bankName,String lastFour,String verification){}
     public record UserDetails(String id,String phone,BankDetails bank,boolean wechatBound,String wechatNickname,String contactWechat,
         boolean isPlayer,String wechatPayeeQr,Long wechatPayeeQrUpdatedAt,String memberNickname,String memberPhone,String userAvatar,String memberAvatar,Integer voiceDurationMs,String voiceUrl){}

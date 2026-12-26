@@ -36,7 +36,7 @@ public class ClubService {
     private void platform(Actor actor) { actor.requireOfficial(); actor.roles("admin"); }
 
     public List<ClubMapper.Club> list(Actor actor) {
-        platform(actor);
+        actor.requireOfficialAdmin();
         return clubs.list();
     }
 

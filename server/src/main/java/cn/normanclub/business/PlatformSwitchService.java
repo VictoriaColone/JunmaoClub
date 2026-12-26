@@ -41,8 +41,7 @@ public class PlatformSwitchService {
     }
 
     public State read(Actor actor) {
-        actor.requireOfficial();
-        actor.roles("admin");
+        actor.requireOfficialAdmin();
         State state = store.current();
         require(state != null, 503, "平台开关暂不可用");
         return state;

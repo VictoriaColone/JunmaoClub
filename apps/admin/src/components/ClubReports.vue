@@ -6,6 +6,7 @@ import {ApiError, money, requestKey, statusLabels, time, type ClubReport, type C
   type ClubReportSection, type ClubReportRow, type ClubPayout, type OperatingClub, type OrderStatus,
   type ClubBatchSettlementInput, type ClubBatchSettlementOrder} from '@stellar/core';
 import {api,useStaff} from '../store';
+import {isOfficialAdmin} from '../official-admin';
 import {canManuallySettleRevenue,isSelfOperatedRevenue,revenueRateLabel,revenueSettlementLabel} from '../club-revenue';
 import type {ReportDates} from '@stellar/core';
 import ReportDateFilter from './ReportDateFilter.vue';
@@ -40,7 +41,8 @@ const rowKey=(row:ClubReport['items'][number])=>row.orderId||row.clubId+'/'+row.
 const settlementRow=ref<ClubReportRow>(),settlementOpen=ref(false),settlementPayout=ref<ClubPayout>();
 const settlementLoading=ref(false),settling=ref(false),settlementError=ref(''),settlementReference=ref('');
 let settlementRevision=0;
-const canSettle=computed(()=>isRevenue.value&&props.showPlatformProfit&&!props.own&&staff.session?.official&&staff.session.role==='admin');
+const platformRevenue=computed(()=>isRevenue.value&&props.showPlatformProfit&&!props.own&&isOfficialAdmin(staff.session));
+const canSettle=computed(()=>platformRevenue.value&&staff.session?.role==='admin');
 const maxBatchOrders=100;
 const selectedOrders=ref(new Map<string,number>());
 const batchScopeReady=computed(()=>canSettle.value&&!!clubId.value&&!!dates.value.startDate&&!!dates.value.endDate);
@@ -310,7 +312,7 @@ onUnmounted(()=>{
                 <div v-if="key==='platformProfit'" class="cell-sub">{{revenueRateLabel(row)}}</div>
               </template>
             </el-table-column>
-            <el-table-column v-if="canSettle||own" :label="canSettle?'结算操作':'俱乐部结算'" min-width="126" :fixed="canSettle?'right':false">
+            <el-table-column v-if="platformRevenue||own" :label="canSettle?'结算操作':'俱乐部结算'" min-width="126" :fixed="canSettle?'right':false">
               <template #default="{row}">
                 <el-button v-if="canSettle&&canManuallySettleRevenue(row)" link type="primary" :disabled="settling||settlementLoading||pendingOrder(row.orderId)" @click="openSettlement(row)">办理结算</el-button>
                 <span v-else class="cell-sub">{{revenueSettlementLabel(row)}}</span>
@@ -334,11 +336,11 @@ onUnmounted(()=>{
           :disabled="loading" :total="data.totalCount" :pager-count="5" layout="prev, pager, next" background @current-change="paginate"/>
       </div>
     </div>
-    <section v-if="canSettle" class="panel channel-disclosure">
+    <section v-if="platformRevenue" class="panel channel-disclosure">
       <button type="button" :aria-expanded="channelOpen" @click="channelOpen=!channelOpen">虚拟支付渠道对账 {{channelOpen?'−':'+'}}</button>
       <div v-if="channelOpen" class="channel-body"><VirtualSettlementDesk/></div>
     </section>
-    <el-dialog v-model="settlementOpen" :title="batchDraft?'批量俱乐部报酬结算':'俱乐部报酬结算'" width="min(520px,94vw)" :close-on-click-modal="false"
+    <el-dialog v-if="canSettle" v-model="settlementOpen" :title="batchDraft?'批量俱乐部报酬结算':'俱乐部报酬结算'" width="min(520px,94vw)" :close-on-click-modal="false"
       :show-close="!settling" :close-on-press-escape="!settling" destroy-on-close @closed="clearSettlement">
       <div v-if="settlementContext" class="settlement-detail">
         <strong>{{settlementContext.clubName}}</strong><span class="cell-sub">{{settlementContext.label}}</span><span class="cell-sub">实际付款金额</span><strong class="settlement-amount">{{amount(settlementContext.amount)}}</strong>

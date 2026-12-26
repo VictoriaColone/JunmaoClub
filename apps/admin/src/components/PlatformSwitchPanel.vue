@@ -3,7 +3,7 @@ import {Iphone} from '@element-plus/icons-vue';
 import {computed} from 'vue';
 import type {PlatformSwitches} from '@stellar/core';
 
-const props=defineProps<{state:PlatformSwitches|null;saving:boolean;error:boolean}>();
+const props=defineProps<{readonly?:boolean;state:PlatformSwitches|null;saving:boolean;error:boolean}>();
 defineEmits<{change:[hidden:boolean]}>();
 const hidden=computed(()=>props.state?.miniIosOrderingEnabled===false);
 </script>
@@ -18,7 +18,7 @@ const hidden=computed(()=>props.state?.miniIosOrderingEnabled===false);
         <span role="status" :class="{active:hidden}">
           {{saving?'保存中…':state?(hidden?'已隐藏':'展示中'):error?'读取失败':'读取中…'}}
         </span>
-        <el-switch size="large" aria-label="iOS小程序商品不可见" :disabled="!state||saving" :loading="saving"
+        <el-switch v-if="!readonly" size="large" aria-label="iOS小程序商品不可见" :disabled="!state||saving" :loading="saving"
           :model-value="hidden" @change="$emit('change',$event===true)"/>
       </div>
       <p>开启后，iPhone 和 iPad 的小程序首页隐藏商品，用户可点击「预约」前往君茂竞技服务号。关闭后恢复商品展示和下单。</p>

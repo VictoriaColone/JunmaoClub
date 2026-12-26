@@ -5,11 +5,17 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.2**，已冻结源码发布快照 |
-| 结构版本 | 本地及生产 **Flyway V46** |
+| 结构版本 | 本地 **Flyway V47**，最近一次生产部署记录 **V46** |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
+
+## 2026-12-26 · 1.0.2 V47 官方后台只读授权（本地开发，未部署）
+
+- [V47](../../server/src/main/resources/db/migration/V47__official_admin_read_access.sql) 为 `staff_account` 增加非空布尔字段 `official_viewer`，默认值为假。约束 `ck_staff_official_viewer` 只允许官方俱乐部的 `viewer` 显式获得该授权。原官方 `admin` 继续可操作，既有访客、客服、财务和其他俱乐部账号均不自动获得官方后台访问权。迁移不改原角色、密码、微信绑定、启停状态或会话。
+- 管理员权限切换同时修改 `role` 与 `official_viewer`，启停只改 `disabled` 并保留权限。变更同时清除该员工的 `auth_session`、`auth_challenge`，已绑定时轮换 `wechat_binding_id`，保留 `wechat_subject_hash`。旧扫码凭据不能在恢复后复用。
+- 已在本地 H2 MySQL 模式验证空库、V46 旧账号升级、默认值及约束。部署时先备份 RDS，以迁移账号执行 V47 并核对原有账号，再更新服务和管理后台。回退应用可保留新列。旧版将新增的可浏览管理员按普通访客处理。回退前应停用新增的只读账号并撤销会话，避免旧版的访客接口范围重新生效。
 
 ## 2026-12-26 · 1.0.2 V46 管理员微信绑定与扫码请求（已部署生产）
 
@@ -374,6 +380,7 @@ flowchart LR
 | `name` | `VARCHAR(60)` | 非空；未设默认 | — | 员工显示名称。 |
 | `password_hash` | `VARCHAR(200)` | 非空；未设默认 | — | BCrypt cost=12 密码哈希；不是可解密的密码，API 不返回。 |
 | `role` | `VARCHAR(24)` | 非空；未设默认 | — | admin / customer_service / finance / viewer。 |
+| `official_viewer` | `BOOLEAN` | 非空，默认 `FALSE` | CHECK | V47 显式授予官方只读管理员权限，仅限官方俱乐部的 viewer。 |
 | `disabled` | `BOOLEAN` | 非空；默认`FALSE` | — | 是否停用；停用会撤销员工会话和认证挑战。 |
 | `totp_cipher` | `TEXT` | 可空；未设默认 | — | 历史验证器密钥密文；当前密码登录不使用，保留兼容字段。 |
 | `last_totp_step` | `BIGINT` | 非空；默认`-1` | — | 历史 TOTP 防重放时间步，默认 -1；当前登录流程不使用。 |
@@ -384,6 +391,7 @@ flowchart LR
 数据库约束与索引：
 
 - `CONSTRAINT ck_staff_role CHECK(role IN ('admin','customer_service','finance','viewer'))`。
+- `ck_staff_official_viewer` 限制 `official_viewer=TRUE` 时必须同时满足 `club_id='official'` 和 `role='viewer'`。
 - `username` 单列唯一约束。
 - 主键已单独列出；外键实现可能隐式建立支撑索引，实际索引名以 `SHOW INDEX` 为准。
 

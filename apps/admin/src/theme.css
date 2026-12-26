@@ -214,3 +214,7 @@ html.dark.official-theme ::-webkit-scrollbar-thumb { background: #4a4134; }
   .order-filter-actions{width:100%}
   .order-filters .result-count{margin-left:0;margin-right:auto}
 }
+
+.staff-card .staff-caption { min-width: 0; }
+.staff-caption strong > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.staff-card .staff-caption strong > span { flex: none; font-size: 11px; white-space: nowrap; }

@@ -103,8 +103,7 @@ public class HomeRankingService {
     public HomeRankingService(Store db,AuditService audit,CatalogMapper catalog){this.db=db;this.audit=audit;this.catalog=catalog;}
 
     private void authorize(Actor actor,String kind){
-        actor.requireOfficial();
-        actor.roles("admin");
+        actor.requireOfficialAdmin();
         require(Set.of("clubs","members","products").contains(kind),400,"请选择有效的首页列表");
     }
     public Layout layout(String kind){
@@ -146,6 +145,7 @@ public class HomeRankingService {
     @Transactional
     public State save(Actor actor,String kind,Map<String,Object> body){
         authorize(actor,kind);
+        actor.roles("admin");
         var input=new Inputs(body,"expectedRevision","slots");
         int expected=input.integer("expectedRevision",0,Integer.MAX_VALUE-1);
         require(body.get("slots") instanceof List<?> list&&list.size()==5,400,"请提交前五个位置，自动位置留空");

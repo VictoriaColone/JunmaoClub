@@ -1,6 +1,8 @@
 package cn.normanclub.auth;
 
 import cn.normanclub.security.Crypto;
+import cn.normanclub.admin.StaffService;
+import cn.normanclub.common.ApiException;
 import jakarta.servlet.http.Cookie;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -59,6 +61,7 @@ class StaffWechatIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired AuthMapper accounts;
     @Autowired AuthService auth;
+    @Autowired StaffService administrators;
     @Autowired JsonMapper json;
     @MockitoBean WechatLoginProvider wechat;
     MockMvc mvc;
@@ -268,12 +271,129 @@ class StaffWechatIntegrationTest {
         assertNull(accounts.staff(staff.id).wechatSubjectHash);
     }
 
+    MockHttpServletRequestBuilder officialLogin(AuthMapper.Staff s) {
+        return request("/v1/auth/staff/login",Map.of("username",s.username,"password",PASSWORD,"workspace","official"));
+    }
+
+    MockHttpServletRequestBuilder change(String id,Map<String,?> fields) {
+        return logged(patch("https://ops."+site+"/v1/admin/staff/"+id).secure(true)
+            .header("Origin","https://ops."+site).header("X-Session-Audience","staff")
+            .contentType("application/json").content(json.writeValueAsString(fields)));
+    }
+
+    @Test void revokedOperatorCannotFinishAnAlreadyAuthenticatedAdminChange() throws Exception {
+        var username=Crypto.id("manage_");
+        var create=Map.of("username",username,"name","运营管理员","access","operate","password",PASSWORD);
+        var created=data(send(logged(request("/v1/admin/staff",create)),200));
+        assertEquals("operate",created.path("access").asText());
+        var login=auth.staffLogin(username,PASSWORD,"127.0.0.1","official");
+        var previous=auth.authenticate(login.token(),"staff",false);
+        send(change(previous.id(),Map.of("access","view")),200);
+        assertEquals(403,assertThrows(ApiException.class,
+            ()->administrators.change(previous,staff.id,Map.of("disabled",true))).status);
+        assertEquals(403,assertThrows(ApiException.class,()->administrators.create(previous,
+            Map.of("username",Crypto.id("stale_"),"name","测试账号","access","operate","password",PASSWORD))).status);
+        assertFalse(accounts.staff(staff.id).disabled);
+    }
+
+    @Test void onlyExplicitAdministratorsMayUseOfficialWorkspace() throws Exception {
+        var manager=owner;
+        var entry=staff;
+        for(String role:new String[]{"viewer","customer_service","finance"}) {
+            var legacy=account("official");
+            db.update("UPDATE staff_account SET role=? WHERE id=?",role,legacy.id);
+            assertNull(send(officialLogin(legacy),403).getHeader("Set-Cookie"));
+            owner=auth.staffLogin(legacy.username,PASSWORD,"127.0.0.1");
+            assertFalse((boolean)owner.session().get("officialAdmin"));
+            send(logged(request("/v1/auth/session?workspace=official",null)),403);
+            for(String endpoint:new String[]{"users","staff","clubs","clubs/reports/orders","games","switches","share","home-ranking/clubs","wallet/virtual-settlement"})
+                send(logged(request("/v1/admin/"+endpoint,null)),403);
+            send(logged(request(DESK+"bind",Map.of("workspace","official","password",PASSWORD))),403);
+            owner=manager;
+            send(change(legacy.id,Map.of("access","operate")),404);
+            assertFalse(data(send(logged(request("/v1/admin/staff?adminsOnly=true",null)),200)).toString().contains(legacy.id));
+            send(change(legacy.id,Map.of("disabled",true)),200);
+            assertTrue(accounts.staff(legacy.id).disabled);
+            assertEquals(role,accounts.staff(legacy.id).role);
+        }
+        send(change(entry.id,Map.of("access","view")),400);
+        send(change(entry.id,Map.of("disabled",true)),400);
+        send(change(entry.id,Map.of("access","operate","disabled",false)),400);
+        var protectedAccount=account("official");
+        db.update("UPDATE staff_account SET username='junmao_sm' WHERE id=?",protectedAccount.id);
+        send(change(protectedAccount.id,Map.of("disabled",true)),403);
+        send(change(protectedAccount.id,Map.of("access","view")),403);
+    }
+
+    @Test void officialReaderMayBrowseButNotWriteAndGrantsRevokeExistingSessionsAndScans() throws Exception {
+        var manager=owner;
+        var username=Crypto.id("read_");
+        var create=Map.of("username",username,"name","浏览管理员","access","view","password",PASSWORD);
+        var result=data(send(logged(request("/v1/admin/staff",create)),200));
+        assertEquals("view",result.path("access").asText());
+        assertFalse(result.toString().contains("password"));
+        send(logged(request("/v1/admin/staff",create)),409);
+        staff=accounts.staffByUsername(username);
+        assertTrue(staff.officialViewer);
+        assertEquals("viewer",staff.role);
+        assertTrue(data(send(officialLogin(staff),200)).path("officialAdmin").asBoolean());
+        owner=auth.staffLogin(username,PASSWORD,"127.0.0.1","official");
+        var reader=owner;
+        assertTrue(data(send(logged(request("/v1/auth/session?workspace=official",null)),200)).path("officialAdmin").asBoolean());
+        for(String endpoint:new String[]{"users","staff","clubs","clubs/reports/players","clubs/reports/orders","clubs/reports/revenue","games","switches","share","home-ranking/clubs","wallet/virtual-settlement"})
+            send(logged(request("/v1/admin/"+endpoint,null)),200);
+        send(logged(request("/v1/admin/users/test/details",null)),403);
+        send(logged(request("/v1/admin/clubs/official/payout",null)),403);
+        send(change(staff.id,Map.of("access","operate")),403);
+        send(logged(request("/v1/admin/staff",create)),403);
+        send(logged(request("/v1/admin/clubs/reports/revenue/batch-settle",Map.of())),403);
+        send(logged(request("/v1/admin/players/test",Map.of()).header("X-HTTP-Method-Override","PATCH")),403);
+        bind(staff.id);
+        Desk old=start("official",false);
+        send(decision(phone(old,staff.id),true),200);
+        var signed=data(send(poll(old),200)).path("session");
+        assertTrue(signed.path("officialAdmin").asBoolean());
+        assertEquals("viewer",signed.path("role").asText());
+        Desk pending=start("official",false);
+        send(decision(phone(pending,staff.id),true),200);
+        owner=manager;
+        send(change(staff.id,Map.of("access","other")),400);
+        send(change(staff.id,Map.of("access","operate")),200);
+        assertNull(auth.authenticate(reader.token(),"staff",false));
+        send(poll(pending),410);
+        var writer=auth.staffLogin(username,PASSWORD,"127.0.0.1","official");
+        assertEquals("admin",writer.session().get("role"));
+        send(change(staff.id,Map.of("access","view")),200);
+        assertNull(auth.authenticate(writer.token(),"staff",false));
+        var beforeDisable=auth.staffLogin(username,PASSWORD,"127.0.0.1","official");
+        var beforeScan=start("official",false);
+        send(decision(phone(beforeScan,staff.id),true),200);
+        send(change(staff.id,Map.of("disabled",true)),200);
+        send(officialLogin(staff),401);
+        send(identify(scan(start("official",false)),staff.id),403);
+        send(change(staff.id,Map.of("disabled",false)),200);
+        assertNull(auth.authenticate(beforeDisable.token(),"staff",false));
+        send(poll(beforeScan),410);
+        assertEquals("viewer",data(send(officialLogin(staff),200)).path("role").asText());
+        var next=start("official",false);
+        send(decision(phone(next,staff.id),true),200);
+        assertEquals("viewer",data(send(poll(next),200)).at("/session/role").asText());
+    }
+
     @Test void clubCannotUseOfficialWorkspaceOrAcquireAnAlreadyBoundIdentity() throws Exception {
         String official=staff.id;
         bind(official);
         db.update("INSERT INTO operating_club(id,club_no,name,status,created_at,updated_at,platform_bps) VALUES ('qr_club','129076','测试俱乐部','active',0,0,500)");
         staff=account("qr_club");
+        send(change(staff.id,Map.of("access","operate")),404);
+        send(change(staff.id,Map.of("disabled",true)),404);
+        assertFalse(data(send(logged(request("/v1/admin/staff",null)),200)).toString().contains(staff.id));
+        assertNull(send(officialLogin(staff),403).getHeader("Set-Cookie"));
         owner=auth.staffLogin(staff.username,PASSWORD,"127.0.0.1");
+        send(logged(request("/v1/auth/session?workspace=official",null)),403);
+        send(logged(request("/v1/admin/staff",null)),403);
+        send(logged(request("/v1/admin/staff",Map.of())),403);
+        send(change(official,Map.of("disabled",true)),403);
         send(identify(scan(start("club",true)),official),409);
         bind(staff.id);
         send(identify(scan(start("official",false)),staff.id),403);

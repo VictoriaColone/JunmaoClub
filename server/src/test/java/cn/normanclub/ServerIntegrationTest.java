@@ -109,7 +109,16 @@ class ServerIntegrationTest {
         return orderDb.order((String)orders.create(webActor(u.actor),map("productId",item.id,"gameId","delta","serviceType",type,"region","国服","contactPhone","13800000000","quantity",1,"note","集成测试服务需求"),unique()).get("id"));
     }
     Payment paid(User u,Order order){String id=(String)payments.create(u.actor,order.id,map("channel","test"),unique()).get("id");payments.prepare(id);Payment p=ledgerDb.payment(id);payments.acceptVerified(new PaymentGateway.VerifiedPayment("test",p.id,"txn-"+p.id,"test-merchant",p.amount,"CNY","event-"+p.id));return ledgerDb.payment(id);}
-    String staffAccount(String role){String username="staff_"+unique().substring(0,12);staff.create(operator,map("username",username,"name","测试员工","role",role,"password",PASSWORD));return username;}
+    String staffAccount(String role){
+        if(authDb.staff(operator.id())==null){
+            var admin=new AuthMapper.Staff();
+            admin.id=operator.id();admin.username=operator.id();admin.name=operator.name();admin.role="admin";
+            admin.passwordHash="fixture";authDb.insertStaff(admin);
+        }
+        String username="staff_"+unique().substring(0,12);
+        staff.create(operator,map("username",username,"name","测试员工","role",role,"password",PASSWORD));
+        return username;
+    }
     HttpResponse<String> request(String method,String path,Object body,Map<String,String> headers)throws Exception{
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(15)).header("Content-Type","application/json");headers.forEach(builder::header);
         builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));return HttpClient.newHttpClient().send(builder.build(),HttpResponse.BodyHandlers.ofString());
@@ -612,7 +621,8 @@ class ServerIntegrationTest {
     @Test void staffSessionsExpireAndDisabledAccountsCannotLogin(){
         String username=staffAccount("admin");var login=auth.staffLogin(username,PASSWORD,"192.0.2.101");assertNotNull(auth.authenticate(login.token(),"staff",false));
         clock.advance(1_800_001);assertNull(auth.authenticate(login.token(),"staff",false));
-        var again=auth.staffLogin(username,PASSWORD,"192.0.2.101");staff.disable(operator,authDb.staffByUsername(username).id,true);
+        var again=auth.staffLogin(username,PASSWORD,"192.0.2.101");var manager=auth.staffLogin(staffAccount("admin"),PASSWORD,"192.0.2.103");
+        staff.change(auth.authenticate(manager.token(),"staff",false),authDb.staffByUsername(username).id,map("disabled",true));
         assertNull(auth.authenticate(again.token(),"staff",false));assertThrows(ApiException.class,()->auth.staffLogin(username,PASSWORD,"192.0.2.101"));
     }
     @Test void staffLoginThrottlesPersistAfterFailedTransactions(){
@@ -651,7 +661,7 @@ class ServerIntegrationTest {
             assertEquals(400,error.status);assertEquals("请更换登录名",error.getMessage());
         }
     }
-    @Test void viewerStaffCanBrowseAllAdminPagesButCannotMutateOrReadSensitiveDetails() throws Exception {
+    @Test void legacyViewerCanBrowseClubPagesButCannotAccessOfficialMembersOrMutate() throws Exception {
         String viewerName = staffAccount("viewer");
         var login = request("POST", "/v1/auth/staff/login", map("username", viewerName, "password", PASSWORD), Map.of());
         assertEquals(200, login.statusCode(), login::body);
@@ -659,10 +669,10 @@ class ServerIntegrationTest {
         assertEquals(200, request("GET", "/v1/admin/dashboard", null, headers).statusCode());
         assertEquals(200, request("GET", "/v1/orders?scope=all", null, headers).statusCode());
         assertEquals(200, request("GET", "/v1/admin/products", null, headers).statusCode());
-        assertEquals(200, request("GET", "/v1/admin/users", null, headers).statusCode());
+        assertEquals(403, request("GET", "/v1/admin/users", null, headers).statusCode());
         assertEquals(200, request("GET", "/v1/applications", null, headers).statusCode());
         assertEquals(200, request("GET", "/v1/admin/wallet/overview", null, headers).statusCode());
-        assertEquals(200, request("GET", "/v1/admin/wallet/virtual-settlement", null, headers).statusCode());
+        assertEquals(403, request("GET", "/v1/admin/wallet/virtual-settlement", null, headers).statusCode());
         assertEquals(200, request("GET", "/v1/admin/withdrawals", null, headers).statusCode());
 
         User target = qualified("escort");
@@ -2960,7 +2970,9 @@ class ServerIntegrationTest {
         User buyer=user(),lead=qualified("escort"),assistant=qualified("escort");
         Order order=completedVirtualSettlementOrder(buyer,List.of(lead,assistant),10000);
         String base="/v1/admin/wallet/virtual-settlement";
-        var login=request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of());
+        var finance=request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of());
+        assertEquals(403,request("GET",base,null,cookieHeaders(finance,true)).statusCode());
+        var login=request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of());
         var headers=cookieHeaders(login,true);
         assertEquals(401,request("GET",base,null,Map.of()).statusCode());
         assertEquals(403,request("GET",base,null,bearer(lead)).statusCode());

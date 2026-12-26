@@ -281,7 +281,7 @@ public class WalletService {
     }
 
     @Transactional(readOnly=true) public Map<String,Object> virtualSettlement(Actor a){
-        a.requireOfficial();a.roles("admin","finance","viewer");
+        a.requireOfficialAdmin();
         return map("holdHours",VIRTUAL_HOLD.toHours(),"virtualHoldDays",VIRTUAL_HOLD_DAYS,
             "receipts",db.virtualReceipts().stream().map(WalletService::settlementReceiptView).toList(),
             "pendingOrders",db.pendingVirtualSettlementOrders(),"withdrawals",virtualWithdrawals.recent());

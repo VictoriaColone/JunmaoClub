@@ -726,7 +726,7 @@
         { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
       ],
       "get": {
-        "summary": "官方管理员查看俱乐部收款资料",
+        "summary": "可操作的官方管理员查看俱乐部收款资料",
         "security": [{ "StaffCookie": [] }],
         "responses": {
           "200": { "description": "收款方式详细信息，查看记审计", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Envelope" } } } },
@@ -2041,7 +2041,7 @@
     },
     "/v1/auth/staff/login": {
       "post": {
-        "summary": "员工登录，返回归属 clubId、六位 clubNo、clubName、clubStatus 与官方标识 official",
+        "summary": "管理账号密码登录",
         "responses": {
           "200": {
             "description": "成功",
@@ -2124,7 +2124,7 @@
                 "user",
                 "staff"
               ],
-              "default": "user"
+              "default": "staff"
             }
           }
         ],
@@ -2142,6 +2142,14 @@
                   "password": {
                     "type": "string",
                     "format": "password"
+                  },
+                  "workspace": {
+                    "type": "string",
+                    "enum": [
+                      "club",
+                      "official"
+                    ],
+                    "default": "club"
                   }
                 },
                 "required": [
@@ -2152,7 +2160,8 @@
             }
           }
         },
-        "security": []
+        "security": [],
+        "description": "官方工作站传 workspace=official。仅启用的官方管理员可获得会话。clubId 与 official 表示归属，officialAdmin 表示官方后台授权。可操作账号的 role 为 admin，可浏览账号的 role 为 viewer。"
       }
     },
     "/v1/auth/session": {
@@ -2242,8 +2251,19 @@
               ],
               "default": "user"
             }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "official"
+            },
+            "description": "恢复官方工作站会话时提供"
           }
-        ]
+        ],
+        "description": "管理会话包含 officialAdmin。官方工作站恢复会话时传 workspace=official，未获授权返回 403。"
       }
     },
     "/v1/auth/logout": {
@@ -6504,9 +6524,21 @@
         "description": "只接受渠道服务端通知。适配器须核验原始签名、商户/应用与付款成功状态；服务端绑定URL渠道、支付单、金额/CNY及交易号，事件号只能属于同一支付单；相同通知幂等处理。未配置渠道返回503。"
       }
     },
+    "/v1/admin/games": {
+      "get": {
+        "summary": "官方管理员查看游戏配置（含可浏览管理员）",
+        "security": [{"StaffCookie": []}],
+        "parameters": [{"name":"X-Session-Audience","in":"header","required":true,"schema":{"type":"string","const":"staff"}}],
+        "responses": {
+          "200": {"description":"当前游戏配置","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Envelope"}}}},
+          "401": {"description":"未登录"},
+          "403": {"description":"无官方管理权限"}
+        }
+      }
+    },
     "/v1/admin/users": {
       "get": {
-        "summary": "官方后台注册用户目录",
+        "summary": "官方管理员查看注册用户目录（含可浏览管理员）",
         "responses": {
           "200": {
             "description": "成功",
@@ -6893,14 +6925,29 @@
     },
     "/v1/admin/staff": {
       "get": {
-        "summary": "员工列表",
+        "summary": "查询官方管理员或官方俱乐部员工",
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/StaffSummary"
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -6978,23 +7025,46 @@
               ],
               "default": "staff"
             }
+          },
+          {
+            "name": "adminsOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "只返回官方后台管理员，含禁用账号"
           }
         ],
         "security": [
           {
             "StaffCookie": []
           }
-        ]
+        ],
+        "description": "仅官方管理员可访问。管理页面传 adminsOnly=true。可浏览管理员始终仅能查看官方管理员列表。账户信息不含密码和微信标识。"
       },
       "post": {
-        "summary": "创建员工，首次绑定 TOTP",
+        "summary": "新增官方管理员或员工",
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StaffSummary"
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -7091,29 +7161,56 @@
                 "additionalProperties": false,
                 "properties": {
                   "username": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]{3,64}$"
                   },
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
                   },
                   "role": {
                     "type": "string",
                     "enum": [
                       "admin",
                       "customer_service",
-                      "finance"
+                      "finance",
+                      "viewer"
                     ]
                   },
                   "password": {
                     "type": "string",
-                    "format": "password"
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 72,
+                    "writeOnly": true,
+                    "description": "需包含字母和数字，UTF-8 不超过 72 字节"
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "view",
+                      "operate"
+                    ],
+                    "description": "view 可浏览，operate 可操作。仅用于官方管理员。"
                   }
                 },
                 "required": [
                   "username",
                   "name",
-                  "role",
                   "password"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "access"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "role"
+                    ]
+                  }
                 ]
               }
             }
@@ -7123,7 +7220,8 @@
           {
             "StaffCookie": []
           }
-        ]
+        ],
+        "description": "仅可操作的官方管理员可创建。管理页面使用 access。原员工接口保留 role，使用 role=viewer 不授予官方后台权限。"
       }
     },
     "/v1/admin/security/ip-bans": {
@@ -7768,7 +7866,7 @@
     "/v1/admin/users/{id}/details": {
       "get": {
         "summary": "查询在册成员联系与收款资料",
-        "description": "仅限管理员本人 StaffCookie。返回注册手机号、当前小程序微信绑定状态、用户保存的联系微信号，以及银行卡名称、尾号和核验状态。可查看用户与护航头像、入驻昵称、入驻手机号。仅通过考核的成员返回收款码及可用的语音简介路径。",
+        "description": "仅限可操作的官方管理员使用本人 StaffCookie。返回注册手机号、当前小程序微信绑定状态、用户保存的联系微信号，以及银行卡名称、尾号和核验状态。可查看用户与护航头像、入驻昵称、入驻手机号。仅通过考核的成员返回收款码及可用的语音简介路径。",
         "security": [
           {
             "StaffCookie": []
@@ -8304,14 +8402,26 @@
     },
     "/v1/admin/staff/{id}": {
       "patch": {
-        "summary": "启用／停用员工",
+        "summary": "调整官方管理员权限，或禁用及恢复账号",
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StaffSummary"
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -8417,10 +8527,27 @@
                 "properties": {
                   "disabled": {
                     "type": "boolean"
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "view",
+                      "operate"
+                    ],
+                    "description": "view 可浏览，operate 可操作。仅用于官方管理员。"
                   }
                 },
-                "required": [
-                  "disabled"
+                "oneOf": [
+                  {
+                    "required": [
+                      "access"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "disabled"
+                    ]
+                  }
                 ]
               }
             }
@@ -8430,7 +8557,8 @@
           {
             "StaffCookie": []
           }
-        ]
+        ],
+        "description": "仅可操作的官方管理员可修改。一次只能提交一项。禁止修改自己、内置管理员或其他俱乐部账号。只有官方管理员可调整 access，其他官方员工仅支持原 disabled 操作。实际变更后撤销会话及已扫码的旧授权。"
       }
     },
     "/v1/auth/contact": {
@@ -10684,7 +10812,7 @@
     "/v1/admin/wallet/virtual-settlement": {
       "get": {
         "summary": "官方后台查看小程序虚拟支付对账进度和银行卡提现记录",
-        "description": "仅官方管理员、财务及只读员工可查询。订单完成后先核验足额成员报酬，成员余额即可解冻。合作订单继续核验全额俱乐部应收报酬，供官方独立确认俱乐部付款。平台虚拟支付提现独立展示，查询不触发提现。金额单位为分，时间为 Unix 毫秒。",
+        "description": "仅官方管理员可查询，含可浏览管理员。订单完成后先核验足额成员报酬，成员余额即可解冻。合作订单继续核验全额俱乐部应收报酬，供官方独立确认俱乐部付款。平台虚拟支付提现独立展示，查询不触发提现。金额单位为分，时间为 Unix 毫秒。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
           { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "const": "staff" } }
@@ -12388,6 +12516,21 @@
             "maximum": 10000,
             "description": "平台抽佣比例，单位为基点。新订单按订单金额独立计算平台与俱乐部抽佣，每组比例合计不超过 100%。调整不改变既有订单。"
           }
+        }
+      },
+      "StaffSummary": {
+        "type": "object",
+        "required": ["id", "username", "name", "role", "disabled", "createdAt"],
+        "properties": {
+          "id": {"type":"string"},
+          "username": {"type":"string"},
+          "name": {"type":"string"},
+          "role": {"type":"string","enum":["admin","viewer","finance","customer_service"]},
+          "disabled": {"type":"boolean"},
+          "mfaEnrolled": {"type":"boolean","description":"历史验证器绑定状态"},
+          "createdAt": {"type":"integer","format":"int64"},
+          "access": {"type":"string","enum":["view","operate"],"description":"仅官方管理员返回"},
+          "protectedAccount": {"type":"boolean","description":"内置管理员不可在后台变更权限或状态"}
         }
       },
       "Envelope": {

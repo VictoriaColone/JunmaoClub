@@ -48,8 +48,17 @@ public class AuthController {
     }
     @PostMapping("/password/reset") ApiResponse<?> reset(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){Inputs in=new Inputs(body,"phone","code","password");auth.resetPassword(in.text("phone",11,11),in.text("code",6,6),in.secret("password",8,72),abuse.ip(r));clearUserCookies(response);return ApiResponse.ok(null,r);}
     @PostMapping("/account/close") ApiResponse<?> close(@AuthenticationPrincipal Actor actor,@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){closure.close(actor,body,abuse.ip(r));clearUserCookies(response);return ApiResponse.ok(null,r);}
-    @PostMapping("/staff/login") ApiResponse<?> staff(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){Inputs in=new Inputs(body,"username","password");var login=auth.staffLogin(in.text("username",3,64),in.secret("password",1,72),abuse.ip(r));cookies(login,response);return ApiResponse.ok(login.session(),r);}
-    @GetMapping("/session") ApiResponse<?> session(@AuthenticationPrincipal Actor actor,HttpServletRequest r){return ApiResponse.ok(auth.current(actor),r);}
+    @PostMapping("/staff/login") ApiResponse<?> staff(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){
+        Inputs in=new Inputs(body,"username","password","workspace");
+        var login=auth.staffLogin(in.text("username",3,64),in.secret("password",1,72),abuse.ip(r),
+            in.has("workspace")?in.text("workspace",1,12):"club");
+        cookies(login,response);
+        return ApiResponse.ok(login.session(),r);
+    }
+    @GetMapping("/session") ApiResponse<?> session(@AuthenticationPrincipal Actor actor,HttpServletRequest r){
+        if ("official".equals(r.getParameter("workspace"))) actor.requireOfficialAdmin();
+        return ApiResponse.ok(auth.current(actor),r);
+    }
     @GetMapping("/contact") ApiResponse<?> contact(@AuthenticationPrincipal Actor actor,HttpServletRequest r){return ApiResponse.ok(auth.registrationContact(actor),r);}
     @GetMapping("/phone/channels") ApiResponse<?> phoneChannels(HttpServletRequest r){
         H5PhoneLoginAvailability h5=h5Phone.getIfAvailable();

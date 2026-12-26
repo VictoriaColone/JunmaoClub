@@ -62,7 +62,7 @@ export interface TeamMember { playerId:string; name:string; settlementId?:string
 export type Role = 'user' | 'boss' | 'player' | 'admin' | 'customer_service' | 'finance' | 'viewer';
 export type OrderStatus = 'unpaid' | 'waiting' | 'accepted' | 'serving' | 'confirming' | 'completed' | 'cancelled';
 export type RefundStatus = 'none' | 'pending' | 'processing' | 'refunded' | 'rejected';
-export interface Session { clubId?:string;clubNo?:string;clubName?:string;official?:boolean;clubStatus?:string; token: string; role: Role; userId: string; name: string; playerId?: string; expiresAt?:number }
+export interface Session { clubId?:string;clubNo?:string;clubName?:string;official?:boolean;officialAdmin?:boolean;clubStatus?:string; token: string; role: Role; userId: string; name: string; playerId?: string; expiresAt?:number }
 export interface WechatLoginStatus { miniProgram: boolean; h5: boolean; orderPaymentByCode?:boolean }
 export interface WechatCustomerService { name: string; miniUrlLink?: string; qrCodeAvailable: boolean }
 export interface UserIdentity { userId:string; status:'missing'|'self_declared'|'simulated'; adult:boolean; onboarded:boolean; maskedName:string; maskedIdNumber:string; submittedAt?:number|null; consentVersion:string; verification:'not_verified'; canOrder:boolean }

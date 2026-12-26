@@ -64,12 +64,6 @@ class StaffWechatService {
         return current != null && current.wechatSubjectHash != null;
     }
 
-    private void checkRole(Staff staff, String workspace) {
-        require(AuthService.enabled(staff), 403, "管理账号不可用");
-        if ("official".equals(workspace))
-            require("admin".equals(staff.role) && Actor.OFFICIAL.equals(staff.clubId), 403, "此账号没有官方管理权限");
-    }
-
     private Staff verifyOwner(Actor actor, String password, String ip) {
         require(actor != null && actor.staff() && !actor.bearer(), 403, "请登录管理后台");
         abuse.limit("staff-wx-password", actor.id(), 8, 300_000);
@@ -98,7 +92,7 @@ class StaffWechatService {
         var f = new Flow();
         if (password != null) {
             Staff staff = verifyOwner(actor, password, ip);
-            checkRole(staff, workspace);
+            AuthService.checkWorkspace(staff, workspace);
             f.staffId = staff.id;
             f.bindingId = staff.wechatBindingId;
             f.sessionHash = actor.tokenHash();
@@ -147,7 +141,7 @@ class StaffWechatService {
                 f.staffId = owner;
             }
             Staff staff = accounts.lockStaff(f.staffId);
-            checkRole(staff, f.workspace);
+            AuthService.checkWorkspace(staff, f.workspace);
             if (f.binding()) {
                 checkBinding(f, staff);
             } else {
@@ -194,7 +188,7 @@ class StaffWechatService {
         }
         if (!"approved".equals(f.phase)) return new Result(f.phase, null);
         Staff staff = accounts.lockStaff(f.staffId);
-        checkRole(staff, f.workspace);
+        AuthService.checkWorkspace(staff, f.workspace);
         if (!f.binding()) {
             require(Crypto.equal(f.bindingId, staff.wechatBindingId) && Crypto.equal(f.subjectHash, staff.wechatSubjectHash)
                 && flows.consume(f.ticketHash, clock.millis()) == 1, 410, EXPIRED);

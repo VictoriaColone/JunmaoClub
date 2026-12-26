@@ -155,6 +155,11 @@ public class AuthService {
     }
     @Transactional
     public Login staffLogin(String username,String password,String ip) {
+        return staffLogin(username,password,ip,"club");
+    }
+    @Transactional
+    public Login staffLogin(String username,String password,String ip,String workspace) {
+        require("club".equals(workspace)||"official".equals(workspace),400,"后台类型不正确");
         require(username!=null&&username.matches("[A-Za-z0-9_.-]{3,64}")&&password!=null&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=72,401,"账号或密码不正确");
         String normalized=username.toLowerCase(Locale.ROOT);
         abuse.limit("staff-ip",ip,20,60_000);abuse.limit("staff-username",normalized,10,300_000);
@@ -165,6 +170,7 @@ public class AuthService {
             throw new cn.normanclub.common.ApiException(403,"俱乐部入驻申请正在审核，通过后即可登录");
         if(!correct||!enabled(staff)){abuse.loginFailed(ip);throw new cn.normanclub.common.ApiException(401,"账号或密码不正确");}
         staff=db.lockStaff(staff.id);require(enabled(staff)&&Crypto.equal(verifiedHash,staff.passwordHash),401,"账号或密码不正确");
+        checkWorkspace(staff,workspace);
         return issueStaff(staff,"账号密码验证成功");
     }
     Login issueStaff(AuthMapper.Staff staff, String detail) {
@@ -187,7 +193,7 @@ public class AuthService {
         Actor actor;
         if(audience.equals("staff")){
             AuthMapper.Staff staff=db.staff(s.accountId);if(!enabled(staff)||bearer)return null;
-            actor=new Actor(staff.id,staff.name,staff.role,null,s.tokenHash,audience,false,staff.clubId);
+            actor=new Actor(staff.id,staff.name,staff.role,null,s.tokenHash,audience,false,staff.clubId,staff.officialViewer);
         }else{
             AuthMapper.User user=db.user(s.accountId);if(user==null||user.disabled)return null;Rows.Profile p=catalog.byUser(user.id);
             if(Actor.miniTestId(user.id)&&(!bearer || db.wechatByUser(user.id,MINI_TEST_PROVIDER,"")==null
@@ -202,8 +208,14 @@ public class AuthService {
     static boolean enabled(AuthMapper.Staff staff) {
         return staff!=null&&!staff.disabled&&("active".equals(staff.clubStatus)||"paused".equals(staff.clubStatus));
     }
+    static void checkWorkspace(AuthMapper.Staff staff, String workspace) {
+        require(enabled(staff),403,"管理账号不可用");
+        if ("official".equals(workspace))
+            require(Actor.officialAdmin(staff.clubId,staff.role,staff.officialViewer),403,"此账号没有官方管理权限");
+    }
     private Map<String,Object> clubInfo(AuthMapper.Staff staff) {
-        return map("clubId",staff.clubId,"clubNo",staff.clubNo,"clubName",staff.clubName,"official",Actor.OFFICIAL.equals(staff.clubId),"clubStatus",staff.clubStatus);
+        return map("clubId",staff.clubId,"clubNo",staff.clubNo,"clubName",staff.clubName,"official",Actor.OFFICIAL.equals(staff.clubId),
+            "officialAdmin",Actor.officialAdmin(staff.clubId,staff.role,staff.officialViewer),"clubStatus",staff.clubStatus);
     }
     public Map<String,Object> current(Actor actor) {var session=map("token","","userId",actor.id(),"name",actor.name(),"role",actor.role(),"playerId",actor.playerId()); if(actor.staff())session.putAll(clubInfo(db.staff(actor.id())));return session;}
     public Map<String,Object> registrationContact(Actor actor) {

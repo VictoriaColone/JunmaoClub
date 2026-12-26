@@ -70,8 +70,7 @@ public class ShareCardService {
     }
 
     public Settings settings(Actor actor) {
-        actor.requireOfficial();
-        actor.roles("admin");
+        actor.requireOfficialAdmin();
         return current();
     }
 

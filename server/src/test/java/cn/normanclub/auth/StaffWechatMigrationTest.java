@@ -26,6 +26,12 @@ class StaffWechatMigrationTest {
                 assertTrue(rs.next());
                 assertEquals(2,rs.getInt(1));
             }
+            assertEquals(1,Flyway.configure().dataSource(source).target("47").load().migrate().migrationsExecuted);
+            try(var rs=stmt.executeQuery("SELECT COUNT(*) FROM staff_account WHERE official_viewer=FALSE")){
+                assertTrue(rs.next());
+                assertEquals(2,rs.getInt(1));
+            }
+            assertThrows(SQLException.class,()->stmt.executeUpdate("UPDATE staff_account SET official_viewer=TRUE WHERE id='old1'"));
             stmt.executeUpdate("UPDATE staff_account SET wechat_subject_hash='test' WHERE id='old1'");
             assertThrows(SQLException.class,()->stmt.executeUpdate("UPDATE staff_account SET wechat_subject_hash='test' WHERE id='old2'"));
         }
