@@ -28,6 +28,38 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClubFundingScopeTest {
     private static final long NOW=100;
 
+    @Test void v45KeepsExistingOrdersAndReplacesTheOldDefaultRateConstraint() throws Exception {
+        String url="jdbc:h2:mem:independent_rates_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE";
+        try(Connection db=DriverManager.getConnection(url,"sa","")){
+            var dataSource=new SingleConnectionDataSource(db,true);
+            Flyway.configure().dataSource(dataSource).target("44").load().migrate();
+            sql(db,"INSERT INTO club_user(id,name,created_at) VALUES('buyer','用户',1),('member-user','成员',1)");
+            sql(db,"""
+                INSERT INTO service_profile(id,user_id,name,subtitle,game_ids,tags,color,avatar,bio,created_at)
+                VALUES('member','member-user','成员','','[]','[]','blue','M','',1)
+                """);
+            sql(db,"UPDATE operating_club SET platform_bps=500,default_commission_bps=2000 WHERE id='official'");
+            order(db,"before-change","official",500,"prior-income");
+            String independent="UPDATE operating_club SET platform_bps=500,default_commission_bps=0 WHERE id='official'";
+            assertThrows(java.sql.SQLException.class,()->sql(db,independent));
+            assertEquals(1,Flyway.configure().dataSource(dataSource).target("45").load().migrate().migrationsExecuted);
+            sql(db,independent);
+            sql(db,"UPDATE operating_club SET default_commission_bps=9500 WHERE id='official'");
+            assertThrows(java.sql.SQLException.class,()->sql(db,"UPDATE operating_club SET default_commission_bps=9501 WHERE id='official'"));
+            try (var statement=db.createStatement();var result=statement.executeQuery("""
+                SELECT independent_commission,commission_bps,platform_bps,earnings
+                FROM club_order WHERE id='before-change'
+                """)){
+                assertTrue(result.next());
+                assertFalse(result.getBoolean("independent_commission"));
+                assertFalse(result.wasNull());
+                assertEquals(500,result.getInt("platform_bps"));
+                assertEquals(2000,result.getInt("commission_bps"));
+                assertEquals(8000,result.getInt("earnings"));
+            }
+        }
+    }
+
     @Test void selfOperatedSettlementUsesVerifiedFactsAndInitializesOldRate() throws Exception {
         String url="jdbc:h2:mem:self_funding_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         try(Connection db=DriverManager.getConnection(url,"sa","")){

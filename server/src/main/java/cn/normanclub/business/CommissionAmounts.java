@@ -3,28 +3,69 @@ package cn.normanclub.business;
 import java.util.List;
 import cn.normanclub.business.Rows.*;
 
-/** Integer cents: split service revenue first, then apply each member's locked rate. */
+/** Amounts in cents, rates in basis points. No floating point in booking or refunds. */
 public final class CommissionAmounts {
+    private static final int FULL = 10_000;
     private CommissionAmounts() { }
-    public static int net(int gross,int bps){return (int)((long)gross*(10000-bps)/10000);}
-    public static int revenue(Order order){return Math.max(0,order.amount-("refunded".equals(order.refundStatus)&&order.refundAmount!=null?order.refundAmount:0));}
+
+    public static boolean compatible(int platform, int club) {
+        return platform >= 0 && platform <= FULL && club >= 0 && club <= FULL - platform;
+    }
+
+    public static boolean accepts(Order order, int club) {
+        // Some historical orders predate the platform snapshot.
+        if (order.platformBps == null) return !order.independentCommission;
+        return order.independentCommission ? compatible(order.platformBps, club) : club >= order.platformBps;
+    }
+
+    private static int fee(int gross, int bps) { return (int)((long)gross * bps / FULL); }
+    private static int net(int gross, int club) { return fee(gross, FULL - club); }
+
+    public static int revenue(Order order) {
+        return Math.max(0,order.amount-("refunded".equals(order.refundStatus)&&order.refundAmount!=null?order.refundAmount:0));
+    }
+
     /** Additional channel funding required for a partner club payout. Null denotes an inconsistent or missing historical rate. */
     public static Integer clubReward(Order order,long memberCost){
         long surplus=(long)revenue(order)-memberCost;
         if(surplus<0)return null;
-        if(order.selfOperated)return 0; // Internal settlement needs no additional channel allocation.
+        if(order.selfOperated)return 0;
         if(order.platformBps==null)return null;
-        long platform=(long)revenue(order)*order.platformBps/10000;
+        int platform=fee(revenue(order),order.platformBps);
         return surplus>=platform?(int)(surplus-platform):null;
     }
-    public static int share(Order order,List<Member> members,int index){
-        if(!order.memberCommission)return order.earnings/members.size()+(index<order.earnings%members.size()?1:0);
-        int gross=revenue(order)/members.size()+(index<revenue(order)%members.size()?1:0);
-        return net(gross,members.get(index).commissionBps==null?order.commissionBps:members.get(index).commissionBps);
+
+    public static int estimate(Order order, int club) {
+        return memberNet(order, 0, revenue(order), club);
     }
+
+    private static int memberNet(Order order, int before, int gross, int club) {
+        if (!order.independentCommission) return net(gross, club);
+        if (!accepts(order, club)) throw new IllegalStateException("订单分佣比例异常");
+        // Split the order-level platform fee by cumulative gross. This accounts for every
+        // cent exactly once. Keep the club's original per-person rounding on the same gross.
+        int platform = fee(before + gross, order.platformBps) - fee(before, order.platformBps);
+        return Math.max(0, net(gross, club) - platform);
+    }
+
+    public static int share(Order order,List<Member> members,int index){
+        int n=members.size();
+        if(!order.memberCommission)return order.earnings/n+(index<order.earnings%n?1:0);
+        int amount=revenue(order);
+        int before=amount/n*index+Math.min(index,amount%n);
+        int gross=amount/n+(index<amount%n?1:0);
+        Member member=members.get(index);
+        int net=memberNet(order,before,gross,member.commissionBps==null?order.commissionBps:member.commissionBps);
+        // Only explicitly booked, order-specific fee adjustments reduce a member's income.
+        // A full refund leaves no income or fee to distribute.
+        return Math.max(0,net-member.channelFee);
+    }
+
     public static int total(Order order,List<Member> members){
-        if(!order.memberCommission)return order.earnings;
-        if(members.isEmpty())return net(revenue(order),order.commissionBps);
-        int total=0;for(int n=0;n<members.size();n++)total+=share(order,members,n);return total;
+        if(!order.memberCommission)return net(revenue(order),order.commissionBps);
+        if(members.isEmpty())return estimate(order,order.commissionBps);
+        int total=0;
+        for(int n=0;n<members.size();n++)total+=share(order,members,n);
+        return total;
     }
 }

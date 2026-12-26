@@ -58,6 +58,11 @@ class WechatVirtualPaymentProvider {
         return login.verifyMiniPaymentCode(actor, code);
     }
 
+    MiniPaymentIdentity verifyTestOrderCode(Actor actor, String code) {
+        requireEnabled();
+        return login.verifyTestOrderCode(actor,code);
+    }
+
     boolean matchesBinding(String userId,String openId) { return login.matchesMiniPaymentBinding(userId,openId); }
 
     Map<String, Object> signRecharge(String rechargeId, int amountFen, MiniPaymentIdentity identity) {

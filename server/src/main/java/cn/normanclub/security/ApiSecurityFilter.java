@@ -15,6 +15,14 @@ import cn.normanclub.config.ClubConfig;
 import static cn.normanclub.common.ApiException.require;
 
 public class ApiSecurityFilter extends OncePerRequestFilter {
+    public static final String NATIVE_MINI = ApiSecurityFilter.class.getName()+".NATIVE_MINI";
+    private static boolean miniTestAccess(String method, String path) {
+        if ("GET".equals(method)) return !path.startsWith("/v1/admin/") && !path.startsWith("/v1/auth/staff/");
+        if (!"POST".equals(method)) return false;
+        return Set.of("/v1/auth/logout", "/v1/orders", "/v1/payments/wechat-virtual/refund-session").contains(path)
+            || path.matches("/v1/orders/[A-Za-z0-9_-]+/(payment-attempts|cancel|confirm|refund)")
+            || path.matches("/v1/payments/[A-Za-z0-9_-]+/wechat-virtual/(debit|refund)");
+    }
     private static final String PRESENCE_AUTH = ApiSecurityFilter.class.getName()+".PRESENCE_AUTH";
     private final AuthService auth;private final AbuseService abuse;private final ClubConfig config;private final JsonMapper json;
     public ApiSecurityFilter(AuthService auth,AbuseService abuse,ClubConfig config,JsonMapper json){this.auth=auth;this.abuse=abuse;this.config=config;this.json=json;}
@@ -37,6 +45,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         try{
             require(Set.of("GET","POST","PATCH","DELETE","OPTIONS").contains(request.getMethod()),405,"请求方法不支持");
             boolean mediaWrite = ("/v1/account/profile".equals(request.getRequestURI()) && Set.of("POST","PATCH").contains(request.getMethod()))
+                || ("/v1/admin/share".equals(request.getRequestURI()) && "PATCH".equals(request.getMethod()))
                 || ("/v1/admin/club-banners".equals(request.getRequestURI()) && "POST".equals(request.getMethod()));
             boolean clubPayoutWrite = ("/v1/auth/staff/club-applications".equals(request.getRequestURI()) && "POST".equals(request.getMethod()))
                 || (request.getRequestURI().matches("/v1/admin/clubs/[A-Za-z0-9_-]{1,80}/payout") && "PATCH".equals(request.getMethod()));
@@ -52,6 +61,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                 &&"user".equals(request.getHeader("X-Session-Audience"))
                 &&path.startsWith("/v1/")&&!path.startsWith("/v1/admin/")&&!path.startsWith("/v1/auth/staff/")
                 &&config.matchesMiniReferer(request.getHeader("Referer"));
+            request.setAttribute(NATIVE_MINI,nativeMini);
             // Browser metadata also covers login before a session/CSRF token exists.
             // Explicitly trusted cross-origin H5 deployments still use the origin allowlist.
             boolean oauthNavigation="GET".equals(request.getMethod())
@@ -69,6 +79,10 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             if(!nativeMini&&!bearer&&request.getCookies()!=null)for(Cookie cookie:request.getCookies())if(cookie.getName().equals("norman-"+audience+"-session"))token=cookie.getValue();
             Actor actor=auth.authenticate(token,audience,bearer);
             if(actor!=null){
+                if(actor.miniTest()){
+                    require(nativeMini&&actor.bearer(),403,"测试账号仅限小程序使用");
+                    require(miniTestAccess(request.getMethod(),path),403,"测试账号仅支持浏览和用户下单");
+                }
                 if(!Set.of("GET","OPTIONS").contains(request.getMethod())&&!actor.bearer())auth.csrf(actor,request.getHeader("X-CSRF-Token"));
                 abuse.limit("api-account",actor.id(),300,60_000);
                 var authentication=new UsernamePasswordAuthenticationToken(actor,null,List.of(new SimpleGrantedAuthority("ROLE_"+actor.role().toUpperCase(Locale.ROOT))));

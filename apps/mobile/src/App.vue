@@ -1,14 +1,17 @@
 <script lang="ts">
 import { defineComponent } from 'vue';
 // #ifdef MP-WEIXIN
-import { httpMode, useIdentity } from './store';
-import { isTimelinePreview } from './services/mini-share';
+import { api, httpMode, useIdentity } from './store';
+import { isTimelinePreview, refreshShareCard } from './services/mini-share';
 // #endif
 
 export default defineComponent({
   // #ifdef MP-WEIXIN
   onShow() {
-    if (httpMode&&!isTimelinePreview()) useIdentity().refreshWechatRefundSession();
+    if (httpMode&&!isTimelinePreview()) {
+      void refreshShareCard(() => api.shareCard(), import.meta.env.VITE_API_BASE_URL || '');
+      useIdentity().refreshWechatRefundSession();
+    }
   },
   // #endif
 });

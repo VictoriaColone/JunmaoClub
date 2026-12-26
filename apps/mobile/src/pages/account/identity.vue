@@ -188,6 +188,12 @@ onUnmounted(() => {
           <view role="alert">{{error}}</view>
           <button hover-class="club-pressed" class="secondary" role="button" tabindex="0" @tap="load()">重新加载</button>
         </view>
+        <!-- #ifdef MP-WEIXIN -->
+        <view v-else-if="details.status==='simulated'" class="identity-card">
+          <view class="card-title">模拟实名</view>
+          <view class="card-footnote">此测试账号未登记真实证件。下单使用当前微信的金币，支付成功后生成真实交易。</view>
+        </view>
+        <!-- #endif -->
         <template v-else>
           <view class="identity-intro">
             <view class="identity-icon" aria-hidden="true"><UniIcons type="person" :size="24" color="currentColor"/></view>

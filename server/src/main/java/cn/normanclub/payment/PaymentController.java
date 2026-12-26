@@ -45,10 +45,11 @@ public class PaymentController {
     @GetMapping("/orders/{id}/payment-attempts") ApiResponse<?> attempts(@AuthenticationPrincipal Actor a,@PathVariable String id,HttpServletRequest r){return ApiResponse.ok(payments.attempts(a,id),r);}
     @PostMapping("/orders/{id}/payment-attempts") ApiResponse<?> create(@AuthenticationPrincipal Actor a,@PathVariable String id,@RequestBody Map<String,Object> body,@RequestHeader(value="Idempotency-Key",required=false)String key,HttpServletRequest r){
         String channel = new Inputs(body,"channel","code","confirmRechargeId").text("channel",1,24);
-        require(H5Site.current(r).allowsPayment(channel),403,"该站点尚未开放此支付方式");
+        H5Site site = H5Site.current(r);
+        require(site.allowsPayment(channel),403,"该站点尚未开放此支付方式");
         require(!WechatVirtualPaymentGateway.CHANNEL.equals(channel) || "mini-program".equals(r.getHeader("X-Client-Type")),
             400, "请在微信小程序内付款");
-        return ApiResponse.ok(payments.create(a,id,body,key,(String)r.getAttribute("verifiedClientIp")),r);
+        return ApiResponse.ok(payments.create(a,id,body,key,(String)r.getAttribute("verifiedClientIp"),site),r);
     }
     @PostMapping("/payments/{id}/close") ApiResponse<?> close(@AuthenticationPrincipal Actor actor,@PathVariable String id,HttpServletRequest request){return ApiResponse.ok(payments.closeAttempt(actor,id),request);}
     @PostMapping("/payments/{id}/wechat-virtual/debit") ApiResponse<?> debitVirtual(@AuthenticationPrincipal Actor actor,

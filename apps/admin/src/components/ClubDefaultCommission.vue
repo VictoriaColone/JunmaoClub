@@ -45,7 +45,7 @@ onBeforeUnmount(()=>{revision++;});
 
 <template>
   <section class="panel commission-settings" aria-label="默认佣金设置">
-    <div><strong>默认佣金（俱乐部抽佣比例）</strong><p>新入驻的陪玩使用默认比例。已设置的成员佣金可在成员管理单独调整。</p></div>
+    <div><strong>默认佣金（俱乐部抽佣比例）</strong><p>仅用于新入驻成员。俱乐部和平台分别按订单金额抽佣，合计不超过 100%。</p></div>
     <div class="commission-controls">
       <el-input-number v-model="rate" :min="0" :max="100" :precision="2" :controls="false" :disabled="loading||saving||original==null" aria-label="默认佣金百分比"/>
       <span>%</span><el-button type="primary" :loading="saving" :disabled="loading||original==null||rate==null||Math.round(rate*100)===original" @click="save">保存</el-button>

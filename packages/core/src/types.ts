@@ -58,14 +58,14 @@ export const serviceLabels: Record<ServiceType,string> = {escort:'护航订单',
 export interface MemberEnrollment { clubs?:ClubOption[]; userId:string; memberNickname?:string; memberPhone?:string; qrConfigured?:boolean }
 export interface ApplicationInput { clubId:string; clubName:string; serviceType:ServiceType; gameIds:string[]; introduction?:string; expectedUserId?:string; memberNickname?:string; memberPhone?:string; gender?:'male'|'female' }
 export interface Application { clubId?:string; clubName?:string; id:string; userId:string; playerId:string; name:string; serviceType:ServiceType; gameIds:string[]; introduction:string; status:'pending'|'assessment'|'approved'|'rejected'; createdAt:number; score?:number; reviewNote?:string; reviewedAt?:number }
-export interface TeamMember { playerId:string; name:string; settlementId?:string; commissionBps?:number|null }
+export interface TeamMember { playerId:string; name:string; settlementId?:string; commissionBps?:number|null; earnings?:number }
 export type Role = 'user' | 'boss' | 'player' | 'admin' | 'customer_service' | 'finance' | 'viewer';
 export type OrderStatus = 'unpaid' | 'waiting' | 'accepted' | 'serving' | 'confirming' | 'completed' | 'cancelled';
 export type RefundStatus = 'none' | 'pending' | 'processing' | 'refunded' | 'rejected';
 export interface Session { clubId?:string;clubNo?:string;clubName?:string;official?:boolean;clubStatus?:string; token: string; role: Role; userId: string; name: string; playerId?: string; expiresAt?:number }
-export interface WechatLoginStatus { miniProgram: boolean; h5: boolean }
+export interface WechatLoginStatus { miniProgram: boolean; h5: boolean; orderPaymentByCode?:boolean }
 export interface WechatCustomerService { name: string; miniUrlLink?: string; qrCodeAvailable: boolean }
-export interface UserIdentity { userId:string; status:'missing'|'self_declared'; adult:boolean; onboarded:boolean; maskedName:string; maskedIdNumber:string; submittedAt:number|null; consentVersion:string; verification:'not_verified'; canOrder:boolean }
+export interface UserIdentity { userId:string; status:'missing'|'self_declared'|'simulated'; adult:boolean; onboarded:boolean; maskedName:string; maskedIdNumber:string; submittedAt?:number|null; consentVersion:string; verification:'not_verified'; canOrder:boolean }
 export interface UserIdentityInput { name:string; idNumber:string; consent:boolean; consentVersion:string; expectedUserId?:string }
 export interface PaymentAttempt { id:string; orderId:string; channel:string; amount:number; currency:string; status:string; clientParams?:Record<string,unknown>; virtualRefundCoins?:number; virtualAction?:'debit_pending'|'debit_review' }
 export interface WechatSandboxPayment { attemptId:string; mode:'short_series_goods'; signData:string; paySig:string; signature:string }
@@ -99,10 +99,16 @@ export interface AdminMemberDetails {
 export interface WechatProfile { nickname?:string|null; avatar?:string }
 export interface WechatProfileInput { nickname?:string; avatar?:string }
 export interface TimelineEvent { at: number; label: string; actor: string; note?: string }
-export interface Order { clubId?:string;clubName?:string; productId?:string; productTitle?:string; serviceType:ServiceType; task:string; team:TeamMember[]; startedAt?:number; autoConfirmAt?:number; version?:number; gameAccount?:string; taskCompleted?:boolean; id: string; bossId: string; bossName: string; gameId: string; gameName: string; region: string; playerId?: string; playerName?: string; preferredPlayerId?: string; preferredPlayerName?: string; unitPrice: number; quantity: number; copies?:number; amount: number; commissionBps: number; memberCommission?:boolean; estimatedCommissionBps?:number; earnings: number; status: OrderStatus; refundStatus: RefundStatus; refundReason?: string; refundAmount?: number; refundReviewNote?: string; note: string; contactPhone?:string; contactWechat?:string; createdAt: number; paidAt?: number; finishedAt?: number; paymentId?: string; settlementId?: string; settlementStatus?:'credited'|'paid'; timeline: TimelineEvent[] }
+export interface Order { clubId?:string;clubName?:string; productId?:string; productTitle?:string; serviceType:ServiceType; task:string; team:TeamMember[]; startedAt?:number; autoConfirmAt?:number; version?:number; gameAccount?:string; taskCompleted?:boolean; id: string; bossId: string; bossName: string; gameId: string; gameName: string; region: string; playerId?: string; playerName?: string; preferredPlayerId?: string; preferredPlayerName?: string; unitPrice: number; quantity: number; copies?:number; amount: number; commissionBps: number; memberCommission?:boolean; independentCommission?:boolean; estimatedCommissionBps?:number; earnings: number; status: OrderStatus; refundStatus: RefundStatus; refundReason?: string; refundAmount?: number; refundReviewNote?: string; note: string; contactPhone?:string; contactWechat?:string; createdAt: number; paidAt?: number; finishedAt?: number; paymentId?: string; settlementId?: string; settlementStatus?:'credited'|'paid'; timeline: TimelineEvent[] }
 export interface Settlement { id: string; playerId: string; playerName: string; orderIds: string[]; amount: number; status: 'pending' | 'credited' | 'paid'; fundMode?:'real'|'simulation'|'virtual_pending'; createdAt: number; paidAt?: number }
 export interface Audit { id: string; at: number; actor: string; action: string; target: string; detail: string }
 export interface PlatformSwitches { miniIosOrderingEnabled: boolean; revision: number }
+export interface ShareCard { title: string; imageUrl: string }
+export interface ShareCardSettings extends ShareCard { revision: number }
+/** Omit both image fields to keep the current cover. An empty imageUrl restores the bundled Logo. */
+export type ShareCardInput = { title: string; expectedRevision: number } & (
+  { cover: string; imageUrl?: never } | { imageUrl?: string; cover?: never }
+);
 export interface ClubSettings { miniIosOrderingEnabled?: boolean; name: string; commissionBps: number; unpaidTimeoutMinutes: number; announcement: string; icpBeian?: string }
 export interface Database { userFollows?:Record<string,string[]>; clubFollows?:Record<string,string[]>; enrollments?:Record<string,MemberEnrollment>; accountNames?:Record<string,string>; voices?:Record<string,string>; schema: number; products?:Product[]; catalogRevision?:number; demoIdentityAdults?:Record<string,boolean>; demoClosedAccounts?:string[]; profileAvatars?:Record<string,{user?:string;escort?:string}>; defaultWechats?:Record<string,string>; payeeQrs?:Record<string,{qrCode:string;updatedAt:number}>; applications:Application[]; revision: number; games: Game[]; players: Player[]; orders: Order[]; settlements: Settlement[]; audit: Audit[]; settings: ClubSettings; sessions: Session[]; sequence: number }
 export interface OrderFilters { status?: string; gameId?: string; query?: string; scope?: 'mine' | 'hall' | 'all'; serviceType?:ServiceType; refund?: string }
@@ -130,7 +136,15 @@ export interface AdminWalletOverview {
 }
 export interface VirtualSettlementReceipt {id:string;reference:string;amount:number;allocated:number;remaining:number;settledAt:number;recordedAt:number}
 export interface VirtualSettlementOrder {orderId:string;orderAmount:number;memberAmount:number;memberCount:number;finishedAt:number;withdrawableAt:number;allocatedAmount?:number;requiredAmount?:number}
-export interface VirtualSettlementOverview {receipts:VirtualSettlementReceipt[];pendingOrders:VirtualSettlementOrder[];holdHours?:number;virtualHoldDays?:number}
+export interface VirtualWithdrawalRecord {
+  createdAt:number;
+  withdrawNo:string;
+  sourceAccount?:string|null;
+  destinationAccount?:string|null;
+  amount:number;
+  status:'submitted'|'processing'|'succeeded'|'failed';
+}
+export interface VirtualSettlementOverview {receipts:VirtualSettlementReceipt[];pendingOrders:VirtualSettlementOrder[];withdrawals:VirtualWithdrawalRecord[];holdHours?:number;virtualHoldDays?:number}
 export interface WechatWalletRecharge {
   id:string;
   coins:number;
@@ -152,6 +166,10 @@ export const orderMembers=(o:Order):TeamMember[]=>o.team?.length?o.team:(o.playe
 export const orderRevenue=(o:Order)=>Math.max(0,o.amount-(o.refundStatus==='refunded'?(o.refundAmount||0):0));
 export const participantEarnings=(o:Order,playerId?:string)=>{
   const team=orderMembers(o),index=team.findIndex(m=>m.playerId===playerId);if(index<0)return 0;
+  // Use the server's per-member amount. Platform terms are never sent to user or partner clients.
+  const booked=team[index].earnings;
+  if(booked!=null)return booked;
+  if(team.length===1&&o.status==='completed'&&team[0].settlementId)return o.earnings;
   if(!o.memberCommission)return Math.floor(o.earnings/team.length)+(index<o.earnings%team.length?1:0);
   const revenue=orderRevenue(o),gross=Math.floor(revenue/team.length)+(index<revenue%team.length?1:0);
   return Math.floor(gross*(10000-(team[index].commissionBps??o.commissionBps))/10000);

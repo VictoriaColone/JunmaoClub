@@ -11,9 +11,30 @@
 | 产品版本 | **1.0.2**，前后端共用产品版本 |
 | 发布状态 | **1.0.2 生产后端及网关已部署**；微信小程序开发版待审核 |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地源码 **V43**，生产数据库 **V43** |
-| 公网浏览器来源 | `https://www.veteranclub.icu` 和 `https://ops.veteranclub.icu`，各自使用同源 `/api/` |
+| 数据库结构 | 本地源码 **V45**，生产数据库 **V44** |
+| 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-26 · 1.0.2 平台和俱乐部独立抽佣（本地，未部署）
+
+- 新建订单写入 `independentCommission=true`，锁定当时的平台比例。成员加入订单时锁定所在俱乐部对该成员的比例，个人配置优先于入驻默认值。审核、改比例、指定成员、付款、接单、改派和协作均检查比例。平台比例与默认值、每位成员的比例分别合计不得超过 10000 基点，允许任一方为零。
+- 计费基数为订单金额减已确认退款，单位为分。平台抽佣按基数乘平台比例向下取整。多人先均分基数，余分按加入位置分配。每人先按原规则计算其份额扣除俱乐部抽佣后的金额并向下取整，再减去该人应分摊的平台抽佣，最低为零。各人分摊的平台金额按相邻累计份额的抽佣差计算，合计等于整单平台抽佣。
+- 订单列表、详情、记账及退款共用 `CommissionAmounts`。既有订单按原规则计算，旧成员抽佣已含平台份额，不能再次扣除。仅明确入账的渠道手续费调整减少对应成员的报酬，报表从俱乐部应收中剔除该手续费。常规下单与对账不自动新增手续费。成员提现与俱乐部应收结算仍独立。
+- 配套 V45。用隔离库验证新旧规则、零比例、合计上限、订单快照、多人尾差、退款、成员入账与报表。本地累计通过 299 项服务端测试，含临时 Redis 上补跑的两项集成测试。未发起真实渠道转账。
+
+## 2026-12-23 · 1.0.2 微信支付异步回调域名按当前 H5 站点自动跟随（已部署生产）
+
+- `H5Site.notifyOriginFor` 与 `WechatConfig.notifyUrl(siteOrigin)` 支持按发起下单的 H5 站点白名单自动路由微信支付（JSAPI、Native、H5）异步通知地址：`www.junmaoclub.com` 对应 `https://notify.junmaoclub.com/api/v1/payments/notify/wechat`，`www.junmaoclub.cn` 对应 `https://notify.junmaoclub.cn/api/v1/payments/notify/wechat`，`www.veteranclub.icu` 及默认回退对应 `https://notify.veteranclub.icu/api/v1/payments/notify/wechat`。
+- `PaymentController` 与 `PaymentService` 在 `creating` 阶段将经过白名单核验的 `siteOrigin` 写入临时参数，由后台预下单任务 `WechatGateway` / `WechatWebPrepay` 读取并签发对应域名的 `notify_url`，确保阿里云上任意启停其中 1～2 套域名时，其余在用域名的微信支付下单与异步回调闭环不受影响。
+- 验证：`H5SiteTest`、`WechatWebPrepayTest` 及 `cn.normanclub.payment.*Test` 全量支付单测全部通过；无数据库迁移，Flyway 保持 **V44**，产品版本保持 **1.0.2**。
+- **生产部署**：2026-12-23 17:11（上海时间）切换至 `/opt/junmao-production/20261223-1-0-2-failover`（drop-in `zzzzzzzzzz-junmao-20261223-failover.conf`，原配置备份于 `/opt/junmao-production/ops-20261223-1-0-2-failover`，JAR SHA-256 `d3fb5ddfd483ebbc19cd14a3617c5e0ef4e979e31e6687ccb8dad58eb0ef184a`），`127.0.0.1:8092/actuator/health` 返回 `UP`，三套域名的 H5、后台、小程序 API 与支付通知隔离核验通过；临时 SSH 公钥与阿里云 CLI OAuth 凭据已清理。
+
+## 2026-12-23 · 1.0.2 启用 junmaoclub.com 与 junmaoclub.cn 全站多域名（已部署生产）
+
+- 阿里云 DNS 已为 `junmaoclub.com`、`junmaoclub.cn` 补齐 `@`、`www`、`ops`、`api`、`notify` A 记录指向生产机；Certbot 通过 HTTP-01 webroot（`/var/www/junmao-acme`）签发 `junmaoclub.com` 与 `junmaoclub.cn` 两张 5-SAN 正式证书并接入 `certbot.timer` 自动续期（旧单主机过渡定时器 `junmao-h5-webroot.timer` 已停用）。
+- `deploy/public/isolated.py` 新增 `--extra-domain` 支持输出多套全站分域策略（共用 ModSecurity WAF、限流与上游）；生产 `/etc/nginx/conf.d/junmao-public.conf` 已切换为 `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 三域共 15 个主机并存。
+- 服务端新增覆盖配置 `zzzzzzzzz-junmao-20261223-domains.conf`：`--club.allowed-origins` 扩展为三域的 `www` 与 `ops` 共 6 个精确 HTTPS 来源，同时启用 `H5Site` 独立站点配置（`com` 备案号 `赣ICP备2026033610号-3`、`cn` 备案号 `赣ICP备2026033610号-4`，两站均已开启 `wechat=true`、`jsapi=true`、`native-pay=true`，支持服务号网页授权登录/绑定、微信内 JSAPI 支付与 PC 端 Native 扫码支付）。
+- 公网实测 3 套域名共 15 个 HTTPS 入口：根域 302 跳 `www`、`www` 首页及各自备案号返回、`MP_verify` 校验文件、跨域 `403` 拦截、`ops` 及 `/admin/official` 与管理 API `401` 鉴权、`api` 目录读取、`notify` 回调隔离全部通过；临时 SSH 公钥与阿里云 CLI OAuth 凭据已清理。
 
 ## 2026-12-23 · 1.0.2 后台日期查询（已部署生产）
 
@@ -22,6 +43,31 @@
 - 本店 `GET /v1/admin/wallet/overview` 与 `GET /v1/admin/wallet/revenue` 使用同一完成日期范围，覆盖汇总、来源、陪玩资金及明细。筛选不影响实际付款、资金解冻和提现审批。
 - 日期参数为可选的 `startDate`、`endDate`，格式 `YYYY-MM-DD`。按上海自然日包含首尾两天，省略任一端即不限该端，日期无效或倒置返回 400。先更新服务端，再更新管理端。已在本地通过接口、权限、日期边界、批量结算和验收测试，详见 `server/openapi.json`。
 - 2026-12-23 已部署到生产（功能提交 `a71b4e49`）。启动后健康检查为 `UP`，五个报表查询接口的匿名请求均返回 401。H5、管理后台、小程序接口与微信通知入口的隔离检查通过。生产验证未执行结算或支付操作。
+
+## 2026-12-22 · 1.0.2 小程序受限测试账号（已部署生产）
+
+- 用户密码登录沿用现有 BCrypt 校验、请求限流和凭据变更复查。仅在本项目小程序请求、用户 Bearer 模式、没有命中普通手机号时查找独立测试凭据。来源信息只用于区分客户端。每次请求还会核对会话、账号、凭据和接单资料。普通用户的注册、实名、微信绑定、付款及 H5 登录流程保持原样。
+- 测试账号的 `GET /v1/account/identity` 返回 `status=simulated`、`verification=not_verified`、`adult=false`、`canOrder=true`。只有服务端预置账号享有下单资格。未登记真实姓名、证件、年龄或同意记录，也不允许提交这些资料。运营端按真实登记情况显示。
+- 写操作限定为退出、买方下单、取消、确认、退款及对应虚拟支付流程。禁止接单、入驻、提现、独立充值、绑定微信、改资料和管理操作。旧账号的年龄门槛和小程序 iOS 商品策略仍然生效。
+- 测试账号的微信绑定查询使用 `orderPaymentByCode` 单独表示订单付款能力。通过微信服务端换取当次登录凭证，付款人保存在原支付上下文。重试和扣款匹配原 OpenID，退款缓存另校验账号、支付单和付款人。未建立共享账号的微信登录绑定。余额不足按差额唤起正式收银台，充足时正常扣金币。支付成功实际进入履约流程。
+- 已核对发布前全量备份、服务包及切换后的健康状态。服务端 290 项测试中 288 项通过、2 项 Redis 集成测试跳过。生产验证覆盖密码登录、会话、模拟身份、个人资料、微信付款能力和退出失效，未在生产发起订单或扣款。停用时先禁用账号并撤销会话，妥善处理未结订单及退款后再移除专用凭据或回退服务。
+
+## 2026-12-22 · 1.0.2 小程序分享配置与封面接口（已部署生产）
+
+- 官方管理员使用 `GET /v1/admin/share` 读取 `title`、`imageUrl`、`revision`。保存使用 `PATCH /v1/admin/share`，须携带员工会话、CSRF、`title`、`expectedRevision`。标题按公开内容规则校验，过期版本返回 409，保存和审计在同一事务内完成。审计只记录操作和版本，省略图片及 URL。
+- 不提交图片字段时保留原图。传 `cover` 上传 5:4 的 JPEG 数据，服务端限制 420 KiB 及 1000 × 800 像素并重新编码。传 `imageUrl` 设置公开 HTTPS 地址，空字符串恢复包内图。二者互斥，服务端不请求外链。
+- `GET /v1/catalog/share` 公开返回标题和图片地址。上传图地址为 `/v1/catalog/share/cover?v=上传时的配置版本`，仅当前图片可下载。只改标题时此地址保持不变。微信客户端自行解析 API 根地址，外链直接传入分享参数。
+- 已更新网关配置和 WAF，员工域名放行分享封面 GET，管理接口 `/api/v1/admin/share` 的上传请求体上限为 768 KiB。二进制字段处理仅限该路径 PATCH 的 `cover`。本地 Spring 集成测试已验证授权、CSRF、并发冲突、图片读写和回退，网关配置渲染测试通过。
+- 上海时间 11:57 已切换至 `/opt/junmao-production/20261222-share-v44-7b2be92c`，JAR SHA-256 为 `7b2be92c70b4ce11577728828b94e8150742665a84fa055ac40d267f7bb03227`。原提现展示配置和用户 H5 保持不变。生产机隔离网关验证通过，应用重启 37 秒后恢复健康，已核对公网分享响应、鉴权和域名隔离，11:58 复查通过。
+- 备份、切换记录和回滚脚本保存在 `/opt/junmao-production/ops-20261222-share-v44-7b2be92c`。当前服务仍依赖前一版本的提现展示环境文件，须保留原目录。
+
+## 2026-12-22 · 1.0.2 虚拟支付渠道提现查询（已部署生产）
+
+- `GET /v1/admin/wallet/virtual-settlement` 在原有官方管理员、财务、只读员工权限内增加 `withdrawals`。每笔返回 `createdAt`（发起时的 Unix 毫秒）、`withdrawNo`（商户提现单号）、`amount`（分）和 `status`。状态 `submitted / processing / succeeded / failed` 分别显示待确认、提现中、提现成功、提现失败。查询只读本地记录，微信查单仍由现有定时任务完成。
+- [微信虚拟支付提现查单](https://developers.weixin.qq.com/miniprogram/dev/server/API/VirtualPayment/api_query_withdraw_order.html)未提供出入款账户。可选环境变量 `WECHAT_VIRTUAL_WITHDRAW_ACCOUNTS` 仅用于显示 `sourceAccount`、`destinationAccount`，留空即可只返回核心字段。每项格式为 `首笔提现单号:出款账户:脱敏入款卡号`，多项用英文逗号分隔，两项账户均可留空。卡号仅允许首尾各两位数字和中间 8 至 15 个星号，禁止填入完整卡号。
+- 切换账户时保留原项，追加新账户首笔提现单的配置，重启后按同一小程序、同一 Offer 和业务日期匹配。配置无效时隐藏账户，保留提现列表，不改变微信绑定的银行卡和实际出款流程。已在本地验证跨渠道隔离、换卡、无账户与非官方账号拒绝访问。
+- 上海时间 10:21 部署至 `/opt/junmao-production/20261222-xpay-history-e5244b54`，JAR SHA-256 为 `e5244b544abfc85965d9d66e59d1752f739a4011fab26faa6859770361d3b8dd`。服务约 37 秒后恢复健康，公网分域检查通过。用部署包中的查询类在只读连接下验证返回顺序、发起时间、状态及账户脱敏。283 项服务端测试通过，2 项依赖 Redis 的测试跳过。
+- `/opt/junmao-production/ops-20261222-xpay-history-e5244b54` 保存备份、切换记录和回滚脚本。生产服务从此目录的 `withdrawal-display.env` 读取可选展示信息。继续保留此文件及其目录，维护时仅写入脱敏资料。若停用该配置，先将对应环境变量置空，避免服务启动时缺少环境文件。
 
 ## 2026-12-21 · 1.0.2 官方管理员认证更新
 

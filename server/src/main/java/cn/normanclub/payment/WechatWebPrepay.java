@@ -46,12 +46,16 @@ final class WechatWebPrepay {
     }
 
     Map<String,Object> h5(Payment payment, Order order, String clientIp) {
+        return h5(payment, order, clientIp, "");
+    }
+
+    Map<String,Object> h5(Payment payment, Order order, String clientIp, String siteOrigin) {
         var request = new PrepayRequest();
         request.setMchid(config.merchantId);
         request.setAppid(config.appId);
         request.setOutTradeNo(payment.id);
         request.setDescription(description(order));
-        request.setNotifyUrl(config.notifyUrl());
+        request.setNotifyUrl(config.notifyUrl(siteOrigin));
         long expiresAt = Math.min(order.expiresAt, clock.millis() + 300_000);
         request.setTimeExpire(expireTime(order.expiresAt));
         var amount = new Amount();
@@ -78,12 +82,16 @@ final class WechatWebPrepay {
     }
 
     Map<String,Object> nativePay(Payment payment, Order order) {
+        return nativePay(payment, order, "");
+    }
+
+    Map<String,Object> nativePay(Payment payment, Order order, String siteOrigin) {
         var request = new com.wechat.pay.java.service.payments.nativepay.model.PrepayRequest();
         request.setMchid(config.merchantId);
         request.setAppid(config.appIdFor("wechat_native"));
         request.setOutTradeNo(payment.id);
         request.setDescription(description(order));
-        request.setNotifyUrl(config.notifyUrl());
+        request.setNotifyUrl(config.notifyUrl(siteOrigin));
         long expiresAt = Math.min(order.expiresAt, clock.millis() + 7_200_000);
         request.setTimeExpire(expireTime(order.expiresAt));
         var amount = new com.wechat.pay.java.service.payments.nativepay.model.Amount();

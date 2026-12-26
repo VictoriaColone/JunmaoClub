@@ -47,7 +47,7 @@ public interface OrderMapper {
     List<Order> publicPoolByIds(@Param("ids") List<String> ids);
     @Select("SELECT * FROM club_order WHERE id=#{id}") Order order(String id);
     @Select("SELECT * FROM club_order WHERE id=#{id} FOR UPDATE") Order lock(String id);
-    @Insert("INSERT INTO club_order(club_name,club_id,platform_bps,self_operated,id,product_id,product_title,boss_id,boss_name,game_id,game_name,region,service_type,task,preferred_player_id,preferred_player_name,unit_price,quantity,copies,amount,commission_bps,member_commission,earnings,status,refund_status,note,contact_phone_enc,contact_wechat_enc,game_account_enc,created_at,expires_at) VALUES(#{clubName},#{clubId},#{platformBps},#{selfOperated},#{id},#{productId},#{productTitle},#{bossId},#{bossName},#{gameId},#{gameName},#{region},#{serviceType},#{task},#{preferredPlayerId},#{preferredPlayerName},#{unitPrice},#{quantity},#{copies},#{amount},#{commissionBps},#{memberCommission},#{earnings},#{status},#{refundStatus},#{note},#{contactPhoneEnc},#{contactWechatEnc},#{gameAccountEnc},#{createdAt},#{expiresAt})") void insert(Order o);
+    @Insert("INSERT INTO club_order(club_name,club_id,platform_bps,self_operated,id,product_id,product_title,boss_id,boss_name,game_id,game_name,region,service_type,task,preferred_player_id,preferred_player_name,unit_price,quantity,copies,amount,commission_bps,member_commission,independent_commission,earnings,status,refund_status,note,contact_phone_enc,contact_wechat_enc,game_account_enc,created_at,expires_at) VALUES(#{clubName},#{clubId},#{platformBps},#{selfOperated},#{id},#{productId},#{productTitle},#{bossId},#{bossName},#{gameId},#{gameName},#{region},#{serviceType},#{task},#{preferredPlayerId},#{preferredPlayerName},#{unitPrice},#{quantity},#{copies},#{amount},#{commissionBps},#{memberCommission},#{independentCommission},#{earnings},#{status},#{refundStatus},#{note},#{contactPhoneEnc},#{contactWechatEnc},#{gameAccountEnc},#{createdAt},#{expiresAt})") void insert(Order o);
     @Update("UPDATE club_order SET player_id=#{playerId},player_name=#{playerName},preferred_player_id=#{preferredPlayerId},preferred_player_name=#{preferredPlayerName},status=#{status},refund_status=#{refundStatus},refund_id=#{refundId},refund_reason=#{refundReason},refund_amount=#{refundAmount},refund_review_note=#{refundReviewNote},earnings=#{earnings},paid_at=#{paidAt},started_at=#{startedAt},finished_at=#{finishedAt},payment_id=#{paymentId},settlement_id=#{settlementId},task_completed=#{taskCompleted},version=version+1 WHERE id=#{id} AND version=#{version}") int update(Order o);
     @Select("""
       <script>SELECT o.* FROM club_order o WHERE 1=1 <if test="staff">AND o.club_id=#{clubId}</if>
@@ -83,12 +83,17 @@ public interface OrderMapper {
         ORDER BY MAX(e.at),o.id LIMIT 100
         """) List<String> dueAutoConfirmations(long submittedBy);
     @Select("SELECT * FROM club_order WHERE status='waiting' AND paid_at IS NOT NULL AND preferred_player_id IS NULL AND refund_status NOT IN ('pending','processing') AND boss_id!=#{user} AND service_type=#{type} ORDER BY created_at LIMIT 100") List<Order> candidates(String user,String type);
-    @Select("SELECT * FROM order_member WHERE order_id=#{id} ORDER BY position") List<Member> members(String id);
+    String MEMBER_SHARES = """
+        SELECT m.*,COALESCE(-e.amount,0) AS channel_fee FROM order_member m
+        LEFT JOIN wallet_entry e ON e.kind='channel_fee' AND e.reference_id=m.settlement_id AND e.player_id=m.player_id
+        """;
+    @Select(MEMBER_SHARES+" WHERE m.order_id=#{id} ORDER BY m.position") List<Member> members(String id);
     @Select("""
         <script>
-        SELECT * FROM order_member WHERE order_id IN
+        """+MEMBER_SHARES+"""
+        WHERE m.order_id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
-        ORDER BY order_id,position
+        ORDER BY m.order_id,m.position
         </script>
         """)
     List<Member> membersForOrders(@Param("ids") List<String> ids);

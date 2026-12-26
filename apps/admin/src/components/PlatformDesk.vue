@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Refresh, Upload, Delete } from '@element-plus/icons-vue';
 import { ApiError, type Game, type GameInput } from '@stellar/core';
 import { api } from '../store';
+import ShareCardPanel from './ShareCardPanel.vue';
 import deltaIcon from '../assets/games/delta.png';
 import valorantIcon from '../assets/games/valorant.png';
 import lolIcon from '../assets/games/lol.png';
@@ -274,6 +275,9 @@ onMounted(() => {
             </template>
           </el-table-column>
         </el-table>
+      </el-tab-pane>
+      <el-tab-pane label="分享管理" name="share" lazy>
+        <ShareCardPanel :readonly="readonly" @expired="emit('expired')" />
       </el-tab-pane>
     </el-tabs>
 

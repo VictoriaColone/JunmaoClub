@@ -6,6 +6,9 @@ import static cn.normanclub.common.ApiException.require;
 public record Actor(String id, String name, String role, String playerId, String tokenHash, String audience,
                     boolean bearer, String clubId) {
     public static final String OFFICIAL = "official";
+    // Reserved for individually provisioned accounts. A matching login credential is also required.
+    public static boolean miniTestId(String id) { return id != null && id.startsWith("u_mt_"); }
+    public boolean miniTest() { return !staff() && miniTestId(id); }
     public Actor(String id, String name, String role, String playerId, String tokenHash, String audience, boolean bearer) {
         this(id, name, role, playerId, tokenHash, audience, bearer, "user".equals(role) ? null : OFFICIAL);
     }

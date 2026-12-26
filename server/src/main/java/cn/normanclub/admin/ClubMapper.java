@@ -60,13 +60,13 @@ public interface ClubMapper {
     @Update("UPDATE operating_club SET self_operated=#{selfOperated},updated_at=#{now} WHERE id=#{id}")
     void selfOperated(String id,boolean selfOperated,long now);
     @Select("""
-        SELECT MIN(CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,2000) END)
+        SELECT MAX(CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,2000) END)
         FROM service_qualification q
         JOIN service_profile p ON p.id=q.player_id
         LEFT JOIN club_member_setting s ON s.club_id=q.club_id AND s.player_id=q.player_id
         WHERE q.club_id=#{id}
         """)
-    Integer minMemberCommission(String id);
+    Integer maxMemberCommission(String id);
     @Update("UPDATE operating_club SET reserved_name=NULL,owner_id=NULL WHERE id=#{id} AND status='pending'")
     int releaseName(String id);
     @Delete("DELETE FROM staff_account WHERE club_id=#{id} AND id=#{owner} AND disabled=TRUE")

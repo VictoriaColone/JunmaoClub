@@ -35,6 +35,7 @@ map "$request_method:$uri" $jm_staff_route {
     ~^GET:/api/v1/catalog/clubs/[A-Za-z0-9_-]+/banners/[A-Za-z0-9_-]+/(cover|activity)$ 1;
     ~^GET:/api/v1/catalog/escorts/[A-Za-z0-9_-]+/(avatar|voice)$ 1;
     ~^GET:/api/v1/catalog/games/[A-Za-z0-9_-]+/icon$ 1;
+    ~^GET:/api/v1/catalog/share/cover$ 1;
 }
 map $http_x_session_audience $jm_user_client {
     default 0;
@@ -198,9 +199,11 @@ def api_locations(kind, domain, waf):
     }}
 """
     if kind == "ops":
+        image_limits = "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;"
         payout_limits = "\n        client_max_body_size 128k;\n        client_body_buffer_size 128k;"
         return (
-            location("admin/club-banners", "\n        client_max_body_size 768k;\n        client_body_buffer_size 768k;")
+            location("admin/club-banners", image_limits)
+            + location("admin/share", image_limits)
             + location("auth/staff/club-applications", payout_limits)
             # The slash-terminated proxy below would otherwise redirect the club list request.
             + location("admin/clubs")
@@ -397,21 +400,26 @@ def mtls_locations(host, locations):
 
 
 def render(web, port=8092, domain="veteranclub.icu", *, h5_stages=None, waf=True,
-           edge_hosts=(), edge_networks=(), mtls_hosts=()):
-    if not re.fullmatch(r"(?:[a-z0-9-]+[.])+[a-z]{2,63}", domain) or not 1 <= port <= 65535:
-        raise ValueError("Invalid base domain or backend port")
+           edge_hosts=(), edge_networks=(), mtls_hosts=(), extra_domains=()):
+    extra = tuple(dict.fromkeys(extra_domains))
+    for item in (domain, *extra):
+        if not re.fullmatch(r"(?:[a-z0-9-]+[.])+[a-z]{2,63}", item) or not 1 <= port <= 65535:
+            raise ValueError("Invalid base domain or backend port")
+    if domain in extra:
+        raise ValueError("Duplicate domain")
     if not re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(web)) or ".." in Path(web).parts:
         raise ValueError("Invalid release path")
     www, ops, api, notify = (f"{x}.{domain}" for x in ("www", "ops", "api", "notify"))
-    verification = verification_location(www)
-    names = H5_NAMES if domain == "veteranclub.icu" else ()
+    extra_www = {f"www.{d}" for d in extra}
+    names = tuple(h for h in (H5_NAMES if domain == "veteranclub.icu" else ()) if h not in extra_www)
     stages = h5_stages or {}
     if set(stages).difference(names):
         raise ValueError("Unexpected H5 hostname")
-    h5_hosts = {www} | {host for host in names if stages.get(host) == "site"}
+    h5_hosts = {www} | extra_www | {host for host in names if stages.get(host) == "site"}
+    all_interface_hosts = {ops, api, notify} | {f"{x}.{d}" for d in extra for x in ("ops", "api", "notify")}
     if set(mtls_hosts).difference(h5_hosts) or set(mtls_hosts).intersection(edge_hosts):
         raise ValueError("mTLS requires a serving H5 host with exactly one origin policy")
-    if set(edge_hosts).difference(h5_hosts | {ops, api, notify}):
+    if set(edge_hosts).difference(h5_hosts | all_interface_hosts):
         raise ValueError("ESA protection requires an explicit, active production host")
     if bool(edge_hosts) != bool(edge_networks):
         raise ValueError("Supply both the ESA host list and the verified origin networks")
@@ -427,20 +435,7 @@ map $args $jm_www_args {{
     "" "?entry=www";
     ~(^|&)entry=www(&|$) "?$args";
     default "?entry=www&$args";
-}}
-server {{
-    listen 80;
-    listen [::]:80;
-    server_name {domain} {www} {ops} {api} {notify};
-    access_log /var/log/nginx/junmao-access.log jm_origin;
-    error_log /var/log/nginx/junmao-error.log crit;
-    location ^~ /.well-known/acme-challenge/ {{
-        root /var/www/junmao-acme;
-        try_files $uri =404;
-    }}
-{verification}{HTTP_REDIRECT}
-}}
-"""
+}}"""
     def server(host, locations, cert="junmao-interfaces"):
         content = TLS + (guard if host in edge_hosts else "") + f"""
     ssl_certificate /etc/letsencrypt/live/{cert}/fullchain.pem;
@@ -462,27 +457,53 @@ server {{
     location = /favicon.ico {{ try_files $uri =404; }}
     location ^~ /{name}/assets/ {{ expires 365d; try_files $uri =404; }}
 """
-    old_admin = f"""
-    location ~ ^/(home/admin/?|admin(/(home/?|index[.]html)?)?)$ {{ return 302 https://{ops}/; }}
-"""
-    def mobile(host, extra=""):
-        return frontend("mobile") + extra + f"""
+    def mobile(host, extra_loc=""):
+        return frontend("mobile") + extra_loc + f"""
     location ^~ /mobile/static/ {{ try_files $uri =404; }}
     location ~ ^/(mobile(/.*)?|index[.]html)$ {{ return 302 https://{host}/$is_args$args; }}
 """
-    apex = f"""
-    location = / {{ return 302 https://{www}/$jm_www_args; }}
+
+    def domain_suite(d, interface_cert):
+        d_www, d_ops, d_api, d_notify = (f"{x}.{d}" for x in ("www", "ops", "api", "notify"))
+        d_verification = verification_location(d_www)
+        d_old_admin = f"""
+    location ~ ^/(home/admin/?|admin(/(home/?|index[.]html)?)?)$ {{ return 302 https://{d_ops}/; }}
+"""
+        d_apex = f"""
+    location = / {{ return 302 https://{d_www}/$jm_www_args; }}
     location ~ ^/(MP_verify_[A-Za-z0-9]+[.]txt|mobile(/.*)?|index[.]html)$ {{
-        return 302 https://{www}$request_uri;
+        return 302 https://{d_www}$request_uri;
     }}
 """
+        d_http = f"""
+server {{
+    listen 80;
+    listen [::]:80;
+    server_name {d} {d_www} {d_ops} {d_api} {d_notify};
+    access_log /var/log/nginx/junmao-access.log jm_origin;
+    error_log /var/log/nginx/junmao-error.log crit;
+    location ^~ /.well-known/acme-challenge/ {{
+        root /var/www/junmao-acme;
+        try_files $uri =404;
+    }}
+{d_verification}{HTTP_REDIRECT}
+}}
+"""
+        # Note: original veteranclub.icu omits callbacks() on www? Wait: line 485 had callbacks() on www!
+        d_www_callbacks = callbacks() if d == domain else ""
+        return (
+            d_http
+            + server(d, d_apex + d_old_admin, d)
+            + server(d_www, mobile(d_www, d_old_admin + d_verification) + api_locations("browser", d, waf) + d_www_callbacks, d)
+            + server(d_ops, frontend("admin") + "\n    location = /admin/official { expires -1; try_files /admin/index.html =404; }\n" + d_old_admin + api_locations("ops", d, waf), interface_cert)
+            + server(d_api, api_locations("native", d, waf), interface_cert)
+            + server(d_notify, callbacks(), interface_cert)
+        )
+
     return (
         base
-        + server(domain, apex + old_admin, domain)
-        + server(www, mobile(www, old_admin + verification) + api_locations("browser", domain, waf) + callbacks(), domain)
-        + server(ops, frontend("admin") + "\n    location = /admin/official { expires -1; try_files /admin/index.html =404; }\n" + old_admin + api_locations("ops", domain, waf))
-        + server(api, api_locations("native", domain, waf))
-        + server(notify, callbacks())
+        + domain_suite(domain, "junmao-interfaces")
+        + "".join(domain_suite(d, d) for d in extra)
         + "".join(reserved_host(host, stages.get(host, "pending"), server, mobile, www, waf) for host in names)
     )
 
@@ -499,9 +520,12 @@ if __name__ == "__main__":
                         help="Require a dedicated per-host ESA client certificate on this H5 domain")
     parser.add_argument("--h5-stage", action="append", nargs=2, default=[], metavar=("HOST", "STAGE"),
                         help="Explicit stage per reserved www name: pending (default), certificate, verify, entry or site.")
+    parser.add_argument("--extra-domain", action="append", default=[],
+                        help="Render an additional full-site domain suite (@, www, ops, api, notify) using its own certificate.")
     args = parser.parse_args()
     if len(dict(args.h5_stage)) != len(args.h5_stage):
         parser.error("Specify each reserved hostname at most once")
     networks = args.esa_networks.read_text().splitlines() if args.esa_networks else ()
     print(render(args.web_root, args.port, h5_stages=dict(args.h5_stage), waf=args.waf,
-                 edge_hosts=args.esa_host, edge_networks=networks, mtls_hosts=args.esa_mtls_host), end="")
+                 edge_hosts=args.esa_host, edge_networks=networks, mtls_hosts=args.esa_mtls_host,
+                 extra_domains=args.extra_domain), end="")

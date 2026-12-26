@@ -1,11 +1,12 @@
-export type ImagePart='cover'|'activity';
+export type ImagePart='cover'|'activity'|'share';
 
-// Fit the whole poster. Only the 4:1 carousel cover is center-cropped.
+// Keep whole posters. Center-crop carousel covers to 4:1 and share cards to 5:4.
 export function bannerFrame(w:number,h:number,part:ImagePart){
   if(!w||!h||w*h>48_000_000)throw new Error('图片尺寸过大或无效，请换一张图片');
-  const cover=part==='cover';
-  const width=cover?Math.min(w,h*4):w,height=cover?width/4:h;
-  const scale=Math.min(1,(cover?1240:1080)/width,9600/height,Math.sqrt(8_000_000/(width*height)));
+  const ratio=part==='cover'?4:part==='share'?5/4:0;
+  const width=ratio?Math.min(w,h*ratio):w,height=ratio?width/ratio:h;
+  const maxWidth=part==='cover'?1240:part==='share'?1000:1080;
+  const scale=Math.min(1,maxWidth/width,9600/height,Math.sqrt(8_000_000/(width*height)));
   return {x:(w-width)/2,y:(h-height)/2,width,height,
     outWidth:Math.max(1,Math.floor(width*scale)),outHeight:Math.max(1,Math.floor(height*scale))};
 }

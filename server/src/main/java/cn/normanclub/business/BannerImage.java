@@ -9,11 +9,16 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import static cn.normanclub.common.ApiException.require;
 
-/** Only the compressed JPEG produced by the editor is accepted. Discard metadata on both images. */
+/** Only compressed JPEGs produced by the editors are accepted. Discard metadata. */
 final class BannerImage {
     private static final String PREFIX="data:image/jpeg;base64,";
     static byte[] decode(String input,boolean cover){
-        int limit=(cover?128:420)*1024;
+        return decode(input,(cover?128:420)*1024,cover?720:9600,false);
+    }
+    static byte[] decodeShare(String input){
+        return decode(input,420*1024,800,true);
+    }
+    private static byte[] decode(String input,int limit,int maxHeight,boolean share){
         require(input.startsWith(PREFIX)&&input.length()<=PREFIX.length()+(limit+2)/3*4,400,"请上传符合尺寸要求的图片");
         try {
             byte[] data=Base64.getDecoder().decode(input.substring(PREFIX.length()));
@@ -24,8 +29,9 @@ final class BannerImage {
                 try{
                     reader.setInput(stream,true,true);
                     int width=reader.getWidth(0),height=reader.getHeight(0);
-                    require(width>0&&height>0&&width<=1440&&height<=(cover?720:9600)
+                    require(width>0&&height>0&&width<=1440&&height<=maxHeight
                         &&(long)width*height<=8_000_000,400,"图片尺寸超出限制");
+                    if(share)require(width<=1000&&Math.abs(width*4-height*5)<=5,400,"分享封面请使用 5:4 横图");
                     var image=reader.read(0);
                     var rgb=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
                     var g=rgb.createGraphics();

@@ -96,6 +96,7 @@ club:
     enabled: ${WECHAT_VIRTUAL_ENABLED:false}
     checkout-enabled: ${WECHAT_VIRTUAL_CHECKOUT_ENABLED:true}
     auto-withdraw-enabled: ${WECHAT_VIRTUAL_AUTO_WITHDRAW_ENABLED:false}
+    withdraw-accounts: ${WECHAT_VIRTUAL_WITHDRAW_ACCOUNTS:}
     offer-id: ${WECHAT_VIRTUAL_OFFER_ID:}
     app-key-file: ${WECHAT_VIRTUAL_APP_KEY_FILE:}
     push-token-file: ${WECHAT_VIRTUAL_PUSH_TOKEN_FILE:}

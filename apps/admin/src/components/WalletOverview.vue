@@ -151,7 +151,7 @@ onUnmounted(() => {
               <td>{{amount(row.memberCost)}}</td>
             </tr></tbody>
           </table>
-          <p class="wallet-note">俱乐部应收为订单净额扣除约定平台分佣后的服务报酬，俱乐部收益为应收扣除陪玩报酬后的金额。自营订单满足结算条件后自动记为已收，合作订单按实际付款记录确认。俱乐部与陪玩的结算独立办理。</p>
+          <p class="wallet-note">俱乐部和平台分别按扣除退款后的订单金额抽佣。俱乐部应收包含俱乐部收益和陪玩报酬。自营订单满足结算条件后自动记为已收，合作订单按实际付款记录确认。俱乐部与陪玩的结算独立办理。</p>
         </div>
 
         <div class="panel wallet-disclosure">

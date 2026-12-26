@@ -156,7 +156,8 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
     }
 
     MiniPaymentIdentity authorize(Payment payment, Actor actor, String code, boolean initial) {
-        var identity = provider.verifyCode(actor, code);
+        if (actor.miniTest()) require(actor.bearer() && actor.id().equals(payment.userId),403,"仅可为本人订单付款");
+        var identity = orderIdentity(actor,code);
         if (!initial) {
             requireOpenId(payment, identity.openId());
             return identity;
@@ -190,13 +191,18 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
         return new Claim(lease, ip);
     }
 
-    record RefundCredential(String cipher,String clientIp,long discardAt) { }
+    record RefundCredential(String cipher,String clientIp,long discardAt,String payerProof) { }
+
+    private String payerProof(Payment payment, String openId) {
+        return crypto.digest("refund:"+payment.userId+":"+payment.id+":"+openId);
+    }
 
     void rememberRefundKey(Payment payment,MiniPaymentIdentity identity,String clientIp) {
         requireOpenId(payment,identity.openId());
         require(identity.sessionKey()!=null&&!identity.sessionKey().isBlank(),409,"微信登录凭证不可用");
         var credential=new RefundCredential(crypto.encrypt(identity.sessionKey()),
-            AbuseService.literal(clientIp),clock.millis()+REFUND_KEY_RETENTION_MS);
+            AbuseService.literal(clientIp),clock.millis()+REFUND_KEY_RETENTION_MS,
+            Actor.miniTestId(payment.userId) ? payerProof(payment,identity.openId()) : null);
         synchronized(this){
             refundKeys.put(payment.id,credential);
             if(refundKeys.size()>MAX_REFUND_KEYS)refundKeys.remove(refundKeys.keySet().iterator().next());
@@ -224,11 +230,17 @@ public class WechatVirtualPaymentGateway implements PaymentGateway {
 
     MiniPaymentIdentity refundIdentity(Payment payment,RefundCredential credential) {
         String openId=crypto.decrypt(context(payment).openidCipher);
-        if(!provider.matchesBinding(payment.userId,openId))return null;
+        if(Actor.miniTestId(payment.userId)) {
+            if(credential.payerProof()==null || !Crypto.equal(credential.payerProof(),payerProof(payment,openId)))return null;
+        } else if(!provider.matchesBinding(payment.userId,openId))return null;
         return new MiniPaymentIdentity(openId,crypto.decrypt(credential.cipher()));
     }
 
-    MiniPaymentIdentity refreshRefundIdentity(Actor actor,String code) { return provider.verifyCode(actor,code); }
+    private MiniPaymentIdentity orderIdentity(Actor actor,String code) {
+        return actor.miniTest() ? provider.verifyTestOrderCode(actor,code) : provider.verifyCode(actor,code);
+    }
+
+    MiniPaymentIdentity refreshRefundIdentity(Actor actor,String code) { return orderIdentity(actor,code); }
 
     boolean matchesOriginalIdentity(Payment payment,MiniPaymentIdentity identity) {
         var original=store.context(payment.id);

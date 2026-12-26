@@ -63,6 +63,23 @@ class WechatVirtualRefundTest {
         context.insert(original);
     }
 
+    @Test void miniTestPaymentChecksOriginalWechatForDebitAndRefundWithoutLoginBinding() {
+        var test=new Actor(Crypto.id("u_mt_"),"测试","user",null,"token","user",true);
+        paid.userId=test.id();
+        var other=new MiniPaymentIdentity("different-open-id","other-session");
+        when(provider.verifyTestOrderCode(test,"same")).thenReturn(identity);
+        when(provider.verifyTestOrderCode(test,"other")).thenReturn(other);
+        assertEquals(identity,gateway.authorize(paid,test,"same",false));
+        assertEquals(403,assertThrows(ApiException.class,()->gateway.authorize(paid,test,"other",false)).status);
+        assertThrows(ApiException.class,()->gateway.rememberRefundKey(paid,other,IP));
+        gateway.rememberRefundKey(paid,identity,IP);
+        var proof=gateway.refundKey(paid.id);
+        assertEquals(identity,gateway.refundIdentity(paid,proof));
+        paid.userId=Crypto.id("u_mt_");
+        assertNull(gateway.refundIdentity(paid,proof));
+        verify(provider,never()).verifyCode(any(),any());
+    }
+
     @Test void approvalQueuesRefundAndWorkerSettlesWithCachedCredentialWithoutAnotherClientAction() {
         gateway.rememberRefundKey(paid,identity,IP);
         String refundId=approve();

@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ClubApi,createMockServer,MemoryStorage,STORAGE_KEY,type Session,type Transport,type UserIdentity} from '../packages/core/src/index';
+import {recruitmentEligibility} from '../apps/mobile/src/services/recruitment-eligibility';
+
+test('小程序测试资格仅对当前账号和服务端明确授权生效，保留普通账号年龄检查',()=>{
+  const entry:UserIdentity={userId:'fixture',status:'simulated',adult:false,onboarded:false,maskedName:'',
+    maskedIdNumber:'',submittedAt:null,consentVersion:'',verification:'not_verified',canOrder:true};
+  assert.equal(recruitmentEligibility(entry,'fixture'),'eligible');
+  assert.equal(recruitmentEligibility(entry,'other'),'changed');
+  assert.equal(recruitmentEligibility({...entry,canOrder:false},'fixture'),'missing');
+  assert.equal(recruitmentEligibility({...entry,status:'missing'},'fixture'),'missing');
+  assert.equal(recruitmentEligibility({...entry,status:'self_declared'},'fixture'),'underage');
+});
 
 test('客户端区分注册、短信登录、密码登录和找回，并绑定短信用途',async()=>{
   const calls:{method:string;path:string;body:any}[]=[];

@@ -98,6 +98,7 @@ const selectedEscort=ref<EscortProfile|null>(null);
 const memberPicker=ref<InstanceType<typeof CheckoutMemberPicker>>();
 const catalogComponent=ref<InstanceType<typeof CatalogPager>>();
 const userIdentity=ref<UserIdentity|null>(null);
+const simulatedBuyer=computed(()=>isWeixinMiniProgram && userIdentity.value?.userId===identity.session?.userId && userIdentity.value?.status==='simulated');
 const hallScope=ref<HallScope>('public');
 const loading=ref(true),refreshing=ref(false),busy=ref(false),error=ref('');
 const wechatNotice=computed(()=>{
@@ -803,6 +804,9 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
                 <view class="checkout-field-row"><text class="checkout-label">微信号</text>
                   <input v-model="contactWechat" class="checkout-input" aria-label="微信号" placeholder-class="field-placeholder" :cursor-spacing="24" :maxlength="64" placeholder="选填，方便成员联系" @input="contactWechatTouched=true"/>
                 </view>
+                <!-- #ifdef MP-WEIXIN -->
+                <view v-if="simulatedBuyer" class="flow-meta">测试账号的订单由使用者共享，请勿填写私人信息。付款将实际扣除金币。</view>
+                <!-- #endif -->
               </view>
             </view>
             <view v-else-if="sheet==='pay'&&selectedOrder" class="flow-section">
@@ -1006,8 +1010,8 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
           <ClubAccountOverview :counts="socialCounts" v-else-if="tab==='me'&&identity.session" :name="workerView?(me?.name||identity.profile?.escort?.name||identity.session.name):(identity.profile?.nickname||identity.session.name)"
             :avatar="workerView&&identity.profile?.escort?identity.profile.escort.avatar:identity.profile?.avatar" :bio="identity.profile?.escort?.bio"
             :role="identity.workspace" :can-work="canOpenWorkerView"
-            :shortcuts="orderShortcuts" :wallet-visible="walletVisible"
-            :identity-status="userIdentity?.status==='self_declared'?'已提交':'未填写'" :busy="busy"
+            :shortcuts="orderShortcuts" :wallet-visible="walletVisible&&!simulatedBuyer" :buyer-test="simulatedBuyer"
+            :identity-status="simulatedBuyer?'模拟实名':userIdentity?.status==='self_declared'?'已提交':'未填写'" :busy="busy"
             @select-role="selectWorkspace" @open-orders="openOrders" @onboarding="openOnboarding" @wallet="openWallet"
             @identity="openRealName" @security="openAccountSecurity" @edit-profile="openAccountProfile" @help="contactCustomerService" @logout="logout"/>
           <ClubHall v-else-if="workerView&&identity.session" :scope="hallScope" :orders="displayHall" :memberships="me?.memberships" :receiving="receiving" :busy="busy"

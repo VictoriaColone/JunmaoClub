@@ -189,7 +189,13 @@ class SecurityPolicyTests(unittest.TestCase):
         self.assertNotIn("$request_uri", conf.split("log_format jm_origin")[1].split(";")[0])
         self.assertEqual(conf.count("limit_conn jm_streams 24;"), 2)
         locations = re.findall(r"    location (?:=|\^~) (/api/v1/\S*) \{(.*?)\n    \}", conf, re.S)
-        self.assertEqual(len(locations), 17)
+        self.assertEqual(len(locations), 18)
+        share = [location for url, location in locations if url == "/api/v1/admin/share"]
+        self.assertEqual(len(share), 1)
+        self.assertIn("limit_req zone=jm_ops ", share[0])
+        self.assertIn("client_max_body_size 768k;", share[0])
+        self.assertIn("proxy_pass http://jm_service/v1/admin/share;", share[0])
+        self.assertIn("~^GET:/api/v1/catalog/share/cover$ 1;", conf)
         banner = [location for url, location in locations if url == "/api/v1/admin/club-banners"]
         self.assertEqual(len(banner), 1)
         self.assertIn("limit_req zone=jm_ops ", banner[0])
@@ -223,6 +229,16 @@ class SecurityPolicyTests(unittest.TestCase):
                 self.assertIn("modsecurity on;", location)
                 self.assertIn("limit_req zone=jm_write ", location)
                 self.assertIn("limit_req zone=jm_login ", location)
+
+    def test_extra_domains_render_full_suite_without_duplicate_reserved_hosts(self):
+        conf = render("/srv/junmao/web", extra_domains=("junmaoclub.com", "junmaoclub.cn"))
+        for d in ("veteranclub.icu", "junmaoclub.com", "junmaoclub.cn"):
+            for prefix in ("", "www.", "ops.", "api.", "notify."):
+                self.assertIn(f"server_name {prefix}{d};", conf)
+        self.assertEqual(conf.count("server_name www.junmaoclub.com;"), 1)
+        self.assertEqual(conf.count("server_name www.junmaoclub.cn;"), 1)
+        self.assertIn("ssl_certificate /etc/letsencrypt/live/junmaoclub.com/fullchain.pem;", conf)
+        self.assertIn("ssl_certificate /etc/letsencrypt/live/junmaoclub.cn/fullchain.pem;", conf)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ import type {Product} from './types';
 export const CLUB_NAME = '君茂竞技';
 export const CLUB_NAME_EN = 'Junmao Esports';
 export const CLUB_WELCOME_SUBTITLE = `欢迎加入${CLUB_NAME}`;
+export const DEFAULT_SHARE_TITLE = CLUB_NAME + ' · 好游戏，一起出发';
 
 const previousNames = ['君茂电竞', '君茂部落', '诺曼部落'];
 

@@ -16,7 +16,20 @@ public class UserIdentityService {
     public static final String CONSENT_VERSION="2026-12-05";
     private final UserIdentityMapper db;private final AuthMapper users;private final Crypto crypto;private final Clock clock;private final AbuseService abuse;private final AuditService audit;private final CatalogMapper catalog;
     public UserIdentityService(UserIdentityMapper db,AuthMapper users,Crypto crypto,Clock clock,AbuseService abuse,AuditService audit,CatalogMapper catalog){this.db=db;this.users=users;this.crypto=crypto;this.clock=clock;this.abuse=abuse;this.audit=audit;this.catalog=catalog;}
-    public Map<String,Object> current(Actor actor){actor.user();return view(db.get(actor.id()),actor.id());}
+    private boolean simulated(Actor actor) {
+        if(!actor.miniTest())return false;
+        require(actor.bearer() && users.wechatByUser(actor.id(),AuthService.MINI_TEST_PROVIDER,"")!=null,
+            403,"测试身份不可用");
+        return true;
+    }
+    public Map<String,Object> current(Actor actor){
+        actor.user();
+        // The permission to exercise checkout is separate from an age or real-name assertion.
+        if(simulated(actor))return map("userId",actor.id(),"status","simulated","adult",false,
+            "onboarded",false,"canOrder",true,"maskedName","","maskedIdNumber","","submittedAt",null,
+            "consentVersion","","verification","not_verified");
+        return view(db.get(actor.id()),actor.id());
+    }
     private Map<String,Object> view(UserIdentityMapper.Entry entry,String userId){
         boolean submitted=entry!=null&&entry.identitySubmittedAt!=null;
         String number=submittedNumber(entry);
@@ -31,12 +44,13 @@ public class UserIdentityService {
     public boolean canOrder(String userId){return isAdult(submittedNumber(db.get(userId)));}
     public void requireOrdering(Actor actor){
         actor.user();var user=users.user(actor.id());require(user!=null&&!user.disabled,403,"当前账号暂不可用");
+        if(simulated(actor))return;
         String number=submittedNumber(db.get(actor.id()));
         require(number!=null,403,"请先前往我的 → 实名认证填写身份信息，再下单或付款");
         require(isAdult(number),403,"根据填写的证件信息，您未满18周岁，暂不能下单或付款");
     }
     @Transactional public Map<String,Object> submit(Actor actor,Map<String,Object> body){
-        actor.user();abuse.limit("identity-submit",actor.id(),10,86_400_000);
+        actor.user();require(!actor.miniTest(),403,"测试账号不登记真实身份");abuse.limit("identity-submit",actor.id(),10,86_400_000);
         Inputs in=new Inputs(body,"name","idNumber","consent","consentVersion","expectedUserId");
         if(in.has("expectedUserId"))require(actor.id().equals(in.text("expectedUserId",1,48)),409,"登录账号已变化，请重新打开实名认证");
         require(in.bool("consent")&&CONSENT_VERSION.equals(in.text("consentVersion",1,24)),400,"请阅读并同意身份信息处理说明");

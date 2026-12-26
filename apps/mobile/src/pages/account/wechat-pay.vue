@@ -66,15 +66,16 @@ const miniReceiptAmount = computed(() => {
 });
 const miniChannel = computed(() => channels.value?.find(item => item.channel === 'wechat_virtual'));
 const miniBound = ref<boolean | null>(null);
+const orderPaymentByCode = ref(false);
 const miniNativeOpen = ref(false);
 const exactCoinAmount = computed(() => !!order.value && Number.isSafeInteger(order.value.amount) && order.value.amount > 0 && order.value.amount % 100 === 0);
-const miniCanUseCoins = computed(() => miniChannel.value?.enabled === true && miniBound.value === true && exactCoinAmount.value
+const miniCanUseCoins = computed(() => miniChannel.value?.enabled === true && miniBound.value!==null && (miniBound.value || orderPaymentByCode.value) && exactCoinAmount.value
   && !queryError.value && order.value?.status === 'unpaid' && order.value.bossId === identity.session?.userId);
 const miniCanPrepare = computed(() => miniCanUseCoins.value
   && (!activeAttempt.value || (activeAttempt.value.channel === 'wechat_virtual' && activeAttempt.value.status === 'pending')));
 const miniCanRetryDebit = computed(() => miniCanUseCoins.value && activeAttempt.value?.channel === 'wechat_virtual'
   && activeAttempt.value.status === 'unknown' && activeAttempt.value.virtualAction === 'debit_pending');
-const miniNeedsBinding = computed(() => miniChannel.value?.enabled === true && miniBound.value === false
+const miniNeedsBinding = computed(() => miniChannel.value?.enabled === true && miniBound.value === false && !orderPaymentByCode.value
   && !activeAttempt.value && !queryError.value && order.value?.status === 'unpaid' && order.value.bossId === identity.session?.userId);
 const miniActionsDisabled = computed(() => busy.value || checking.value || miniNativeOpen.value);
 // #endif
@@ -168,6 +169,7 @@ const message = computed(() => {
     if (!exactCoinAmount.value) return '金币支付仅支持整元订单，这笔订单无法使用金币支付。';
     if (miniNeedsBinding.value) return '付款前请先绑定当前小程序使用的微信。';
     if (confirmingRecharge.value) return '本次充值结果待确认。核对到账后支付原订单，请勿重复充值。';
+    if (orderPaymentByCode.value && miniBound.value!==null) return '测试账号使用当前微信真实支付。金币充足时点击支付即扣除，余额不足时打开微信收银台补足差额。';
     return '金币不足时将自动打开收银台，仅补足差额。到账后自动支付本单。';
   }
   // #endif
@@ -363,7 +365,10 @@ async function loadMiniOrder() {
       showMiniAttempt(attempt);
       if (miniChannel.value?.enabled) {
         const bindings = await api.wechatBindings();
-        if (current() && identity.session?.userId === owner) miniBound.value = bindings.miniProgram;
+        if (current() && identity.session?.userId === owner) {
+          orderPaymentByCode.value = bindings.orderPaymentByCode===true;
+          miniBound.value = bindings.miniProgram;
+        }
       } else miniBound.value = null;
     } else {
       showMiniAttempt(null);

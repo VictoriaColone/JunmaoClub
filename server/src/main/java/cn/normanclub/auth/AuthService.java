@@ -18,6 +18,7 @@ import static cn.normanclub.business.Rows.map;
 
 @Service
 public class AuthService {
+    static final String MINI_TEST_PROVIDER = "mini-test";
     static final String WECHAT_BIND_PURPOSE = "bind-wechat";
     public record Login(Map<String,Object> session,String token,String csrf,String audience,boolean bearer,long seconds) { }
     private final AuthMapper db;private final CatalogMapper catalog;private final Crypto crypto;private final Clock clock;
@@ -129,9 +130,17 @@ public class AuthService {
         require(password!=null&&password.length()>=8&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=72&&password.chars().anyMatch(Character::isLetter)&&password.chars().anyMatch(Character::isDigit),400,"密码需至少8位，包含字母和数字，且不超过72字节");
     }
     @Transactional public Login passwordLogin(String input,String password,String ip,boolean bearer){
+        return passwordLogin(input,password,ip,bearer,false);
+    }
+    @Transactional public Login passwordLogin(String input,String password,String ip,boolean bearer,boolean nativeMini){
         String phone=phone(input);require(password!=null&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=72,401,"手机号或密码不正确");
         abuse.limit("user-password-ip",ip,20,60_000);abuse.limit("user-password-phone",crypto.digest("phone:"+phone),10,300_000);
-        var identity=db.phone(crypto.digest("phone:"+phone));var user=identity==null?null:db.user(identity.userId);String hash=user==null?null:db.userPassword(user.id);
+        String digest=crypto.digest("phone:"+phone);
+        var identity=db.phone(digest);
+        // Never use the test credential for browser, SMS, phone recovery or one-tap login.
+        if(identity==null && bearer && nativeMini)identity=db.wechatIdentity(MINI_TEST_PROVIDER,"",digest);
+        if(identity!=null && Actor.miniTestId(identity.userId)!=MINI_TEST_PROVIDER.equals(identity.provider))identity=null;
+        var user=identity==null?null:db.user(identity.userId);String hash=user==null?null:db.userPassword(user.id);
         boolean matches=passwords.matches(password,hash==null?dummyHash:hash);
         require(matches&&hash!=null&&user!=null&&!user.disabled,401,"手机号或密码不正确");
         // A locking read sees the latest hash even under MySQL REPEATABLE READ after a concurrent reset.
@@ -177,6 +186,8 @@ public class AuthService {
             actor=new Actor(staff.id,staff.name,staff.role,null,s.tokenHash,audience,false,staff.clubId);
         }else{
             AuthMapper.User user=db.user(s.accountId);if(user==null||user.disabled)return null;Rows.Profile p=catalog.byUser(user.id);
+            if(Actor.miniTestId(user.id)&&(!bearer || db.wechatByUser(user.id,MINI_TEST_PROVIDER,"")==null
+                || p==null || p.approved || p.available))return null;
             actor=new Actor(user.id,user.name,"user",p==null?null:p.id,s.tokenHash,audience,bearer);
         }
         if(clock.millis()-s.lastSeenAt>=30_000)db.touch(s.tokenHash,clock.millis());return actor;

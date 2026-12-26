@@ -40,7 +40,9 @@ public class WalletService {
     private final WechatVirtualPaymentMapper virtualPayments;
     private final WechatVirtualSettlementVerifier settlementVerifier;
     private final WechatVirtualSettlementHistory settlementHistory;
-    public WalletService(WalletMapper db,CatalogMapper profiles,AuthMapper users,UserIdentityMapper identities,LedgerMapper ledger,Crypto crypto,Clock clock,AuditService audit,AbuseService abuse,PasswordEncoder passwords,BankVerificationProvider bankVerifier,PlatformTransactionManager transactions,OrderMapper orders,WechatVirtualPaymentMapper virtualPayments,WechatVirtualSettlementVerifier settlementVerifier,WechatVirtualSettlementHistory settlementHistory){
+    private final VirtualWithdrawalHistory virtualWithdrawals;
+    public WalletService(WalletMapper db,CatalogMapper profiles,AuthMapper users,UserIdentityMapper identities,LedgerMapper ledger,Crypto crypto,Clock clock,AuditService audit,AbuseService abuse,PasswordEncoder passwords,BankVerificationProvider bankVerifier,PlatformTransactionManager transactions,OrderMapper orders,WechatVirtualPaymentMapper virtualPayments,WechatVirtualSettlementVerifier settlementVerifier,WechatVirtualSettlementHistory settlementHistory,VirtualWithdrawalHistory virtualWithdrawals){
+        this.virtualWithdrawals=virtualWithdrawals;
         this.bankVerifier=bankVerifier;
         walletTransaction=new TransactionTemplate(transactions);
         walletTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -282,7 +284,7 @@ public class WalletService {
         a.requireOfficial();a.roles("admin","finance","viewer");
         return map("holdHours",VIRTUAL_HOLD.toHours(),"virtualHoldDays",VIRTUAL_HOLD_DAYS,
             "receipts",db.virtualReceipts().stream().map(WalletService::settlementReceiptView).toList(),
-            "pendingOrders",db.pendingVirtualSettlementOrders());
+            "pendingOrders",db.pendingVirtualSettlementOrders(),"withdrawals",virtualWithdrawals.recent());
     }
 
     public List<String> unqueuedVirtualSettlementOrders(){

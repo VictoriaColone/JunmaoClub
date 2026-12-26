@@ -53,13 +53,14 @@ public class OrderViews {
         Map<String,Object> result=json.convertValue(o,new TypeReference<LinkedHashMap<String,Object>>(){});
         result.values().removeIf(Objects::isNull);
         result.remove("contactPhoneEnc");result.remove("contactWechatEnc");result.remove("gameAccountEnc");
+        for (int i=0;i<team.size();i++) team.get(i).earnings=CommissionAmounts.share(o,team,i);
         result.put("team",team);result.put("timeline",timeline);
         if("confirming".equals(o.status))timeline.stream().filter(e->OrderMapper.COMPLETION_SUBMITTED_EVENT.equals(e.label))
             .mapToLong(e->e.at).max().ifPresent(submitted->result.put("autoConfirmAt",submitted+OrderService.AUTO_CONFIRM_DELAY_MS));
         if(o.settlementId!=null)result.put("settlementStatus",fullyPaid?"paid":"credited");
         if(rate!=null&&estimateFor(o,actor)&&(o.preferredPlayerId==null||o.preferredPlayerId.equals(actor.playerId()))){
             result.put("estimatedCommissionBps",rate);
-            result.put("earnings",CommissionAmounts.net(CommissionAmounts.revenue(o),rate));
+            result.put("earnings",CommissionAmounts.accepts(o,rate)?CommissionAmounts.estimate(o,rate):0);
         }
         if(!offerOnly&&actor!=null&&(actor.staff()||o.bossId.equals(actor.id())||team.stream().anyMatch(m->m.playerId.equals(actor.playerId())))){
             if(o.gameAccountEnc!=null)result.put("gameAccount",crypto.decrypt(o.gameAccountEnc));

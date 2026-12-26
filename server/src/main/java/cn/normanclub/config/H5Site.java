@@ -13,6 +13,9 @@ public record H5Site(String origin, String filing, String phoneScene,
                      boolean wechat, boolean jsapi, boolean nativePay) {
     private static final Map<String, String> HOSTS = Map.of(
         "www.junmaoclub.com", "com", "www.junmaoclub.cn", "cn");
+    private static final Map<String, String> NOTIFY_ORIGINS = Map.of(
+        "https://www.junmaoclub.com", "https://notify.junmaoclub.com",
+        "https://www.junmaoclub.cn", "https://notify.junmaoclub.cn");
     private static final String ATTRIBUTE = H5Site.class.getName();
     public static final H5Site DEFAULT = new H5Site("", "", "", true, true, true);
 
@@ -58,6 +61,9 @@ public record H5Site(String origin, String filing, String phoneScene,
     }
 
     public String originOr(String original) { return origin.isEmpty() ? original : origin; }
+    public static String notifyOriginFor(String siteOrigin, String fallback) {
+        return siteOrigin == null ? fallback : NOTIFY_ORIGINS.getOrDefault(siteOrigin, fallback);
+    }
     public boolean phoneEnabled() { return origin.isEmpty() || !phoneScene.isEmpty(); }
     // Keep in-flight authorizations for the original site valid across a deploy.
     public String stateKey(String value) { return origin.isEmpty() ? value : origin + "\n" + value; }

@@ -256,7 +256,7 @@ onUnmounted(()=>{
           <dt>{{label}}</dt><dd :class="{accent:id===primaryMetric}">{{amount(data?.totalCount===0?0:totals[id])}}</dd>
         </div>
       </dl>
-      <p v-if="props.showPlatformProfit">按订单约定分佣比例，从扣除退款后的实付金额核算平台收益与俱乐部应收服务报酬，俱乐部收益包含陪玩报酬。自营订单确认完成且付款、成员报酬入账核实后自动记为已结算，合作订单完成实际付款后登记已结算。平台与俱乐部的结算独立于陪玩报酬付款。</p>
+      <p v-if="props.showPlatformProfit">平台与俱乐部分别按扣除退款后的订单金额计算抽佣。俱乐部应收包含俱乐部收益和陪玩报酬。自营订单核实后自动结算，合作订单按实际付款登记。历史订单沿用原规则。</p>
       <p v-if="totals.unpricedCount" class="notice">{{totals.unpricedCount}} 笔历史订单缺少约定比例，未计入{{props.showPlatformProfit?'俱乐部及平台收益':'俱乐部收益'}}。</p>
     </div>
     <div class="panel report-table">

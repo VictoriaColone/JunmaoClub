@@ -42,6 +42,9 @@ class WechatWebPrepayTest {
         var club = new ClubConfig(env);
         var config = new WechatConfig(env, club);
         assertEquals("https://notify.club.example/api/v1/payments/notify/wechat", config.notifyUrl());
+        assertEquals("https://notify.junmaoclub.com/api/v1/payments/notify/wechat", config.notifyUrl("https://www.junmaoclub.com"));
+        assertEquals("https://notify.junmaoclub.cn/api/v1/payments/notify/wechat", config.notifyUrl("https://www.junmaoclub.cn"));
+        assertEquals("https://notify.club.example/api/v1/payments/notify/wechat", config.notifyUrl("https://unrecognized.example"));
         assertEquals("https://club.example/api/v1/payments/wechat/oauth/callback", config.callback(H5Site.DEFAULT));
         assertFalse(club.allowedOrigins.contains("https://notify.club.example"));
     }

@@ -24,6 +24,26 @@ class WechatVirtualPaymentGatewayTest {
     private final WechatVirtualPaymentGateway gateway = new WechatVirtualPaymentGateway(provider,db,crypto,Clock.systemUTC());
     private final Actor owner = new Actor("user-fixture","","user",null,"session","user",true);
 
+    @Test void testBuyerUsesWeChatForTheExactShortageAndNeverAnUnverifiedPayer() {
+        var buyer=new Actor(Crypto.id("u_mt_"),"测试","user",null,"test-session","user",true);
+        var payment=payment();
+        payment.userId=buyer.id();
+        configure(payment);
+        var identity=new MiniPaymentIdentity(OPEN_ID,"fresh session key");
+        when(provider.verifyTestOrderCode(buyer,"fresh")).thenReturn(identity);
+        when(crypto.encrypt(OPEN_ID)).thenReturn("fixture cipher");
+        when(provider.queryBalance(identity,IP)).thenReturn(1L,2L);
+        when(provider.signRecharge(anyString(),eq(100),eq(identity))).thenReturn(Map.of("mode","short_series_coin"));
+        var params=gateway.prepare(payment,buyer,"fresh",IP,true);
+        assertEquals("recharge",params.get("kind"));
+        assertEquals("short_series_coin",params.get("mode"));
+        assertEquals(1,params.get("rechargeCoins"));
+        verify(db).insert(argThat(c->PAYMENT.equals(c.paymentId)&&"fixture cipher".equals(c.openidCipher)));
+        assertEquals("debit",gateway.prepare(payment,buyer,"fresh",IP,false).get("kind"));
+        verify(provider,times(1)).signRecharge(anyString(),eq(100),eq(identity));
+        verify(provider,never()).verifyCode(any(),anyString());
+    }
+
     @Test void uncertainRechargeIsNotReplacedAndConfirmedUncreatedReusesTheExactReservedRecharge() {
         var payment=payment();
         configure(payment);

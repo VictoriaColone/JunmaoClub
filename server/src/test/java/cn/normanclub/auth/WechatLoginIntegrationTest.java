@@ -128,6 +128,25 @@ class WechatLoginIntegrationTest {
     @MockitoBean WechatLoginProvider provider;
     @MockitoBean WechatMiniPhoneProvider miniPhone;
 
+    @Test void testOrderUsesCodeExchangeWithoutCreatingALoginBinding() {
+        String key=cn.normanclub.security.Crypto.id("u_mt_");
+        var buyer=new cn.normanclub.security.Actor(key,"测试","user",null,"session","user",true);
+        assertEquals(403,assertThrows(ApiException.class,()->login.verifyTestOrderCode(buyer,"missing")).status);
+        db.update("INSERT INTO club_user(id,name,created_at) VALUES(?,?,1)",key,"测试");
+        db.update("INSERT INTO login_identity(id,user_id,provider,app_id,subject_hash,subject_cipher,masked_value,created_at) VALUES(?,?,'mini-test','',?,'test','test',1)",
+            cn.normanclub.security.Crypto.id("id_"),key,cn.normanclub.security.Crypto.sha256(key));
+        assertEquals(false,login.bindings(buyer).get("miniProgram"));
+        assertEquals(true,login.bindings(buyer).get("orderPaymentByCode"));
+        when(provider.miniProgram("mini-test-code")).thenReturn(new WechatLoginProvider.MiniSession("fixture_buyer",SESSION_KEY));
+        assertEquals("fixture_buyer",login.verifyTestOrderCode(buyer,"mini-test-code").openId());
+        assertThrows(ApiException.class,()->login.verifyMiniPaymentCode(buyer,"mini-test-code"));
+        var ordinary=register(true);
+        var regular=auth.authenticate(ordinary.login.token(),"user",true);
+        assertThrows(ApiException.class,()->login.verifyTestOrderCode(regular,"mini-test-code"));
+        verify(provider,times(1)).miniProgram("mini-test-code");
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM login_identity WHERE user_id=? AND provider='wechat-mini'",Integer.class,key));
+    }
+
     @Test
     void smsAndWechatPhoneLoginShareOneAccountAndRejectUnverifiedRequests() throws Exception {
         when(miniPhone.enabled()).thenReturn(true);

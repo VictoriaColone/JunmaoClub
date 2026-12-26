@@ -145,6 +145,12 @@ http {{
         request("ops","GET","/api/v1/catalog/clubs/official/banners/ad_1/cover",200)
         request("ops","GET","/api/v1/catalog/clubs/official/banners/ad_1/activity",200)
         request("www","GET","/api/v1/admin/club-banners",404)
+        request("ops","PATCH","/api/v1/admin/share",200,
+                {"title":"fixture","expectedRevision":0,"cover":"data:image/jpeg;base64,"+"A"*150000})
+        request("ops","GET","/api/v1/catalog/share/cover?v=1",200)
+        request("api","GET","/api/v1/catalog/share",200)
+        request("api","GET","/api/v1/catalog/share/cover?v=1",200)
+        request("api","GET","/api/v1/admin/share",404)
         request("api","POST","/api/v1/orders/fixture/accept",200)
         request("www","POST","/api/v1/auth/logout",200)
         request("api","GET","/api/v1/players/events",200,headers={"Accept":"text/event-stream"})

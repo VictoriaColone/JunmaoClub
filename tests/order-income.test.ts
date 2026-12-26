@@ -16,6 +16,23 @@ test('确认后的个人报酬显示自动结算结果，旧多订单批次不�
   assert.deepEqual(wallet().settlements,before.settlements);
 });
 
+test('独立抽佣优先使用服务端个人报酬，完单后仅使用本人的单笔入账金额',()=>{
+  const base=createMockServer(new MemoryStorage()).read().orders[0];
+  const order:Order={...base,memberCommission:true,independentCommission:true,status:'serving',amount:10000,
+    earnings:7000,team:[{playerId:'a',name:'成员甲',commissionBps:2000,earnings:3750},
+      {playerId:'b',name:'成员乙',commissionBps:3000,earnings:3250}]};
+  assert.equal(participantEarnings(order,'a'),3750);
+  assert.equal(orderIncome(order,'b',[])?.amount,3250);
+  order.status='completed';
+  order.team[0].settlementId='single';
+  const settlement:Settlement={id:'single',playerId:'a',playerName:'成员甲',orderIds:[order.id],amount:3700,status:'credited',createdAt:1};
+  assert.equal(orderIncome(order,'a',[settlement])?.amount,3700);
+  assert.equal(orderIncome(order,'b',[settlement])?.amount,3250);
+  assert.equal(orderIncome(order,'a',[{...settlement,orderIds:[order.id,'second']}])?.amount,3750);
+  assert.equal(orderIncome(order,'a',[{...settlement,amount:0}])?.amount,0);
+  assert.equal(participantEarnings({...order,team:[{playerId:'a',name:'成员甲',settlementId:'single',commissionBps:0}],earnings:9900},'a'),9900);
+});
+
 test('护航订单仅显示本人均分份额，售后冻结、未完成与取消状态不冒充已赚取',()=>{
   const base=createMockServer(new MemoryStorage()).read().orders[0];
   const order:Order={...base,status:'completed',earnings:10001,team:[{playerId:'lead',name:'负责人'},{playerId:'assistant',name:'副手'}]};

@@ -76,5 +76,6 @@ public class WechatConfig {
         throw new IllegalStateException("微信支付通知来源必须为不带端口、路径和参数的 HTTPS 域名");
     }
     public String callback(H5Site site){return site.originOr(origin)+"/api/v1/payments/wechat/oauth/callback";}
-    public String notifyUrl(){return notifyOrigin+"/api/v1/payments/notify/wechat";}
+    public String notifyUrl(){return notifyUrl(null);}
+    public String notifyUrl(String siteOrigin){return H5Site.notifyOriginFor(siteOrigin,notifyOrigin)+"/api/v1/payments/notify/wechat";}
 }

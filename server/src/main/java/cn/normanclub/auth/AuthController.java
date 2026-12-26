@@ -40,7 +40,12 @@ public class AuthController {
         Inputs in=new Inputs(body,"phone","code");var login=auth.smsLogin(in.text("phone",11,11),in.text("code",6,6),abuse.ip(r),"mini-program".equals(r.getHeader("X-Client-Type")));cookies(login,response);return ApiResponse.ok(login.session(),r);
     }
     @PostMapping("/sms/register") ApiResponse<?> register(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){Inputs in=new Inputs(body,"phone","code","password");var login=auth.smsRegister(in.text("phone",11,11),in.text("code",6,6),in.secret("password",8,72),abuse.ip(r),"mini-program".equals(r.getHeader("X-Client-Type")));cookies(login,response);return ApiResponse.ok(login.session(),r);}
-    @PostMapping("/password/login") ApiResponse<?> password(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){Inputs in=new Inputs(body,"phone","password");var login=auth.passwordLogin(in.text("phone",11,11),in.secret("password",1,72),abuse.ip(r),"mini-program".equals(r.getHeader("X-Client-Type")));cookies(login,response);return ApiResponse.ok(login.session(),r);}
+    @PostMapping("/password/login") ApiResponse<?> password(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){
+        Inputs in=new Inputs(body,"phone","password");
+        var login=auth.passwordLogin(in.text("phone",11,11),in.secret("password",1,72),abuse.ip(r),
+            "mini-program".equals(r.getHeader("X-Client-Type")),Boolean.TRUE.equals(r.getAttribute(ApiSecurityFilter.NATIVE_MINI)));
+        cookies(login,response);return ApiResponse.ok(login.session(),r);
+    }
     @PostMapping("/password/reset") ApiResponse<?> reset(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){Inputs in=new Inputs(body,"phone","code","password");auth.resetPassword(in.text("phone",11,11),in.text("code",6,6),in.secret("password",8,72),abuse.ip(r));clearUserCookies(response);return ApiResponse.ok(null,r);}
     @PostMapping("/account/close") ApiResponse<?> close(@AuthenticationPrincipal Actor actor,@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){closure.close(actor,body,abuse.ip(r));clearUserCookies(response);return ApiResponse.ok(null,r);}
     @PostMapping("/staff/login") ApiResponse<?> staff(@RequestBody Map<String,Object> body,HttpServletRequest r,HttpServletResponse response){Inputs in=new Inputs(body,"username","password");var login=auth.staffLogin(in.text("username",3,64),in.secret("password",1,72),abuse.ip(r));cookies(login,response);return ApiResponse.ok(login.session(),r);}

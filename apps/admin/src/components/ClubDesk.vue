@@ -88,15 +88,19 @@ function review(row:OperatingClub){
 async function saveRate(){
   const row=selected.value;
   if(!row||busy.value||rate.value==null||!Number.isFinite(rate.value))return;
+  const bps=Math.round(rate.value*100);
+  if(bps+(row.defaultCommissionBps??0)>10000){
+    ElMessage.warning('平台抽佣与俱乐部默认抽佣合计不能超过 100%');
+    return;
+  }
   if(!adjusting.value)return change(row,'active');
   if(row.platformBps==null)return;
   busy.value=true;
   try{
-    await api.updateClubRate(row.id,Math.round(rate.value*100),row.platformBps);
+    await api.updateClubRate(row.id,bps,row.platformBps);
     showReview.value=false;ElMessage.success('平台抽佣比例已更新');
   }catch(error){
     onError(error,'调整失败');
-    showReview.value=false;
   }finally{busy.value=false;emit('reload');}
 }
 async function change(row:OperatingClub,status:Status){
@@ -172,9 +176,9 @@ async function change(row:OperatingClub,status:Status){
       <template v-if="selected">
         <h3>{{selected.name}}</h3><p>主理人　{{selected.ownerName||(selected.id==='official'?'平台管理':'—')}}<span v-if="selected.username">（{{selected.username}}）</span></p><p>俱乐部默认抽佣 {{selected.defaultCommissionBps!=null?selected.defaultCommissionBps/100+'%':'未设置'}}</p>
         <el-form label-position="top"><el-form-item label="平台抽佣比例（%）" required>
-          <el-input-number v-model="rate" :precision="2" :min="0" :max="(selected.defaultCommissionBps??10000)/100" :controls="false" placeholder="请输入比例"/>
+          <el-input-number v-model="rate" :precision="2" :min="0" :max="100" :controls="false" placeholder="请输入比例"/>
         </el-form-item></el-form>
-        <el-alert :title="adjusting?'保存后更新约定比例，新订单按新比例计算。':'通过后启用主理人账号。平台统一收款，按约定结算服务报酬。'" :closable="false" show-icon type="info"/>
+        <el-alert :title="adjusting?'仅对新订单生效。平台和俱乐部分别按订单金额抽佣，合计不超过 100%。':'通过后启用主理人账号。平台和俱乐部分别按订单金额抽佣，合计不超过 100%。'" :closable="false" show-icon type="info"/>
       </template>
       <template #footer><el-button @click="showReview=false">取消</el-button><el-button type="primary" :loading="busy" :disabled="rate==null||(adjusting&&Math.round(rate*100)===selected?.platformBps)" @click="saveRate">{{adjusting?'保存调整':'通过入驻'}}</el-button></template>
     </el-dialog>

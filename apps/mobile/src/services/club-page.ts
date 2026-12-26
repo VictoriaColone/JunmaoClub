@@ -1,12 +1,13 @@
 import {inject,type InjectionKey} from 'vue';
 import {apiRequestUrl,type EscortProfile,type Product,type ServiceType} from '@stellar/core';
 import {isWeixinMiniProgram} from './platform';
+import {candidateMiniMediaUrls,currentMiniApiBase,promoteMiniApiBase} from './mini-api-hosts';
 
 export const catalogKey=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(id)?id:'';
 
 export function bannerSrc(base:string,club:string,id:string,part:'cover'|'activity'){
   if(!catalogKey(club)||!catalogKey(id))return '';
-  const url=apiRequestUrl(base,'/v1/catalog/clubs/'+club+'/banners/'+id+'/'+part);
+  const url=apiRequestUrl(currentMiniApiBase(base),'/v1/catalog/clubs/'+club+'/banners/'+id+'/'+part);
   // #ifdef H5
   if(url.startsWith('/')&&typeof location!=='undefined')return new URL(url,location.origin).href;
   // #endif
@@ -18,17 +19,35 @@ export function bannerSrc(base:string,club:string,id:string,part:'cover'|'activi
 export async function loadBannerImage(base:string,club:string,id:string,part:'cover'|'activity'):Promise<string>{
   const url=bannerSrc(base,club,id,part);
   if(!url)throw new Error('俱乐部图片地址无效');
-  if(!isWeixinMiniProgram)return url;
+  return loadCatalogImage(url);
+}
+
+export function loadCatalogImage(url:string):Promise<string>{
+  if(!isWeixinMiniProgram)return Promise.resolve(url);
+  const candidates=candidateMiniMediaUrls(url,true);
   return new Promise((resolve,reject)=>{
-    uni.downloadFile({
-      url,timeout:12000,
-      header:{'X-Client-Type':'mini-program','X-Session-Audience':'user',Accept:'image/jpeg'},
-      success(res){
-        if(res.statusCode===200&&res.tempFilePath)resolve(res.tempFilePath);
-        else reject(new Error('俱乐部图片加载失败'));
-      },
-      fail:reject
-    });
+    const attempt=(index:number)=>{
+      const candidate=candidates[index];
+      uni.downloadFile({
+        url:candidate.url,timeout:12000,
+        header:{'X-Client-Type':'mini-program','X-Session-Audience':'user',Accept:'image/jpeg'},
+        success(res){
+          if(res.statusCode===200&&res.tempFilePath){
+            if(candidate.base)promoteMiniApiBase(candidate.base);
+            resolve(res.tempFilePath);
+          }else if(index+1<candidates.length){
+            attempt(index+1);
+          }else{
+            reject(new Error('图片加载失败'));
+          }
+        },
+        fail(err){
+          if(index+1<candidates.length)attempt(index+1);
+          else reject(err);
+        }
+      });
+    };
+    attempt(0);
   });
 }
 

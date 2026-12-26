@@ -86,6 +86,8 @@ public class WechatLoginService {
 
     Map<String, Object> bindings(Actor actor) {
         actor.user();
+        if (actor.miniTest()) return map("miniProgram",false,"h5",false,
+            "orderPaymentByCode",actor.bearer() && config.mini.enabled());
         return map("miniProgram", config.mini.enabled() && users.wechatByUser(actor.id(), MINI_PROVIDER, config.mini.id()) != null,
             "h5", config.h5.enabled() && users.wechatByUser(actor.id(), H5_PROVIDER, config.h5.id()) != null);
     }
@@ -221,6 +223,18 @@ public class WechatLoginService {
         var verified = provider.miniProgram(code);
         require(Crypto.equal(expected, verified.openId()), 403, "请使用与平台账号绑定的微信付款");
         return new MiniPaymentIdentity(verified.openId(), verified.sessionKey());
+    }
+
+    // No login binding or phone ownership is inferred from a payment. The payment context
+    // pins this WeChat identity for every retry, debit and refund of that particular order.
+    public MiniPaymentIdentity verifyTestOrderCode(Actor actor, String code) {
+        require(actor.miniTest() && actor.bearer() && config.mini.enabled()
+            && users.wechatByUser(actor.id(),AuthService.MINI_TEST_PROVIDER,"")!=null,403,"测试身份不可用");
+        abuse.limit("wechat-mini-payment-code",actor.id(),15,60_000);
+        var verified=provider.miniProgram(code);
+        require(verified.openId()!=null && !verified.openId().isBlank()
+            && verified.sessionKey()!=null && !verified.sessionKey().isBlank(),403,"微信付款身份无效");
+        return new MiniPaymentIdentity(verified.openId(),verified.sessionKey());
     }
 
     public boolean matchesMiniPaymentBinding(String userId,String openId) {

@@ -13,6 +13,7 @@ import cn.normanclub.business.*;
 import cn.normanclub.auth.UserIdentityService;
 import cn.normanclub.business.Rows.*;
 import cn.normanclub.common.*;
+import cn.normanclub.config.H5Site;
 import cn.normanclub.jobs.TaskService;
 import cn.normanclub.security.*;
 import static cn.normanclub.common.ApiException.require;
@@ -32,27 +33,30 @@ public class PaymentService {
         }).toList();
     }
     private void verifyInvitee(Order order,Actor actor){
-        services.lockInvitee(order.preferredPlayerId,actor.id(),order.serviceType,order.gameId,order.clubId);
-        var cert=catalog.certificate(order.preferredPlayerId,order.clubId,order.serviceType,order.gameId);
-        require(cert!=null&&order.platformBps!=null&&cert.commissionBps>=order.platformBps,409,"指定成员的佣金条件已经变化，请重新下单");
+        var invitee=services.lockInvitee(order.preferredPlayerId,actor.id(),order.serviceType,order.gameId,order.clubId);
+        require(CommissionAmounts.accepts(order,invitee.commissionBps),409,"指定成员当前无法接受邀请，请重新下单");
     }
     private void verifyPaymentClub(Order order){
         var club=services.activeClub(order.clubId);
         if(!order.selfOperated){
             require(club.payoutConfigured,409,"该俱乐部合作结算资料尚未配置，暂不可支付");
         }
-        require(order.platformBps!=null&&order.platformBps<=order.commissionBps,
+        require(order.platformBps!=null&&CommissionAmounts.accepts(order,order.commissionBps),
             409,"订单结算比例待核对，请重新下单");
     }
     @Transactional public Map<String,Object> create(Actor actor,String orderId,Map<String,Object> body,String requestKey){
         return create(actor, orderId, body, requestKey, null);
     }
     @Transactional public Map<String,Object> create(Actor actor,String orderId,Map<String,Object> body,String requestKey,String clientIp){
+        return create(actor, orderId, body, requestKey, clientIp, H5Site.DEFAULT);
+    }
+    @Transactional public Map<String,Object> create(Actor actor,String orderId,Map<String,Object> body,String requestKey,String clientIp,H5Site site){
         actor.user();
         identities.requireOrdering(actor);
         Inputs inputs = new Inputs(body, "channel", "code", "confirmRechargeId");
         String channel = inputs.text("channel", 1, 24);
         boolean virtualRequested = WechatVirtualPaymentGateway.CHANNEL.equals(channel);
+        require(!actor.miniTest() || virtualRequested,403,"测试账号仅支持小程序金币支付");
         require(virtualRequested || (!inputs.has("code") && !inputs.has("confirmRechargeId")), 400, "含有不支持的参数");
         PaymentGateway gateway = gateway(channel);
         require(!(gateway instanceof WechatGateway) || !actor.bearer(), 400, "请使用网页收银台付款");
@@ -89,7 +93,10 @@ public class PaymentService {
         require(active==null,409,"订单已有支付尝试，请先查询结果，勿重复支付");
         require(!inputs.has("confirmRechargeId"), 409, "原金币付款记录已变化，请重新查看订单");
         Payment p=new Payment();
-        if (channel.equals("wechat_h5")) p.clientParams = json.writeValueAsString(Map.of("payerClientIp", AbuseService.literal(clientIp)));
+        Map<String,String> initParams=new LinkedHashMap<>();
+        if (channel.equals("wechat_h5")) initParams.put("payerClientIp", AbuseService.literal(clientIp));
+        if (gateway instanceof WechatGateway && site != null && !site.origin().isEmpty()) initParams.put("siteOrigin", site.origin());
+        if (!initParams.isEmpty()) p.clientParams = json.writeValueAsString(initParams);
         p.id=Crypto.id("");p.orderId=o.id;p.userId=actor.id();p.channel=channel;p.requestKey=requestKey;p.amount=o.amount;p.currency="CNY";p.status="creating";p.createdAt=clock.millis();p.updatedAt=p.createdAt;db.insertPayment(p);
         if (virtualRequested) return prepareVirtual(p, actor, inputs, clientIp, true);
         tasks.enqueue("PAYMENT_CREATE",p.id,clock.millis());
@@ -481,8 +488,7 @@ public class PaymentService {
         refund.channelRefundId = channelRefundId;
         db.updateRefund(refund);
         order.refundStatus = "refunded";
-        order.earnings = order.memberCommission ? cn.normanclub.business.CommissionAmounts.total(order, orders.members(order.id))
-            : (int)((long)(order.amount - refund.amount) * (10000 - order.commissionBps) / 10000);
+        order.earnings = CommissionAmounts.total(order, orders.members(order.id));
         if (refund.amount == order.amount) { order.status = "cancelled"; orders.release(order.id); }
         wallets.refundState(order, orders);
         ledger.credit(order);

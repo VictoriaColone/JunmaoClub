@@ -37,8 +37,14 @@ public final class RevenueSql {
     public static final String PLATFORM_PROFIT = "CASE WHEN (" + NET + ")<o.earnings THEN NULL "
         + "WHEN " + PLATFORM_COMMISSION + "<=(" + NET + ")-o.earnings THEN " + PLATFORM_COMMISSION + " ELSE NULL END";
 
-    public static final String CLUB_PROFIT = "("+NET+")-o.earnings-("+PLATFORM_PROFIT+")";
-    public static final String CLUB_RECEIVABLE = "("+NET+")-("+PLATFORM_PROFIT+")";
+    // Explicit fee adjustments are already withheld from the member. They are not club profit.
+    private static final String MEMBER_FEE = """
+        COALESCE((SELECT SUM(-fee.amount) FROM order_member fm JOIN wallet_entry fee
+          ON fee.reference_id=fm.settlement_id AND fee.kind='channel_fee' AND fee.player_id=fm.player_id
+          WHERE fm.order_id=o.id),0)
+        """;
+    public static final String CLUB_RECEIVABLE = "("+NET+")-("+PLATFORM_PROFIT+")-("+MEMBER_FEE+")";
+    public static final String CLUB_PROFIT = "("+CLUB_RECEIVABLE+")-o.earnings";
     public static final String POSITIVE_PARTNER_REWARD = "(o.self_operated=FALSE AND ("+CLUB_PROFIT+")>0)";
 
     // Each member's linked real/virtual wallet income must already be booked.

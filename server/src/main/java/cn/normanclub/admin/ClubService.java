@@ -1,6 +1,7 @@
 package cn.normanclub.admin;
 
 import cn.normanclub.business.AuditService;
+import cn.normanclub.business.CommissionAmounts;
 import cn.normanclub.business.PresenceUpdates;
 import cn.normanclub.common.ApiException;
 import cn.normanclub.common.Inputs;
@@ -109,7 +110,7 @@ public class ClubService {
             validatePlatformCommission(club,bps);
             if(bps!=expected){
                 clubs.terms(id,bps,now);
-                audit.record(actor.name(),"调整俱乐部抽佣比例",id,expected+" → "+bps+" 基点");
+                audit.record(actor.name(),"调整平台抽佣比例",id,expected+" → "+bps+" 基点");
             }
             return;
         }
@@ -147,9 +148,9 @@ public class ClubService {
     }
 
     private void validatePlatformCommission(ClubMapper.Club club,int bps){
-        require(bps<=club.defaultCommissionBps,409,"平台抽佣不能高于俱乐部默认抽佣");
-        Integer min=clubs.minMemberCommission(club.id);
-        require(min==null||bps<=min,409,"平台抽佣不能高于俱乐部现有成员抽佣");
+        require(CommissionAmounts.compatible(bps,club.defaultCommissionBps),409,"平台抽佣与俱乐部默认抽佣合计不能超过 100%");
+        Integer max=clubs.maxMemberCommission(club.id);
+        require(max==null||CommissionAmounts.compatible(bps,max),409,"平台抽佣与现有成员的俱乐部抽佣合计不能超过 100%");
     }
 
     private ClubMapper.Payout readPayout(Inputs in,ClubMapper.Payout existing){
@@ -217,7 +218,7 @@ public class ClubService {
     public Map<String,Integer> updateDefaultCommission(Actor actor,Map<String,Object> body){
         var club=editableClub(actor,true);
         int bps=new Inputs(body,"defaultCommissionBps").integer("defaultCommissionBps",0,10000);
-        require(club.platformBps==null||bps>=club.platformBps,409,"俱乐部默认抽佣不能低于平台抽佣");
+        require(club.platformBps==null||CommissionAmounts.compatible(club.platformBps,bps),409,"俱乐部默认抽佣与平台抽佣合计不能超过 100%");
         if(bps!=club.defaultCommissionBps){
             clubs.defaultCommission(club.id,bps,clock.millis());
             audit.record(actor.name(),"调整俱乐部默认抽佣",club.id,club.defaultCommissionBps+" → "+bps+" 基点");

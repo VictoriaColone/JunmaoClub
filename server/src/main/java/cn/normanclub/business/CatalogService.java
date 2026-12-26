@@ -370,6 +370,7 @@ public class CatalogService {
         require(player!=null&&!player.userId.equals(buyerId)&&player.approved&&cert!=null&&cert.available
                         &&db.activeAccount(player.userId)>0,
                 409,"该护航者当前无法接受此游戏和服务类型的邀请");
+        player.commissionBps=cert.commissionBps;
         return player;
     }
     public List<Product> products(){return products(null);}
@@ -571,7 +572,7 @@ public class CatalogService {
         boolean available=in.has("available")?in.bool("available"):certs.getFirst().available;
         int bps=in.has("commissionBps")?in.integer("commissionBps",0,10000):certs.getFirst().commissionBps;
         if(in.has("commissionBps")){
-            require(club.platformBps==null||bps>=club.platformBps,409,"成员抽佣不能低于平台抽佣");
+            require(club.platformBps==null||CommissionAmounts.compatible(club.platformBps,bps),409,"该成员的俱乐部抽佣与平台抽佣合计不能超过 100%");
         }
         if(in.has("approved")){
             require(!in.bool("approved")&&!(in.has("available")&&in.bool("available")),400,"必须通过入驻考核授予资格");
@@ -587,7 +588,7 @@ public class CatalogService {
         var scoped=db.qualifications(p.id).stream().filter(q->q.clubId.equals(actor.clubId())).toList();
         p.gameIds=encode(scoped.stream().map(q->q.gameId).distinct().toList());
         String action=in.has("available")?(p.available?"允许接单":"禁止接单"):"更新成员";
-        audit.record(actor.name(),action,p.id,"成员资格及平台抽佣状态已同步，平台抽佣 "+p.commissionBps+" 基点");var view=profileView(p,scoped,orders.busyInClub(actor.clubId()).contains(p.id));
+        audit.record(actor.name(),action,p.id,"成员资格及俱乐部抽佣状态已同步，俱乐部抽佣 "+p.commissionBps+" 基点");var view=profileView(p,scoped,orders.busyInClub(actor.clubId()).contains(p.id));
         view.remove("completed");
         return view;
     }

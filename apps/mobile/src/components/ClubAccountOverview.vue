@@ -19,6 +19,7 @@ const props=withDefaults(defineProps<{
   shortcuts:{status:string;label:string;count:number;icon:string}[];
   walletVisible:boolean;
   identityStatus:string;
+  buyerTest?:boolean;
   busy:boolean;
   logoutVisible?:boolean;
   securityVisible?:boolean;
@@ -61,7 +62,7 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
           <view v-if="isWorker && bio" class="club-account-welcome club-account-bio">{{bio}}</view>
           <view v-else class="club-account-welcome">欢迎加入{{CLUB_NAME}}</view>
         </view>
-        <button class="club-account-edit" role="button" :tabindex="busy?-1:0" :aria-disabled="busy" :disabled="busy"
+        <button v-if="!buyerTest" class="club-account-edit" role="button" :tabindex="busy?-1:0" :aria-disabled="busy" :disabled="busy"
           hover-class="club-pressed" @tap="emit('edit-profile')">编辑资料</button>
       </view>
       <view class="profile-metrics">
@@ -130,7 +131,7 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
           <text v-if="identityStatus" class="club-account-menu-value">{{identityStatus}}</text>
           <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
         </button>
-        <button v-if="securityVisible" class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('security')">
+        <button v-if="securityVisible&&!buyerTest" class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('security')">
           <UniIcons type="locked" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">账号安全</text>
           <text class="club-account-menu-value">密码与注销</text>
@@ -138,7 +139,7 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
         </button>
       </view>
       <view class="club-account-menu">
-        <button class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('onboarding')">
+        <button v-if="!buyerTest" class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('onboarding')">
           <UniIcons type="personadd" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">{{canWork?'入驻与接单资格':'申请入驻'}}</text>
           <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>

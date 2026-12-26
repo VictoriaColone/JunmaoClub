@@ -29,9 +29,10 @@ const clubs=computed(()=>{
 });
 const withdrawals=computed(()=>(wallet.value?.withdrawals||[]).filter(item=>!selectedClub.value||(item.clubId||'official')===selectedClub.value));
 const entries=computed(()=>(wallet.value?.entries||[]).filter(item=>!selectedClub.value||(item.clubId||'official')===selectedClub.value));
+const releasedIncomeIds=computed(()=>new Set(entries.value.filter(entry=>entry.kind==='virtual_release').map(entry=>entry.referenceId)));
 const entryLabels: Record<string, string> = {
   credit: '订单收入', refund: '退款调整', freeze: '申请提现', unfreeze: '提现解冻', paid: '提现已付款',
-  virtual_release: '金币收入对账', club_release: '俱乐部结算解冻',
+  channel_fee: '微信渠道手续费', virtual_release: '金币收入对账', club_release: '俱乐部结算解冻',
 };
 let revision = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -121,7 +122,12 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
                 <text>{{e.amount<0?'−':''}}{{cashAmount(Math.abs(e.amount))}}</text>
               </view>
               <view class="record-club">{{walletClubName(wallet,e.clubId,e.clubName)}}</view>
-              <view class="account-subpage-note">{{time(e.createdAt)}}<text v-if="e.kind==='virtual_release'"> · 转入人民币收益</text><text v-else-if="e.fundMode==='simulation'"> · 模拟</text><text v-else-if="e.fundMode==='virtual_pending'"> · 待渠道对账</text></view>
+              <view class="account-subpage-note">
+                {{time(e.createdAt)}}
+                <text v-if="e.kind==='virtual_release'"> · 已解冻</text>
+                <text v-else-if="e.fundMode==='simulation'"> · 模拟</text>
+                <text v-else-if="e.kind==='credit'&&e.fundMode==='virtual_pending'&&!releasedIncomeIds.has(e.referenceId)"> · 待解冻</text>
+              </view>
             </view>
           </view>
         </template>

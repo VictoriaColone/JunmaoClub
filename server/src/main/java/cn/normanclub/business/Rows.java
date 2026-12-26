@@ -21,6 +21,7 @@ public final class Rows {
     public static class Order {
         @com.fasterxml.jackson.annotation.JsonIgnore public Integer platformBps;
         @com.fasterxml.jackson.annotation.JsonIgnore public boolean selfOperated=true;
+        public boolean independentCommission;
         public String clubName="君茂电竞"; public String clubId="official";
         public String id,productId,productTitle,bossId,bossName,gameId,gameName,region,serviceType,task;
         public String preferredPlayerId,preferredPlayerName,playerId,playerName,status,refundStatus,refundId,refundReason,refundReviewNote,note,paymentId,settlementId;
@@ -28,7 +29,12 @@ public final class Rows {
         public int unitPrice,quantity,amount,commissionBps,earnings;public int copies=1;public Integer refundAmount;public boolean taskCompleted,memberCommission;
         public long createdAt,expiresAt,version;public Long paidAt,startedAt,finishedAt;
     }
-    public static class Member { public String orderId,playerId,name,settlementId;public int position;public Integer commissionBps; }
+    public static class Member {
+        public String orderId,playerId,name,settlementId;
+        public int position;
+        public Integer commissionBps,earnings;
+        @com.fasterxml.jackson.annotation.JsonIgnore public int channelFee;
+    }
     public static class Event { public String id,orderId,actor,label,note;public long at; }
     public static class Audit { public String id,actor,action,target,detail;public long at; }
     public static class Income { public String id,orderId,clubId,playerId,playerName,status,fundMode;public int amount;public long createdAt;public Long paidAt; }

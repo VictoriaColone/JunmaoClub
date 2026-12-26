@@ -47,13 +47,15 @@ public class WechatGateway implements PaymentGateway {
         require(unavailable == null, 503, unavailable);
         var order = orders.order(payment.orderId);
         require(order != null && order.expiresAt > clock.millis() + 60_000, 409, "剩余付款时间不足，请重新确认订单");
+        var initNode = payment.clientParams == null || payment.clientParams.isBlank() ? json.createObjectNode() : json.readTree(payment.clientParams);
+        String siteOrigin = initNode.path("siteOrigin").asText("");
         if ("wechat_h5".equals(payment.channel)) {
-            String clientIp = json.readTree(payment.clientParams).path("payerClientIp").asText("");
-            return web.h5(payment, order, clientIp);
+            String clientIp = initNode.path("payerClientIp").asText("");
+            return web.h5(payment, order, clientIp, siteOrigin);
         }
-        if ("wechat_native".equals(payment.channel)) return web.nativePay(payment, order);
+        if ("wechat_native".equals(payment.channel)) return web.nativePay(payment, order, siteOrigin);
         String cipher=identities.openid(payment.userId,config.appId);require(cipher!=null,409,"请先完成微信支付授权");
-        PrepayRequest r=new PrepayRequest();r.setAppid(config.appId);r.setMchid(config.merchantId);r.setOutTradeNo(payment.id);r.setDescription(WechatWebPrepay.description(order));r.setNotifyUrl(config.notifyUrl());r.setTimeExpire(WechatWebPrepay.expireTime(order.expiresAt));
+        PrepayRequest r=new PrepayRequest();r.setAppid(config.appId);r.setMchid(config.merchantId);r.setOutTradeNo(payment.id);r.setDescription(WechatWebPrepay.description(order));r.setNotifyUrl(config.notifyUrl(siteOrigin));r.setTimeExpire(WechatWebPrepay.expireTime(order.expiresAt));
         Amount amount=new Amount();amount.setTotal(payment.amount);amount.setCurrency("CNY");r.setAmount(amount);Payer payer=new Payer();payer.setOpenid(crypto.decrypt(cipher));r.setPayer(payer);
         try{var p=jsapi.prepayWithRequestPayment(r);return map("appId",p.getAppId(),"timeStamp",p.getTimeStamp(),"nonceStr",p.getNonceStr(),"package",p.getPackageVal(),"signType",p.getSignType(),"paySign",p.getPaySign());}catch(Exception e){throw new ApiException(503,"微信下单暂未完成，请查询订单结果后重试");}
     }

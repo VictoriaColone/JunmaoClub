@@ -2,6 +2,7 @@ import { createMockTransport, ApiError } from './mock';
 import { currentClubName, currentClubProduct, currentWelcomeSubtitle } from './brand';
 import { isClubProduct } from './types';
 import type {AdminOrderFilters,AdminOrderPage,ReportDates} from './types';
+import type { ShareCard, ShareCardSettings, ShareCardInput } from './types';
 import type {SocialCounts,SocialList,SocialPage,ClubBanner,ClubBannerSettings,ClubBannerInput} from './types';
 import type {CatalogClub,ClubFollows,CatalogQuery,ProductPage,HomeRanking,HomeRankingKind,RankingOption} from './types';
 import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,ClubBatchSettlementInput,ClubBatchSettlementResult,OperatingClub,ClubPayout,ClubDefaultCommission,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
@@ -83,6 +84,9 @@ export class ClubApi {
   }
   async logout(){await this.request('POST','/v1/auth/logout');this.session=null;}
   games(){return this.request<Game[]>('GET','/v1/catalog/games');}
+  shareCard(){return this.transport<ShareCard>('GET','/v1/catalog/share');}
+  adminShareCard(){return this.request<ShareCardSettings>('GET','/v1/admin/share');}
+  updateShareCard(input:ShareCardInput){return this.request<ShareCardSettings>('PATCH','/v1/admin/share',input);}
   adminGames(){return this.request<Game[]>('GET','/v1/admin/games');}
   createGame(input:GameInput){return this.request<Game>('POST','/v1/admin/games',input);}
   updateGame(id:string,input:GameInput){return this.request<Game>('PATCH',`/v1/admin/games/${encodeURIComponent(id)}`,input);}
@@ -250,6 +254,14 @@ export function csrfToken(audience:'user'|'staff'){
   const name=`norman-${audience}-csrf=`;return document.cookie.split(';').map(value=>value.trim()).find(value=>value.startsWith(name))?.slice(name.length)||'';
 }
 export function requestKey(){return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;}
+export function isUploadedShareCover(path:string){
+  return /^\/v1\/catalog\/share\/cover\?v=[1-9]\d{0,9}$/.test(path);
+}
+
+export function isShareImageLink(url:string){
+  return /^https:\/\/(?:[a-zA-Z0-9.-]+|\[[\da-fA-F:]+\])(?::\d{1,5})?(?:[/?][^\s\\#]*)?$/.test(url);
+}
+
 // Keep validation independent of URL: the mini-program runtime may not provide it.
 export function apiRequestUrl(baseUrl:string,path:string){
   const base=baseUrl.replace(/\/$/,'');
