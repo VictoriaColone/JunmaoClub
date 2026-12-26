@@ -489,12 +489,10 @@ server {{
 {d_verification}{HTTP_REDIRECT}
 }}
 """
-        # Note: original veteranclub.icu omits callbacks() on www? Wait: line 485 had callbacks() on www!
-        d_www_callbacks = callbacks() if d == domain else ""
         return (
             d_http
             + server(d, d_apex + d_old_admin, d)
-            + server(d_www, mobile(d_www, d_old_admin + d_verification) + api_locations("browser", d, waf) + d_www_callbacks, d)
+            + server(d_www, mobile(d_www, d_old_admin + d_verification) + api_locations("browser", d, waf) + callbacks(), d)
             + server(d_ops, frontend("admin") + "\n    location = /admin/official { expires -1; try_files /admin/index.html =404; }\n" + d_old_admin + api_locations("ops", d, waf), interface_cert)
             + server(d_api, api_locations("native", d, waf), interface_cert)
             + server(d_notify, callbacks(), interface_cert)

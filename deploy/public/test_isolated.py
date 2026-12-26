@@ -240,6 +240,25 @@ class SecurityPolicyTests(unittest.TestCase):
         self.assertIn("ssl_certificate /etc/letsencrypt/live/junmaoclub.com/fullchain.pem;", conf)
         self.assertIn("ssl_certificate /etc/letsencrypt/live/junmaoclub.cn/fullchain.pem;", conf)
 
+    def test_full_sites_have_the_same_routes_and_security_policy(self):
+        domains = ("veteranclub.icu", "junmaoclub.com", "junmaoclub.cn")
+        conf = render("/srv/junmao/web", extra_domains=domains[1:])
+        blocks = re.findall(r"\nserver \{\n(.*?)\n\}", conf, re.S)
+
+        def site_policy(domain):
+            site = [b for b in blocks if f"server_name {domain} " in b or
+                    any(f"server_name {prefix}{domain};" in b for prefix in ("", "www.", "ops.", "api.", "notify."))]
+            self.assertEqual(len(site), 6)
+            policy = "\n".join(site).replace(domain.replace(".", "[.]"), "HOST_RE").replace(domain, "HOST")
+            return re.sub(r"/etc/letsencrypt/live/[^/]+/", "/etc/letsencrypt/live/CERT/", policy)
+
+        primary = site_policy(domains[0])
+        for path in ("notify/wechat", "wechat-virtual/push"):
+            self.assertEqual(primary.count(f"location = /api/v1/payments/{path} {{"), 2)
+        for domain in domains[1:]:
+            with self.subTest(domain=domain):
+                self.assertEqual(site_policy(domain), primary)
+
 
 if __name__ == "__main__":
     unittest.main()

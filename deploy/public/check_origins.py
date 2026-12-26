@@ -7,6 +7,7 @@ import socket
 import ssl
 
 BASE = "veteranclub.icu"
+DOMAINS = (BASE, "junmaoclub.com", "junmaoclub.cn")
 TLS = ssl.create_default_context()
 LOCAL = False
 
@@ -63,6 +64,7 @@ def main():
         check(host, "/api/v1/club", 403, headers={**headers, "Origin": f"https://{other}.{BASE}"})
         check(host, "/api/v1/auth/session", 401, headers=headers)
     check("ops", "/api/v1/admin/dashboard", 401, headers={"X-Session-Audience": "staff"})
+    check("ops", "/admin/official", 200, asset="admin")
     check("ops", "/api/v1/admin/clubs", 401, headers={"X-Session-Audience": "staff"})
     check("ops", "/api/v1/wallet", 404)
     check("ops", "/api/v1/club", 403, headers={"X-Session-Audience": "user"})
@@ -82,11 +84,14 @@ def main():
         check(host, "/api/v1/payments/wechat-virtual/push", 400)
     for path in ("club", "admin/users", "payments/channels"):
         check("notify", "/api/v1/" + path, 404)
-    print("HTTPS, no-store and isolation passed for H5, staff, mini-program and WeChat notifications.")
+    print(f"{BASE} HTTPS, no-store and isolation passed for H5, staff, mini-program and WeChat notifications.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local", action="store_true", help="Target loopback while retaining SNI and certificate checks")
-    LOCAL = parser.parse_args().local
-    main()
+    parser.add_argument("--domain", choices=(*DOMAINS, "all"), default=BASE)
+    args = parser.parse_args()
+    LOCAL = args.local
+    for BASE in DOMAINS if args.domain == "all" else (args.domain,):
+        main()

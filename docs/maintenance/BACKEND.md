@@ -15,6 +15,12 @@
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
+## 2026-12-26 · 1.0.2 三域名同步部署
+
+- 生成生产网关时始终指定 `--extra-domain junmaoclub.com --extra-domain junmaoclub.cn`，保留 `veteranclub.icu`。三套根域、www、ops、api、notify 使用同一版本的页面、接口及访问控制，发布范围不取决于当时的 DNS。证书、备案号、站点凭据和回调地址按各自域名配置。
+- 三个 www 站点统一保留微信支付通知及虚拟支付推送的精确兼容路径，沿用 notify 入口的限流和验签。域名独立的 notify 仍为各站新交易的通知入口。
+- 网关单测 19 项通过，含三套规则的一致性比较。在源站运行 `python3 deploy/public/check_origins.py --local --domain all` 可绕过 DNS，按各站主机名检查证书、跳转、静态资源、来源隔离、鉴权与回调路径。启用解析时需另测公网和第三方渠道。
+
 ## 2026-12-26 · 1.0.2 平台和俱乐部独立抽佣（本地，未部署）
 
 - 新建订单写入 `independentCommission=true`，锁定当时的平台比例。成员加入订单时锁定所在俱乐部对该成员的比例，个人配置优先于入驻默认值。审核、改比例、指定成员、付款、接单、改派和协作均检查比例。平台比例与默认值、每位成员的比例分别合计不得超过 10000 基点，允许任一方为零。
