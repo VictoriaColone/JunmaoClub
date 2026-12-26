@@ -15,6 +15,7 @@
 
 - 仅在 `wechat_virtual_withdrawal.state='succeeded'` 时读取 `updated_at` 作为成功确认时间。[查单写入](../../server/src/main/java/cn/normanclub/payment/VirtualWithdrawalStore.java)在成功时更新该时间并清空下次查单时间，后续查单不会重写终态。该字段无法确定银行卡实际入账时间。
 - 先发服务端再更新管理后台。历史成功记录沿用现有值，无需迁移或回填。未改变提现写入逻辑。
+- 生产部署前核实 RDS 全量快照可用，新旧服务包的数据库迁移文件一致。切换前后均核验 Flyway 仍为 V47，成功记录的确认时间与已有时间戳一致，其他状态未返回成功时间。
 
 ## 2026-12-26 · 1.0.2 V47 官方后台只读授权（已部署生产）
 

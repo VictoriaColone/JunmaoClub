@@ -19,6 +19,7 @@
 
 - 官方管理员通过 `GET /v1/admin/wallet/virtual-settlement` 查看 `withdrawals[].successConfirmedAt`。仅成功记录返回系统查单确认成功的 Unix 毫秒时间，其余状态为空。原 `createdAt` 仍表示发起时间。
 - [只读历史查询](../../server/src/main/java/cn/normanclub/wallet/VirtualWithdrawalHistory.java)复用同一条查询，不调用微信，不改提现任务、账户、金额或权限。接口测试分别校验两笔成功记录的发起与确认时间，以及其他三种状态不返回成功时间。
+- 上海时间 22:13 部署 `cf5f42e`，服务恢复健康。已用生产包的查询类和只读连接核对历史记录，匿名访问接口返回 401。服务端 310 项测试通过，含补齐隔离目录中旧迁移脚本后的复测。
 
 ## 2026-12-26 · 1.0.2 官方管理员授权与只读隔离（已部署生产）
 
