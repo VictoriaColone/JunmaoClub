@@ -10,7 +10,7 @@
 
 ## 公网分域部署
 
-2026-12-14，1.0.1 内部验收。阿里云宿主机仍由同一 Nginx 转发到回环地址上的 Java 服务。四个域名共享主域和服务器，无法隔离主域受限、主机故障、账号或商户受限等情况。保留旧内网 `admin` 解析，不用于公网。以下域名均位于 `veteranclub.icu` 下。
+截至 2026-12-26，生产的三个主域为 `veteranclub.icu`、`junmaoclub.com` 和 `junmaoclub.cn`。每次更新同时保留三个主域及下列四组子域。即使某一组 DNS 暂停，也要切换同一版本并完成源站验证。三个主域共享 Nginx、应用和数据库，主机故障会影响所有站点。各自根域跳转到本域的 www。
 
 | 主机 | 用途 | 边界 |
 | --- | --- | --- |
@@ -19,18 +19,21 @@
 | `api` | 微信小程序 | 用户 API 和成员媒体，禁用 Cookie 转发，禁止员工接口、H5 授权和通知路径 |
 | `notify` | 微信通知 | 只接受 `POST /api/v1/payments/notify/wechat` 以及 `GET`、`POST /api/v1/payments/wechat-virtual/push` |
 
-1. 浏览器前端继续用同源 `/api`。服务端 `ALLOWED_ORIGINS` 设置为 `https://www.veteranclub.icu,https://ops.veteranclub.icu`。生产 systemd 的启动参数优先于环境文件，更新覆盖文件时保留 `--club.allowed-origins` 及 `--club.wechat.notify-origin`。后者对应环境变量 `CLUB_WECHAT_NOTIFY_ORIGIN=https://notify.veteranclub.icu`。网页授权、支付浏览器来源和号码认证维持 `www`。
-2. `veteranclub.icu` 证书覆盖原入口，`junmao-interfaces` 证书覆盖三个新主机。两组证书均由 Certbot 的 webroot 方式续期，挑战目录为 `/var/www/junmao-acme`。保留两组部署钩子并检查 `certbot.timer`。公众平台校验文件仅在 `www` 提供。
-3. 日常更新发布目录时使用下列命令生成候选配置。先备份当前 `/etc/nginx/conf.d/junmao-public.conf` 和 systemd 覆盖配置，核对新目录同时有 `mobile`、`admin` 两套入口与所需静态资源，保留上一版文件。原单站安装脚本 `setup-public.py deploy` 不用于该生产机。
+1. 浏览器使用同源 `/api`。允许来源为三个主域各自的 www 和 ops，共 6 个精确 HTTPS 来源。保留 systemd 参数中的 `--club.allowed-origins`、`--club.wechat.notify-origin` 和两个新站的独立配置。各站使用本域证书、备案号、浏览器会话及授权回跳。H5 新交易走所在主域的 notify，所有 www 保留相同的两条兼容通知路径。
+2. 原站使用 `veteranclub.icu`、`junmao-interfaces` 两组证书，另外两个主域各使用一张覆盖五个主机名的证书。检查 `certbot.timer`、续期钩子和 `/var/www/junmao-acme`。暂停解析期间，HTTP-01 验证可能无法完成。恢复前检查证书有效期，必要时先完成续期。
+3. 先备份当前 `/etc/nginx/conf.d/junmao-public.conf` 和 systemd 覆盖配置，核对新目录同时有 mobile、admin 两套入口，保留上一版静态资源。生产按下列命令生成候选配置。单站安装和下方历史过渡阶段命令不适用于当前生产。
 
 ~~~sh
 python3 deploy/public/isolated.py --web-root "$RELEASE/web" --port 8092 --waf \
-  --h5-stage www.junmaoclub.com entry \
-  --h5-stage www.junmaoclub.cn entry > junmao-public.conf.next
+  --extra-domain junmaoclub.com --extra-domain junmaoclub.cn > junmao-public.conf.next
 ~~~
 
-4. 先确认新服务健康，再原子替换站点文件。用 `nginx -t` 确认配置后重载。从外网运行 `python3 deploy/public/check_origins.py`，用浏览器核对旧后台跳转、新登录页和商品加载。微信开发者工具保持合法域名校验开启。检查脚本只发匿名 GET，不提交登录、订单和支付请求。
-5. 回滚应用时优先恢复上一版程序并保留分域入口、浏览器来源与两条通知链路。回滚前端时用旧发布目录重新生成分域配置。若新配置验证失败，恢复上一次已验证的站点文件并重新检查。已下发的支付通知地址及已安装的小程序可能仍在使用新域名，不直接撤销 DNS 或证书。
+4. 核对候选配置包含 15 个 HTTPS 主机并保留现有防护。确认服务健康后原子替换站点文件，`nginx -t` 通过再重载。在服务器上运行 `python3 deploy/public/check_origins.py --local --domain all`。命令通过回环地址连接，仍按真实域名验证证书。核对三套 H5、俱乐部后台、官方后台的入口及静态资源与本次构建一致。
+5. 公网按实际已解析的主域单独复测，例如 `python3 deploy/public/check_origins.py --domain junmaoclub.com`。重新开启解析时也执行此检查。脚本只发匿名请求，真实登录、微信授权、收款另行验收。回滚时保留三域配置和在途通知地址，并核对当前数据库对旧应用的兼容性。
+
+### 历史部署记录
+
+以下为 2026-12-14 至 12-15 的分阶段接入过程，已由上面的三域部署流程取代。
 
 ### 2026-12-15 公网防护
 
