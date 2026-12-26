@@ -15,13 +15,20 @@
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
+## 2026-12-26 · 1.0.2 两个新站接入本机号码一键登录
+
+- 14:22 在阿里云号码认证服务中完成两套 H5 方案配置。「君茂竞技COM」对应 `https://www.junmaoclub.com`，「君茂竞技CN」对应 `https://www.junmaoclub.cn`。源地址不带末尾斜杠，页面地址在源地址后加 `/`。原站继续使用原方案。
+- 14:24 生产服务通过 `95-junmao-h5-phone-sites.conf` 引入仅 root 可读的 `/etc/norman-club/h5-phone-sites.env`，分别设置 `H5_COM_PHONE_SCENE` 和 `H5_CN_PHONE_SCENE`。后续换包须保留该覆盖文件。变更前配置保存在 `/opt/junmao-production/ops-20261226-h5-phone`。仅重启服务加载配置，未修改程序包、数据库、网关和 DNS。
+- `H5SiteTest` 与 `AliyunH5PhoneLoginTest` 共 7 项通过。源站使用各自域名验证三站的 `GET /api/v1/auth/phone/channels` 与 `POST /api/v1/auth/phone/h5/token`，均返回 200 和有效的令牌字段，响应禁止缓存。跨站请求返回 403。COM 站公网复测通过，CN 站保留暂停解析。
+- 控制台显示两套方案均已同步至移动、联通和电信。未执行真实取号、注册或登录。新建 H5 方案的中国移动生效时间受运营商审核影响，见[阿里云号码认证方案说明](https://help.aliyun.com/zh/pnvs/user-guide/number-certification-program-management/)。
+
 ## 2026-12-26 · 1.0.2 三域名同步部署
 
 - 生成生产网关时始终指定 `--extra-domain junmaoclub.com --extra-domain junmaoclub.cn`，保留 `veteranclub.icu`。三套根域、www、ops、api、notify 使用同一版本的页面、接口及访问控制，发布范围不取决于当时的 DNS。证书、备案号、站点凭据和回调地址按各自域名配置。
 - 三个 www 站点统一保留微信支付通知及虚拟支付推送的精确兼容路径，沿用 notify 入口的限流和验签。域名独立的 notify 仍为各站新交易的通知入口。
 - 网关单测 19 项通过，含三套规则的一致性比较。在源站运行 `python3 deploy/public/check_origins.py --local --domain all` 可绕过 DNS，按各站主机名检查证书、跳转、静态资源、来源隔离、鉴权与回调路径。启用解析时需另测公网和第三方渠道。
 - 生产部署提交 `04ead23`，上海时间 14:06 切换完成。网关 15 个 HTTPS 主机、9 个页面入口、各站备案号、微信校验文件和静态资源均通过源站验证。WAF 配置未变。公网复测 `junmaoclub.com` 通过，另两域解析仍暂停。未变更 DNS。
-- 三站的微信网页登录、短信、JSAPI 及 Native 开关均为开启。本机号码一键登录目前只有原站配置了认证方案，另两站未配 `H5_COM_PHONE_SCENE`、`H5_CN_PHONE_SCENE`。以上为配置核验，未代用户发短信、登录或下单。
+- 三站的微信网页登录、短信、JSAPI 及 Native 开关均为开启。两个新站的本机号码认证于当日 14:24 补齐，见上方记录。未代用户发短信、登录或下单。
 
 ## 2026-12-26 · 1.0.2 平台和俱乐部独立抽佣（已部署生产）
 
