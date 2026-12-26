@@ -11,17 +11,18 @@
 | 产品版本 | **1.0.2**，前后端共用产品版本 |
 | 发布状态 | **1.0.2 生产后端及网关已部署**。小程序已上传开发版，未提交审核 |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地 **V46**，生产上次部署 **V45** |
+| 数据库结构 | 本地及生产 **V46** |
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
 
-## 2026-12-26 · 1.0.2 管理员服务号扫码登录（本地开发）
+## 2026-12-26 · 1.0.2 管理员服务号扫码登录（已部署生产）
 
 - [StaffWechatController](../../server/src/main/java/cn/normanclub/auth/StaffWechatController.java) 和 [StaffWechatService](../../server/src/main/java/cn/normanclub/auth/StaffWechatService.java) 为官方、俱乐部后台共用。已启用的管理账号才可绑定，单个微信只能绑定一个管理账号。普通用户身份、手机号、昵称及用户端微信绑定均不用于授予管理权限。
 - 复用现有服务号凭据与 [微信网页授权](https://developers.weixin.qq.com/doc/service/guide/h5/auth.html) 的 `snsapi_base`。后台 `ops` 只能为同一主域的 `www` 生成二维码，回调固定为 `https://www.<主域>/mobile/static/staff-wechat/confirm.html`。每站需启用 HTTPS、安全 Cookie、精确的两条允许来源和该站网页授权，微信侧须允许对应的完整 www 域名。不得把浏览器给出的跳转地址直接拼入授权请求。
 - 电脑、手机使用各自的短期 Secure、HttpOnly、Host-only Cookie。二维码只有随机票据，手机在交换微信凭据前消费一次性 state，回调与确认分别校验手机 Cookie。原电脑持有独立凭据，领取时加行锁校验站点、工作站、账号状态、归属和绑定版本，再通过原 staff 会话入口发放登录 Cookie。官方工作站只允许官方 admin，俱乐部沿用账号角色和范围。未确认、取消、过期、重复领取都不能登录。
 - 绑定、换绑要验证管理密码、原会话、CSRF 和手机配对码。每个请求最多尝试五次配对。确认绑定或解绑后撤销其他管理会话，运维重置管理密码同时移除微信绑定。手机不发放管理会话，用户的原登录状态独立保留。
-- 发布顺序见 [V46](DATABASE.md)。三套域名一并更新 [网关](../../deploy/public/isolated.py)，完成 `nginx -t` 后重载。轮询继续受后台、写请求和 API 限流。部署后用已绑定管理员核对微信真机扫码、取消、登录及密码回退。当前通过隔离数据库和模拟微信服务的集成测试，尚未部署。
+- 发布顺序见 [V46](DATABASE.md)。三套域名一并更新 [网关](../../deploy/public/isolated.py)，完成 `nginx -t` 后重载。轮询继续受后台、写请求和 API 限流。
+- 上海时间 20:43 已部署 `b4e6c43` 至 `/opt/junmao-production/20261226-1-0-2-staff-wx-b4e6c43`。已备份旧包和配置，保留原 WAF 及一键登录覆盖文件。健康状态为 UP。三个主域通过源站校验，`junmaoclub.com` 公网复测通过。验证了两个后台的扫码入口、二维码生成、轮询、手机授权地址、取消及失效，未代管理员进行真实微信授权。临时上传公钥和本机 CLI 临时配置已清理。
 
 
 ## 2026-12-26 · 1.0.2 两个新站接入本机号码一键登录
