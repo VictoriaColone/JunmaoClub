@@ -11,8 +11,6 @@ import cn.normanclub.config.ClubConfig;
 import cn.normanclub.security.AbuseService;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Map;
 import org.springframework.dao.DuplicateKeyException;
@@ -264,9 +262,7 @@ public class WechatLoginService {
         states.insert(state);
         String callback = site.originOr(config.h5Origin) + WechatLoginConfig.PUBLIC_CALLBACK_PATH;
         String scope = bindingActor != null ? "snsapi_userinfo" : "snsapi_base";
-        String url = "https://open.weixin.qq.com/connect/oauth2/authorize?appid=" + config.h5.id()
-            + "&redirect_uri=" + URLEncoder.encode(callback, StandardCharsets.UTF_8)
-            + "&response_type=code&scope=" + scope + "&state=" + stateToken + "#wechat_redirect";
+        String url = config.h5Authorization(callback, scope, stateToken);
         return new Authorization(url, browserToken);
     }
 

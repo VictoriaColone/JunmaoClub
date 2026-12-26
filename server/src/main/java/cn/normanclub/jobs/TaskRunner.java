@@ -38,5 +38,5 @@ public class TaskRunner {
         for(Order o:orderDb.expired(now))tasks.enqueue("CLOSE_ORDER",o.id,now);
         for(String id:orderDb.dueAutoConfirmations(now-OrderService.AUTO_CONFIRM_DELAY_MS))tasks.ensureDueAutoConfirmation(id,now);
     }
-    @Scheduled(fixedDelay=3_600_000) public void clean(){if(!config.jobsEnabled)return;long now=clock.millis();auth.purgeSessions(now);auth.purgeSms(now-86_400_000);auth.purgeChallenges(now-86_400_000);security.purge(now-86_400_000);}
+    @Scheduled(fixedDelay=3_600_000) public void clean(){if(!config.jobsEnabled)return;long now=clock.millis();auth.purgeSessions(now);auth.purgeStaffWechat(now);auth.purgeSms(now-86_400_000);auth.purgeChallenges(now-86_400_000);security.purge(now-86_400_000);}
 }

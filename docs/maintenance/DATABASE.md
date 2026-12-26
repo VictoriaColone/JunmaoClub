@@ -5,11 +5,18 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.2**，已冻结源码发布快照 |
-| 结构版本 | 本地与生产均为 **Flyway V45** |
+| 结构版本 | 本地 **Flyway V46**，生产上次部署 **V45** |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
+
+## 2026-12-26 · 1.0.2 V46 管理员微信绑定与扫码请求（本地开发）
+
+- [V46](../../server/src/main/resources/db/migration/V46__staff_wechat_login.sql) 向 `staff_account` 增加两个可空字段和一个唯一索引，创建 `staff_wechat_request`。现有管理账号均保持未绑定，保留原登录名、密码、会话、角色和俱乐部。不会将用户表或 `login_identity` 的微信身份自动转入后台。
+- 在 H2 MySQL 模式验证空库建表、V45 含既有管理员和只读账号的升级、重复绑定约束和并发一次领取。生产未执行 V46。
+- 发布前备份 RDS，由具有建表与修改表权限的迁移账号执行 V46，再更新服务端、用户站手机确认页、管理端及网关白名单。复核 Flyway 版本、旧账号密码登录和未绑定状态，再做扫码验证。回退应用时可保留新增表列，回退期间发生账号重置时需同步清除对应的微信绑定和会话，防止恢复新版后旧绑定仍有效。
+
 
 ## 2026-12-26 · 1.0.2 V45 独立抽佣（已部署生产）
 
@@ -247,6 +254,7 @@ SQL迁移位于 [resources/db/migration](../../server/src/main/resources/db/migr
 | 用户/认证 | [`club_user`](#club-user) | 注册用户 | `id` |
 | 用户/认证 | [`login_identity`](#login-identity) | 用户登录身份 | `id` |
 | 用户/认证 | [`staff_account`](#staff-account) | 后台员工账号 | `id` |
+| 用户/认证 | [`staff_wechat_request`](#staff-wechat-request) | 管理账号扫码请求 | `ticket_hash` |
 | 用户/认证 | [`auth_session`](#auth-session) | 登录会话 | `token_hash` |
 | 用户/认证 | [`sms_code`](#sms-code) | 短信验证码 | `phone_hash` |
 | 用户/认证 | [`auth_challenge`](#auth-challenge) | 历史员工认证挑战 | `token_hash` |
@@ -364,17 +372,34 @@ flowchart LR
 | `username` | `VARCHAR(64)` | 非空；未设默认 | UK | 唯一登录账号名，创建时转为小写。 |
 | `name` | `VARCHAR(60)` | 非空；未设默认 | — | 员工显示名称。 |
 | `password_hash` | `VARCHAR(200)` | 非空；未设默认 | — | BCrypt cost=12 密码哈希；不是可解密的密码，API 不返回。 |
-| `role` | `VARCHAR(24)` | 非空；未设默认 | — | admin / customer_service / finance。 |
+| `role` | `VARCHAR(24)` | 非空；未设默认 | — | admin / customer_service / finance / viewer。 |
 | `disabled` | `BOOLEAN` | 非空；默认`FALSE` | — | 是否停用；停用会撤销员工会话和认证挑战。 |
 | `totp_cipher` | `TEXT` | 可空；未设默认 | — | 历史验证器密钥密文；当前密码登录不使用，保留兼容字段。 |
 | `last_totp_step` | `BIGINT` | 非空；默认`-1` | — | 历史 TOTP 防重放时间步，默认 -1；当前登录流程不使用。 |
+| `wechat_subject_hash` | `VARCHAR(64)` | 可空 | `uk_staff_wechat_subject` | 服务号 AppID 和 OpenID 的管理端专用 HMAC。每个微信仅绑定一个管理账号。 |
+| `wechat_binding_id` | `VARCHAR(48)` | 可空 | — | 每次绑定生成的新版本标识，解绑或重置密码时清空。 |
 | `created_at` | `BIGINT` | 非空；未设默认 | — | 员工创建时间。 |
 
 数据库约束与索引：
 
-- `CONSTRAINT ck_staff_role CHECK(role IN ('admin','customer_service','finance'))`。
+- `CONSTRAINT ck_staff_role CHECK(role IN ('admin','customer_service','finance','viewer'))`。
 - `username` 单列唯一约束。
 - 主键已单独列出；外键实现可能隐式建立支撑索引，实际索引名以 `SHOW INDEX` 为准。
+
+<a id="staff-wechat-request"></a>
+
+### `staff_wechat_request` — 管理账号扫码请求
+
+| 字段 | 含义 |
+|---|---|
+| `ticket_hash`、`desktop_hash` | 票据摘要主键与原电脑端 Cookie 摘要，均为 64 位十六进制 |
+| `site_origin`、`workspace`、`device_label` | 允许的手机站点来源、官方或俱乐部入口、由浏览器标识归纳的设备文案 |
+| `staff_id`、`session_hash` | 目标管理账号和发起绑定的会话摘要。登录请求的会话摘要始终为空 |
+| `binding_id`、`subject_hash` | 绑定版本快照和授权微信的管理端身份摘要 |
+| `state_hash`、`phone_hash` | 可空唯一索引，分别校验一次性授权状态和手机端操作凭据 |
+| `pairing_hash` | 仅手机同意绑定后写入，与票据关联的配对码 HMAC |
+| `phase` | `pending` 等待扫码，`scanned` 等待手机确认，`approved` 等待电脑领取或配对，`cancelled` 已取消 |
+| `expires_at` | 毫秒时间戳，创建后 120 秒失效，建立过期索引。领取、配对或电脑取消后删除，定时任务每小时清理过期请求 |
 
 <a id="auth-session"></a>
 

@@ -11,9 +11,18 @@
 | 产品版本 | **1.0.2**，前后端共用产品版本 |
 | 发布状态 | **1.0.2 生产后端及网关已部署**。小程序已上传开发版，未提交审核 |
 | 核对日期 / 初始源码基线 | 2026-12-19，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地与生产均为 **V45** |
+| 数据库结构 | 本地 **V46**，生产上次部署 **V45** |
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-26 · 1.0.2 管理员服务号扫码登录（本地开发）
+
+- [StaffWechatController](../../server/src/main/java/cn/normanclub/auth/StaffWechatController.java) 和 [StaffWechatService](../../server/src/main/java/cn/normanclub/auth/StaffWechatService.java) 为官方、俱乐部后台共用。已启用的管理账号才可绑定，单个微信只能绑定一个管理账号。普通用户身份、手机号、昵称及用户端微信绑定均不用于授予管理权限。
+- 复用现有服务号凭据与 [微信网页授权](https://developers.weixin.qq.com/doc/service/guide/h5/auth.html) 的 `snsapi_base`。后台 `ops` 只能为同一主域的 `www` 生成二维码，回调固定为 `https://www.<主域>/mobile/static/staff-wechat/confirm.html`。每站需启用 HTTPS、安全 Cookie、精确的两条允许来源和该站网页授权，微信侧须允许对应的完整 www 域名。不得把浏览器给出的跳转地址直接拼入授权请求。
+- 电脑、手机使用各自的短期 Secure、HttpOnly、Host-only Cookie。二维码只有随机票据，手机在交换微信凭据前消费一次性 state，回调与确认分别校验手机 Cookie。原电脑持有独立凭据，领取时加行锁校验站点、工作站、账号状态、归属和绑定版本，再通过原 staff 会话入口发放登录 Cookie。官方工作站只允许官方 admin，俱乐部沿用账号角色和范围。未确认、取消、过期、重复领取都不能登录。
+- 绑定、换绑要验证管理密码、原会话、CSRF 和手机配对码。每个请求最多尝试五次配对。确认绑定或解绑后撤销其他管理会话，运维重置管理密码同时移除微信绑定。手机不发放管理会话，用户的原登录状态独立保留。
+- 发布顺序见 [V46](DATABASE.md)。三套域名一并更新 [网关](../../deploy/public/isolated.py)，完成 `nginx -t` 后重载。轮询继续受后台、写请求和 API 限流。部署后用已绑定管理员核对微信真机扫码、取消、登录及密码回退。当前通过隔离数据库和模拟微信服务的集成测试，尚未部署。
+
 
 ## 2026-12-26 · 1.0.2 两个新站接入本机号码一键登录
 
@@ -390,6 +399,11 @@ flowchart LR
 | `POST /v1/auth/sms/send` | 匿名；`phone` | 发送六位短信验证码；返回 `expiresIn/retryAfter/delivery`；材料未配置不假装发送成功 |
 | `POST /v1/auth/sms/login` | 匿名；`phone,code` | 只登录已注册手机号；新建用户请使用sms/register |
 | `POST /v1/auth/staff/login` | 匿名，`username,password` | 员工密码正确且已启用才发放 staff Cookie。待审主理人密码正确时提示审核中，凭据错误统一返回 401 |
+| `GET /v1/auth/staff/wechat/status` | 管理站，匿名或 staff | 返回是否启用扫码及当前绑定状态 |
+| `POST /v1/auth/staff/wechat/start` | 匿名，`workspace` | 创建官方或俱乐部登录请求，二维码有效 120 秒 |
+| `POST /v1/auth/staff/wechat/bind`、`/unbind` | staff，管理密码，绑定另传 `workspace` | 发起绑定、换绑或直接解绑 |
+| `POST /v1/auth/staff/wechat/poll`、`/cancel`、`/pair` | 原电脑，`workspace,ticket`，配对另传 `pairingCode` | 轮询并领取确认后的登录会话、取消或完成绑定 |
+| `POST /v1/auth/wechat/h5/staff/authorize`、`/identify`、`/decision` | 微信内同源 H5 | 依次提交票据、授权返回值、确认凭据与本人选择。已有用户会话按原规则校验 CSRF |
 | `POST /v1/auth/staff/club-applications` | 后台未登录，`name,ownerName,username,password,merchantId?` | 申请俱乐部，返回 pending 及随机回执。每 IP 每 10 分钟限 5 次 |
 | `POST /v1/auth/staff/club-applications/status` | 后台未登录，`receipt` | 只返回该申请状态。每 IP 每分钟限 30 次 |
 | `GET /v1/auth/session` | 已登录 | 恢复当前身份、名称、角色、服务档案 ID |

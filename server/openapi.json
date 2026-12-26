@@ -1848,6 +1848,197 @@
         "description": "仅登录已注册手机号，不自动创建用户。验证码用途必须为login。"
       }
     },
+    "/v1/auth/staff/wechat/status": {
+      "get": {
+        "summary": "查询管理微信扫码能力与本人绑定状态",
+        "description": "仅限 ops 管理站。",
+        "security": [],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "staff"}, "in": "header"}
+        ],
+        "responses": {
+          "200": {"description": "enabled、bound，匿名访问时 bound 为 false", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/staff/wechat/start": {
+      "post": {
+        "summary": "生成两分钟有效的管理登录二维码",
+        "description": "仅限 ops 管理站。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "staff"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": false, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["workspace"],
+          "properties": {"workspace": {"type": "string", "enum": ["club", "official"]}}
+        }}}},
+        "responses": {
+          "200": {"description": "ticket、url、expiresIn。设置当前工作站的桌面端 HttpOnly Cookie", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/staff/wechat/bind": {
+      "post": {
+        "summary": "验证管理密码并生成绑定或换绑二维码",
+        "description": "仅限 ops 管理站。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "staff"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": true, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["workspace", "password"],
+          "properties": {"workspace": {"type": "string", "enum": ["club", "official"]}, "password": {"type": "string", "format": "password", "writeOnly": true, "maxLength": 72}}
+        }}}},
+        "responses": {
+          "200": {"description": "ticket、url、expiresIn。两分钟内仅限原会话完成配对", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/staff/wechat/poll": {
+      "post": {
+        "summary": "查询扫码结果，原电脑一次性领取登录会话",
+        "description": "仅限 ops 管理站。须携带发起请求时设置的工作站 Cookie，绑定操作还须携带原管理会话。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "staff"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": false, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["workspace", "ticket"],
+          "properties": {"workspace": {"type": "string", "enum": ["club", "official"]}, "ticket": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "status 为 pending、scanned、cancelled、pairing 或 authenticated。仅 authenticated 同时返回 session、设置管理会话及 CSRF Cookie", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "410": {"description": "请求已过期、已失效或不属于此设备"},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/staff/wechat/cancel": {
+      "post": {
+        "summary": "从原电脑取消扫码请求",
+        "description": "仅限 ops 管理站。须携带发起请求时设置的工作站 Cookie，绑定操作还须携带原管理会话。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "staff"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": false, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["workspace", "ticket"],
+          "properties": {"workspace": {"type": "string", "enum": ["club", "official"]}, "ticket": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "status 为 cancelled", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "410": {"description": "请求已过期、已失效或不属于此设备"},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/staff/wechat/pair": {
+      "post": {
+        "summary": "使用手机确认后显示的配对码完成微信绑定",
+        "description": "仅限 ops 管理站。须携带发起请求时设置的工作站 Cookie，绑定操作还须携带原管理会话。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "staff"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": true, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["workspace", "ticket", "pairingCode"],
+          "properties": {"workspace": {"type": "string", "enum": ["club", "official"]}, "ticket": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}, "pairingCode": {"type": "string", "pattern": "^[0-9]{6}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "status 为 bound，同时撤销其他管理会话", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "410": {"description": "请求已过期、已失效或不属于此设备"},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/staff/wechat/unbind": {
+      "post": {
+        "summary": "验证管理密码，解除本人微信绑定",
+        "description": "仅限 ops 管理站。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "staff"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": true, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["password"],
+          "properties": {"password": {"type": "string", "format": "password", "writeOnly": true, "maxLength": 72}}
+        }}}},
+        "responses": {
+          "200": {"description": "解除绑定并撤销其他管理会话", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/wechat/h5/staff/authorize": {
+      "post": {
+        "summary": "微信中扫描管理二维码，发起服务号网页授权",
+        "description": "微信内 www 同源请求。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "user"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": false, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["ticket"],
+          "properties": {"ticket": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "微信授权 url 和手机端 HttpOnly 流程 Cookie", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "410": {"description": "请求已过期、已失效或不属于此设备"},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/wechat/h5/staff/identify": {
+      "post": {
+        "summary": "一次性校验手机授权回调并展示待确认操作",
+        "description": "微信内 www 同源请求。须携带发起授权时设置的手机流程 Cookie。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "user"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": false, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["state", "code"],
+          "properties": {"state": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "code": {"type": "string", "minLength": 1, "maxLength": 256}}
+        }}}},
+        "responses": {
+          "200": {"description": "proof、workspace、operation、account、club、device、host。不会签发登录会话", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "410": {"description": "请求已过期、已失效或不属于此设备"},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
+    "/v1/auth/wechat/h5/staff/decision": {
+      "post": {
+        "summary": "本人在微信中确认或取消管理操作",
+        "description": "微信内 www 同源请求。须携带发起授权时设置的手机流程 Cookie。须携带同源 Origin 和 X-Client-Type=h5，已有登录会话时需提交对应 CSRF。",
+        "security": [],
+        "parameters": [
+          {"name": "X-Session-Audience", "required": true, "schema": {"type": "string", "const": "user"}, "in": "header"},
+          {"name": "X-CSRF-Token", "required": false, "schema": {"type": "string"}, "in": "header"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["proof", "approve"],
+          "properties": {"proof": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}, "approve": {"type": "boolean"}}
+        }}}},
+        "responses": {
+          "200": {"description": "仅确认绑定时返回一次性 pairingCode。登录会话只能由原电脑领取", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}},
+          "410": {"description": "请求已过期、已失效或不属于此设备"},
+          "default": {"description": "参数、身份、权限、状态、限流或渠道错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}
+        }
+      }
+    },
     "/v1/auth/staff/login": {
       "post": {
         "summary": "员工登录，返回归属 clubId、六位 clubNo、clubName、clubStatus 与官方标识 official",

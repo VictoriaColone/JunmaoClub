@@ -50,6 +50,15 @@ public class ClubConfig {
         H5Site.select(request, h5Sites);
     }
 
+    /** Resolve a configured pair, never an arbitrary Origin or redirect supplied by a client. */
+    public String staffWechatSite(String opsHost, String primaryOrigin) {
+        if (!cookieSecure || !allowedOrigins.contains("https://" + opsHost)) return null;
+        if ("ops.veteranclub.icu".equals(opsHost))
+            return "https://www.veteranclub.icu".equals(primaryOrigin) ? primaryOrigin : null;
+        H5Site site = h5Sites.get(opsHost.replaceFirst("^ops[.]", "www."));
+        return opsHost.startsWith("ops.") && site != null && site.wechat() ? site.origin() : null;
+    }
+
     public boolean smsEnabled() {
         return switch (smsProvider) {
             case "aliyun-pnvs" -> !smsSign.isBlank();

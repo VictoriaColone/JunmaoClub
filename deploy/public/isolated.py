@@ -28,6 +28,8 @@ map "$request_method:$uri" $jm_staff_route {
     default 0;
     ~^[A-Z]+:/api/v1/admin/ 1;
     ~^POST:/api/v1/auth/(staff/login|logout)$ 1;
+    ~^GET:/api/v1/auth/staff/wechat/status$ 1;
+    ~^POST:/api/v1/auth/staff/wechat/(start|poll|cancel|bind|pair|unbind)$ 1;
     ~^POST:/api/v1/auth/staff/club-applications(/status)?$ 1;
     ~^GET:/api/v1/(auth/session|club|catalog/games|players|applications|orders)$ 1;
     ~^GET:/api/v1/orders/[A-Za-z0-9_-]+$ 1;
@@ -54,6 +56,7 @@ map "$request_method:$arg_timestamp:$arg_nonce:$arg_signature:$arg_echostr:$arg_
 }
 map $uri $jm_login_key {
     default "";
+    /api/v1/auth/staff/wechat/poll "";
     ~^/api/v1/auth/ "$host:$binary_remote_addr";
 }
 # Share the write budget across client hosts. Notifications have a separate zone.
@@ -64,6 +67,7 @@ map "$request_method:$uri" $jm_write_key {
 map $uri $jm_no_store {
     default "";
     ~^/api(/|$) "private, no-store";
+    ~^/mobile/static/staff-wechat/ "private, no-store";
 }
 map $request_uri $jm_redirect_path {
     default /;

@@ -10,6 +10,8 @@ for(const app of ['mobile','admin']){const r=spawnSync('npm',['run','build','--w
 checkWebControls();
 rmSync(output,{recursive:true,force:true});mkdirSync(output,{recursive:true});
 cpSync('apps/mobile/dist/build/h5',`${output}/mobile`,{recursive:true});cpSync('apps/admin/dist',`${output}/admin`,{recursive:true});
+// Phone confirmation runs on www, independently of the customer SPA and the mini program.
+cpSync('apps/mobile/h5-only',`${output}/mobile/static`,{recursive:true});
 cpSync('shared/favicon.ico', `${output}/favicon.ico`);
 writeFileSync(`${output}/.nojekyll`,'');
 const httpBuild=process.env.VITE_API_MODE==='http';

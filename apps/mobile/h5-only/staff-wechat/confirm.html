@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>君茂竞技 · 管理账号确认</title>
+  <link rel="stylesheet" href="confirm.css">
+  <script defer src="confirm.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="../junmao.png" width="44" height="44" alt="">君茂竞技</header>
+    <div role="status" aria-live="polite">
+      <h1 id="title">正在验证微信</h1>
+      <p id="hint">请稍候…</p>
+    </div>
+    <dl id="details" hidden>
+      <div><dt>管理账号</dt><dd id="account"></dd></div>
+      <div><dt>俱乐部</dt><dd id="club"></dd></div>
+      <div><dt>登录设备</dt><dd id="device"></dd></div>
+      <div><dt>后台域名</dt><dd id="host"></dd></div>
+    </dl>
+    <strong id="pairing" hidden></strong>
+    <div id="actions" hidden>
+      <button id="approve" type="button">确认登录</button>
+      <button id="cancel" type="button">取消</button>
+    </div>
+    <noscript>请在微信中打开并允许 JavaScript。</noscript>
+  </main>
+</body>
+</html>

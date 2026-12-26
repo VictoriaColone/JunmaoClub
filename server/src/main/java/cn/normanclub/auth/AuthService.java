@@ -165,8 +165,12 @@ public class AuthService {
             throw new cn.normanclub.common.ApiException(403,"俱乐部入驻申请正在审核，通过后即可登录");
         if(!correct||!enabled(staff)){abuse.loginFailed(ip);throw new cn.normanclub.common.ApiException(401,"账号或密码不正确");}
         staff=db.lockStaff(staff.id);require(enabled(staff)&&Crypto.equal(verifiedHash,staff.passwordHash),401,"账号或密码不正确");
+        return issueStaff(staff,"账号密码验证成功");
+    }
+    Login issueStaff(AuthMapper.Staff staff, String detail) {
+        require(enabled(staff),403,"管理账号不可用");
         db.clearChallenges(staff.id);
-        audit.record(staff.name,"管理员登录",staff.id,"账号密码验证成功");
+        audit.record(staff.name,"管理员登录",staff.id,detail);
         Login login=issue(staff.id,staff.name,staff.role,null,false);
         login.session().putAll(clubInfo(staff));
         return login;
@@ -195,7 +199,7 @@ public class AuthService {
     public void csrf(Actor actor,String csrf) {
         AuthMapper.Session s=db.session(actor.tokenHash());require(s!=null&&csrf!=null&&Crypto.equal(s.csrfHash,Crypto.sha256(csrf)),403,"请求校验已失效，请刷新页面后重试");
     }
-    private boolean enabled(AuthMapper.Staff staff) {
+    static boolean enabled(AuthMapper.Staff staff) {
         return staff!=null&&!staff.disabled&&("active".equals(staff.clubStatus)||"paused".equals(staff.clubStatus));
     }
     private Map<String,Object> clubInfo(AuthMapper.Staff staff) {

@@ -7,7 +7,7 @@ import org.apache.ibatis.annotations.*;
 public interface AuthMapper {
     class User { public String id,name,defaultWechatCipher;public boolean disabled; public long createdAt;public Long closedAt; }
     class Identity { public String id,userId,provider,appId,subjectHash,subjectCipher,maskedValue,contactWechatCipher,wechatNicknameCipher;public byte[] wechatAvatarJpeg;public long createdAt; }
-    class Staff { public String clubId="official",clubNo,clubName,clubStatus; public String id,username,name,passwordHash,role,totpCipher;public boolean disabled;public long lastTotpStep,createdAt; }
+    class Staff { public String clubId="official",clubNo,clubName,clubStatus; public String id,username,name,passwordHash,role,totpCipher,wechatSubjectHash,wechatBindingId;public boolean disabled;public long lastTotpStep,createdAt; }
     class Session { public String tokenHash,accountId,audience,csrfHash;public boolean bearer;public long expiresAt,lastSeenAt,createdAt; }
     class Sms { public String phoneHash,codeHash,purpose;public int attempts;public long sentAt,expiresAt;public boolean consumed; }
     class Challenge { public String tokenHash,staffId,setupCipher;public int attempts;public long expiresAt;public boolean consumed; }
@@ -31,7 +31,7 @@ public interface AuthMapper {
     @Insert("INSERT INTO staff_account(club_id,id,username,name,password_hash,role,disabled,totp_cipher,last_totp_step,created_at) VALUES(#{clubId},#{id},#{username},#{name},#{passwordHash},#{role},#{disabled},#{totpCipher},#{lastTotpStep},#{createdAt})") void insertStaff(Staff staff);
     @Update("UPDATE staff_account SET totp_cipher=#{cipher},last_totp_step=#{step} WHERE id=#{id}") void totp(String id,String cipher,long step);
     @Update("UPDATE staff_account SET disabled=#{disabled} WHERE id=#{id}") void disableStaff(String id,boolean disabled);
-    @Update("UPDATE staff_account SET password_hash=#{hash},totp_cipher=NULL,last_totp_step=-1 WHERE id=#{id}") void resetStaff(String id,String hash);
+    @Update("UPDATE staff_account SET password_hash=#{hash},totp_cipher=NULL,last_totp_step=-1,wechat_subject_hash=NULL,wechat_binding_id=NULL WHERE id=#{id}") void resetStaff(String id,String hash);
     @Select("SELECT * FROM staff_account WHERE club_id='official' ORDER BY created_at LIMIT 200") List<Staff> staffList();
     @Select("SELECT * FROM auth_session WHERE token_hash=#{hash}") Session session(String hash);
     @Select("SELECT * FROM auth_session WHERE token_hash=#{hash} FOR UPDATE") Session lockSession(String hash);
@@ -45,6 +45,7 @@ public interface AuthMapper {
     @Insert("INSERT INTO auth_challenge(token_hash,staff_id,setup_cipher,attempts,expires_at,consumed) VALUES(#{tokenHash},#{staffId},#{setupCipher},0,#{expiresAt},FALSE)") void insertChallenge(Challenge c);
     @Update("UPDATE auth_challenge SET attempts=#{attempts},consumed=#{consumed} WHERE token_hash=#{tokenHash}") void updateChallenge(Challenge c);
     @Delete("DELETE FROM auth_challenge WHERE staff_id=#{id}") void clearChallenges(String id);
+    @Delete("DELETE FROM staff_wechat_request WHERE expires_at<=#{now}") void purgeStaffWechat(long now);
     @Delete("DELETE FROM auth_session WHERE expires_at<#{now}") void purgeSessions(long now);
     @Delete("DELETE FROM sms_code WHERE expires_at<#{before}") void purgeSms(long before);
     @Delete("DELETE FROM auth_challenge WHERE expires_at<#{before}") void purgeChallenges(long before);

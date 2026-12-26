@@ -3,6 +3,8 @@ package cn.normanclub.auth;
 import cn.normanclub.config.ClubConfig;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -36,6 +38,12 @@ class WechatLoginConfig {
                 || !"https".equals(URI.create(h5Origin).getScheme()))) {
             throw new IllegalStateException("微信网页登录要求安全 Cookie 和已列入 ALLOWED_ORIGINS 的 HTTPS 用户站点");
         }
+    }
+
+    String h5Authorization(String callback, String scope, String state) {
+        return "https://open.weixin.qq.com/connect/oauth2/authorize?appid=" + h5.id()
+            + "&redirect_uri=" + URLEncoder.encode(callback, StandardCharsets.UTF_8)
+            + "&response_type=code&scope=" + scope + "&state=" + state + "#wechat_redirect";
     }
 
     private App app(Environment env, String channel, boolean enabled) {

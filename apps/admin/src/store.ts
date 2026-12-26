@@ -7,6 +7,19 @@ export const acceptanceMode=import.meta.env.VITE_API_MODE==='acceptance';
 const staffRequest=acceptanceMode?createAcceptanceTransport(import.meta.env.VITE_API_BASE_URL||'/api','staff'):createHttpTransport(import.meta.env.VITE_API_BASE_URL||'/api','staff');
 export const api=new ClubApi(staffRequest);
 
+const wxPath='/v1/auth/staff/wechat/';
+export interface StaffQr {ticket:string;url:string;expiresIn:number}
+export interface StaffScan {status:'pending'|'scanned'|'pairing'|'bound'|'cancelled'|'authenticated';session?:Session}
+export const staffWechat={
+  status:()=>staffRequest<{enabled:boolean;bound:boolean}>('GET',wxPath+'status'),
+  start:(workspace:string)=>staffRequest<StaffQr>('POST',wxPath+'start',{workspace}),
+  bind:(workspace:string,password:string)=>staffRequest<StaffQr>('POST',wxPath+'bind',{workspace,password}),
+  unbind:(password:string)=>staffRequest<void>('POST',wxPath+'unbind',{password}),
+  poll:(workspace:string,ticket:string)=>staffRequest<StaffScan>('POST',wxPath+'poll',{workspace,ticket}),
+  cancel:(workspace:string,ticket:string)=>staffRequest<StaffScan>('POST',wxPath+'cancel',{workspace,ticket}),
+  pair:(workspace:string,ticket:string,pairingCode:string)=>staffRequest<StaffScan>('POST',wxPath+'pair',{workspace,ticket,pairingCode}),
+};
+
 const receiptKey='junmao-club-application-receipt';
 export function readClubApplicationReceipt(){
   try{return sessionStorage.getItem(receiptKey)||'';}catch{return '';}
@@ -30,12 +43,14 @@ export const useStaff=defineStore('staff',()=>{
   const session=ref<Session|null>(null);
   function save(value:Session|null){session.value=value;api.session=value;}
   async function login(username:string,password:string){
-    const loggedIn=await api.staffLogin(username,password);
+    acceptLogin(await api.staffLogin(username,password));
+  }
+  function acceptLogin(loggedIn:Session){
     save(loggedIn);
     if(!loggedIn.official)saveClubApplicationReceipt('');
   }
   async function restore(){try{save(await api.currentSession());return session.value;}catch(error){if(error instanceof ApiError&&error.code===401){save(null);return null;}throw error;}}
   async function logout(){try{await api.logout();}catch(error){if(!(error instanceof ApiError&&error.code===401))throw error;}save(null);}
   function clear(){save(null);}
-  return {session,login,restore,logout,clear};
+  return {session,login,acceptLogin,restore,logout,clear};
 });

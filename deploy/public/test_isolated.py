@@ -40,6 +40,19 @@ class ReservedHostTests(unittest.TestCase):
         self.assertNotIn("~^/api/v1/auth/(staff", text)
 
 
+    def test_staff_wechat_has_separate_desktop_and_mobile_routes(self):
+        conf = render("/srv/junmao/web", extra_domains=("junmaoclub.com", "junmaoclub.cn"))
+        self.assertIn("~^GET:/api/v1/auth/staff/wechat/status$ 1;", conf)
+        self.assertIn("~^POST:/api/v1/auth/staff/wechat/(start|poll|cancel|bind|pair|unbind)$ 1;", conf)
+        self.assertIn("~^/api/v1/(auth/(phone|wechat)/h5|payments/wechat)(/|$) 0;", conf)
+        self.assertIn('~^/mobile/static/staff-wechat/ "private, no-store";', conf)
+        for domain in ("veteranclub.icu", "junmaoclub.com", "junmaoclub.cn"):
+            for host, route in (("ops", "staff"), ("www", "user"), ("api", "mini")):
+                block = next(b for b in re.findall(r"\nserver \{\n(.*?)\n\}", conf, re.S)
+                             if f"server_name {host}.{domain};" in b and "listen 443 ssl;" in b)
+                self.assertIn(f"if ($jm_{route}_route = 0)", block)
+                self.assertEqual("location ^~ /mobile/static/" in block, host == "www")
+
     def test_independent_site_check_requires_a_local_asset_and_correct_filing(self):
         host = H5_NAMES[0]
         html = '<script src="/mobile/assets/index-test.js"></script>'
