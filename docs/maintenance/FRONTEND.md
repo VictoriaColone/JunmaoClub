@@ -7,7 +7,7 @@
 | 用户端 H5 | [veteranclub.icu](https://www.veteranclub.icu/) · [junmaoclub.com](https://www.junmaoclub.com/) · [junmaoclub.cn](https://www.junmaoclub.cn/) |
 | 管理后台 | [俱乐部后台](https://ops.veteranclub.icu/) / [官方工作站](https://ops.veteranclub.icu/admin/official)（`ops.junmaoclub.com`、`ops.junmaoclub.cn` 同步生效） |
 | 小程序公网 API | `https://api.veteranclub.icu/api`、`https://api.junmaoclub.com/api`、`https://api.junmaoclub.cn/api` 三域名自动容灾切换，原项目构建，保留合法域名校验 |
-| 文档核对日期 | 2026-12-19，Asia/Shanghai，1.0.2 发布基线，公网部署见下方记录 |
+| 文档核对日期 | 2026-12-30，Asia/Shanghai，1.0.2 发布基线，公网部署见下方记录 |
 | 初始源码基线 | `33695dc`；当前 1.0.2 后续修改见开发记录和 Git 提交 |
 | 覆盖范围 | 用户 H5、微信小程序共用页面、PC 管理后台、共享客户端 |
 | 配套手册 | [后端：接口与业务](BACKEND.md) · [数据库：表与字段](DATABASE.md) |
@@ -15,6 +15,11 @@
 当前构建的中文品牌为「君茂竞技」，英文为 Junmao Esports。用户 H5、微信小程序和 PC 管理后台共用当前品牌。微信公众平台登记名称在该平台独立管理。
 
 - `apps/admin/src/App.vue` 在官方工作站「成员管理」列表新增 **「注册时间」** 列（直接读取 `GET /v1/admin/users` 已返回的 `createdAt` 字段）。
+
+## 2026-12-30 · 1.0.2 恢复俱乐部后台「打手管理」
+
+- 已撤下自营俱乐部的客服管理、通讯录选人及企微建群确认页。官方工作站的「成员管理」保留。微信小程序未改动。
+- 三个站点的后台首页均与回退前选定的 12 月 26 日版本一致，建群确认页和专用 SDK 地址均返回 404。前端类型检查、227 项测试和 H5、后台构建通过。
 
 ## 2026-12-26 · 1.0.2 虚拟支付提现成功时间
 
