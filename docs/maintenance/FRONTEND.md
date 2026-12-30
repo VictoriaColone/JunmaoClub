@@ -3,7 +3,7 @@
 | 项目 | 当前基线 |
 |---|---|
 | 产品版本 | **1.0.2** |
-| 发布状态 | **1.0.2 公网 H5 与管理后台已部署**；微信小程序已上传开发版，未提交审核 |
+| 发布状态 | 1.0.2 公网 H5 与管理后台已部署，微信小程序已上传 1.1.8 开发版，尚未确认提审 |
 | 用户端 H5 | [veteranclub.icu](https://www.veteranclub.icu/) · [junmaoclub.com](https://www.junmaoclub.com/) · [junmaoclub.cn](https://www.junmaoclub.cn/) |
 | 管理后台 | [俱乐部后台](https://ops.veteranclub.icu/) / [官方工作站](https://ops.veteranclub.icu/admin/official)（`ops.junmaoclub.com`、`ops.junmaoclub.cn` 同步生效） |
 | 小程序公网 API | `https://api.veteranclub.icu/api`、`https://api.junmaoclub.com/api`、`https://api.junmaoclub.cn/api` 三域名自动容灾切换，原项目构建，保留合法域名校验 |
@@ -15,6 +15,11 @@
 当前构建的中文品牌为「君茂竞技」，英文为 Junmao Esports。用户 H5、微信小程序和 PC 管理后台共用当前品牌。微信公众平台登记名称在该平台独立管理。
 
 - `apps/admin/src/App.vue` 在官方工作站「成员管理」列表新增 **「注册时间」** 列（直接读取 `GET /v1/admin/users` 已返回的 `createdAt` 字段）。
+
+## 2026-12-30 · 微信小程序 1.1.8 开发版
+
+- 沿用原小程序项目，`versionName` 为 `1.1.8`，`versionCode` 为 `118`。使用公网模式重新构建，AppID、合法域名校验和公网 API 校验通过。对比上次上传前的 226 个构建文件，只有 `common/vendor.js` 的版本字段发生变化。H5、管理后台、服务端和数据库未重新部署。
+- 开发者工具确认上传成功，大小 1,265,571 字节。版本说明为「优化俱乐部成员服务页面，完善可申请日期、等待时长和申请条件提示」。微信审核及正式发布状态以公众平台为准。
 
 ## 2026-12-30 · 1.0.2 打手提现规则（H5、管理后台已部署，小程序已上传开发版）
 
