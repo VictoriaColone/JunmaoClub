@@ -8,7 +8,7 @@ import BankSelector from '../../components/BankSelector.vue';
 import {accountServiceAvailable,api,useIdentity} from '../../store';
 import {accountHeaderStyle,accountPageStyle,getPlatformLayout,isWeixinMiniProgram} from '../../services/platform';
 import {cashAmount} from '../../services/mobile-amounts';
-import {memberWalletClubs} from '../../services/wallet-clubs';
+import {clubWithdrawalInfo,memberWalletClubs} from '../../services/wallet-clubs';
 // #ifdef MP-WEIXIN
 import {httpMode} from '../../store';
 import {requestWechatLoginCode} from '../../services/wechat-login';
@@ -21,9 +21,11 @@ const sheetStyle=computed(()=>layout.value?{height:layout.value.sheetHeight+'px'
 const demoMode=!accountServiceAvailable;
 const holder=ref(''),bankName=ref(''),bankNumber=ref(''),password=ref(''),amount=ref(''),bankConsent=ref(false);
 const withdrawClubId=ref('');
-const walletClubs=computed(()=>memberWalletClubs(wallet.value));
-const withdrawClubs=computed(()=>walletClubs.value.filter(club=>club.available>=100));
+const walletClubs=computed(()=>memberWalletClubs(wallet.value).map(club=>({...club,...clubWithdrawalInfo(club)})));
+const withdrawClubs=computed(()=>walletClubs.value.filter(club=>club.canWithdraw));
 const withdrawClub=computed(()=>withdrawClubs.value.find(club=>club.clubId===withdrawClubId.value));
+const hasClosedFunds=computed(()=>walletClubs.value.some(club=>!club.openToday&&club.available>0));
+const availableLabel=computed(()=>hasClosedFunds.value?'已解冻':'可提现');
 const memberUnavailable=ref(false);
 const qrProcessing=ref(false),savingQr=ref(false);
 const editingQr=computed(()=>qrProcessing.value||savingQr.value);
@@ -130,20 +132,26 @@ function openBank(){
   sheet.value='bank';
   void checkBankService();
 }
+function canStartWithdrawal(){
+  if(busy.value || !canAccessWallet())return false;
+  if(demoMode){uni.showToast({title:'演示钱包无法提现',icon:'none'});return false;}
+  if(withdrawClubs.value.length)return true;
+  openDetails();
+  const closed=walletClubs.value.some(club=>!club.openToday&&club.available>=100);
+  uni.showToast({title:closed?'请在俱乐部开放日提现':'可提现金额不足 1 元',icon:'none'});
+  return false;
+}
 function openWithdraw(){
-  if(busy.value || !canAccessWallet())return;
-  if(demoMode){uni.showToast({title:'演示钱包无法提现',icon:'none'});return;}
+  if(!canStartWithdrawal())return;
   if(wallet.value?.bank?.verification!=='verified'){openBank();return;}
   openWithdrawalSheet('withdraw');
 }
 function openWechatWithdraw(){
-  if(busy.value || !canAccessWallet())return;
-  if(demoMode){uni.showToast({title:'演示钱包无法提现',icon:'none'});return;}
+  if(!canStartWithdrawal())return;
   if(!wallet.value?.wechatQrConfigured)return;
   openWithdrawalSheet('withdraw-wechat');
 }
 function openWithdrawalSheet(action:'withdraw'|'withdraw-wechat'){
-  if(!withdrawClubs.value.length){uni.showToast({title:'各俱乐部可提现金额均不足 1 元',icon:'none'});return;}
   clear();
   error.value='';
   withdrawClubId.value=withdrawClubs.value.length===1?withdrawClubs.value[0].clubId:'';
@@ -154,6 +162,7 @@ function selectWithdrawClub(id:string){
   if(!withdrawClubs.value.some(club=>club.clubId===id))return;
   withdrawClubId.value=id;
   amount.value='';
+  password.value='';
   error.value='';
 }
 let timer:ReturnType<typeof setTimeout>|undefined,alive=false;
@@ -234,6 +243,11 @@ async function submit(){
     uni.showToast({title:action==='bank'?'银行卡已绑定':'已提交',icon:'success'});
     await load(true);
   }catch(e){
+    // A rule or the Beijing business day can change while the form is open.
+    if(current()&&action!=='bank'&&e instanceof ApiError&&e.code===409){
+      await load(true);
+      if(current()&&!withdrawClub.value){withdrawClubId.value='';amount.value='';}
+    }
     if(current())error.value=e instanceof Error?e.message:'操作失败，请重试';
   }finally{
     if(revision===submitRevision){password.value='';busy.value=false;}
@@ -285,10 +299,11 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
               <view class="wallet-number"><text>{{money(cashBalance)}}</text><text class="wallet-unit">元</text></view>
               <view v-if="!demoMode" class="wallet-balance-stats">
                 <view class="wallet-stat"><text class="wallet-stat-label">待解冻</text><text class="wallet-stat-val">{{cashAmount(pendingUnlock)}}</text></view>
-                <view class="wallet-stat"><text class="wallet-stat-label">可提现</text><text class="wallet-stat-val wallet-stat-available">{{cashAmount(wallet.available)}}</text></view>
+                <view class="wallet-stat"><text class="wallet-stat-label">{{availableLabel}}</text><text class="wallet-stat-val wallet-stat-available">{{cashAmount(wallet.available)}}</text></view>
               </view>
             </view>
             <view v-if="demoMode" class="wallet-balance-note">演示余额</view>
+            <view v-else-if="hasClosedFunds" class="wallet-balance-note">提现开放日见余额明细</view>
           </view>
           <!-- #ifdef MP-WEIXIN -->
           <view class="wallet-balance wallet-coins">
@@ -351,7 +366,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
           <view class="account-subpage-form wallet-fields">
             <template v-if="sheet==='details'&&wallet">
               <view class="wallet-details-summary">
-                <view v-if="!demoMode" class="wallet-breakdown-row"><text>可提现</text><text class="wallet-details-available">{{cashAmount(wallet.available)}}</text></view>
+                <view v-if="!demoMode" class="wallet-breakdown-row"><text>{{availableLabel}}</text><text class="wallet-details-available">{{cashAmount(wallet.available)}}</text></view>
                 <view v-if="!demoMode" class="wallet-breakdown-row">
                   <view class="pending-label">
                     <text>待解冻</text>
@@ -359,7 +374,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
                       class="pending-help"
                       role="button"
                       tabindex="0"
-                      aria-label="查看待解冻说明：订单完成与渠道核验"
+                      aria-label="查看待解冻说明"
                       @touchstart="holdTip=true"
                       @touchend="holdTip=false"
                       @touchcancel="holdTip=false"
@@ -373,7 +388,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
                     </view>
                     <view v-if="holdTip" class="pending-bubble" role="tooltip">
                       <view class="pending-bubble-arrow"/>
-                      <text>真实订单完成并通过所需的支付渠道核验后，报酬计入可提现余额。</text>
+                      <text>订单确认完成后开始计时，冻结期届满并通过支付渠道核验后，报酬才可在开放日提现。</text>
                     </view>
                   </view>
                   <text>{{cashAmount(pendingUnlock)}}</text>
@@ -389,11 +404,14 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
               <view v-if="wallet.clubs&&!demoMode" class="wallet-details-clubs">
                 <view class="account-subpage-heading wallet-details-section-title">明细</view>
                 <view v-if="!walletClubs.length" class="account-subpage-note">暂无俱乐部余额</view>
+                <view v-else class="account-subpage-note">提现日按北京时间计算。冻结期按订单确认完成时的规定计算，每天为 24 小时。金币收入还需完成对账。</view>
                 <view v-for="club in walletClubs" :key="club.clubId" class="wallet-club">
                   <view class="wallet-club-head">
                     <text>{{club.clubName}}</text>
-                    <view class="wallet-club-available"><text>可提现</text><text>{{cashAmount(club.available)}}</text></view>
+                    <view class="wallet-club-available"><text>{{club.openToday?'可提现':'已解冻'}}</text><text>{{cashAmount(club.available)}}</text></view>
                   </view>
+                  <view class="account-subpage-note">{{club.rule}}</view>
+                  <view v-if="club.reason" class="withdraw-reason">{{club.reason}}</view>
                   <view class="wallet-club-detail account-subpage-note">
                     <text>待解冻 {{cashAmount(club.pending+(club.virtualPending||0))}}</text>
                     <text>提现中 {{cashAmount(club.frozen)}}</text>
@@ -420,20 +438,27 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
             </view>
             <template v-else>
               <view class="form-label">提现俱乐部</view>
+              <view class="account-subpage-note">开放日按北京时间计算，每笔提现最低 1 元。</view>
               <view class="withdraw-club-options" role="radiogroup" aria-label="选择提现俱乐部">
                 <button v-for="club in walletClubs" :key="club.clubId" class="withdraw-club-option" hover-class="club-pressed"
                   :class="{'selected':withdrawClubId===club.clubId}" role="radio" :aria-checked="withdrawClubId===club.clubId"
-                  :disabled="busy||club.available<100" @tap="selectWithdrawClub(club.clubId)">
-                  <view class="withdraw-club-copy"><text>{{club.clubName}}</text><text class="account-subpage-note">可提现 {{cashAmount(club.available)}}</text></view>
+                  :disabled="busy||!club.canWithdraw" @tap="selectWithdrawClub(club.clubId)">
+                  <view class="withdraw-club-copy">
+                    <text>{{club.clubName}}</text>
+                    <text class="account-subpage-note">{{club.openToday?'可提现':'已解冻'}} {{cashAmount(club.available)}}</text>
+                    <text class="account-subpage-note">{{club.rule}}</text>
+                    <text v-if="club.reason" class="withdraw-reason">{{club.reason}}</text>
+                  </view>
                   <UniIcons v-if="withdrawClubId===club.clubId" type="checkmarkempty" :size="19" color="#d0e6a4"/>
                 </button>
               </view>
               <view class="form-label">提现金额（元）</view>
               <input v-model="amount" class="form-input" aria-label="提现金额" type="digit" :maxlength="9" placeholder="最低1元，不超过可提现余额" placeholder-class="field-placeholder" :disabled="busy||!withdrawClub"/>
               <view class="account-subpage-note" v-if="withdrawClub">{{withdrawClub.clubName}} 可提现 {{cashAmount(withdrawClub.available)}}，提交后冻结相应金额并由该俱乐部财务处理。</view>
-              <view class="account-subpage-note" v-else>请选择一个俱乐部后填写提现金额。</view>
+              <view class="account-subpage-note" v-else-if="withdrawClubs.length">请选择一个俱乐部后填写提现金额。</view>
+              <view class="account-subpage-note" v-else>目前没有符合提现条件的俱乐部。</view>
             </template>
-            <template v-if="sheet!=='details'&&(sheet!=='bank'||bankFormAvailable)">
+            <template v-if="sheet!=='details'&&(sheet==='bank'?bankFormAvailable:withdrawClubs.length>0)">
               <view class="form-label">登录密码</view>
               <input v-model="password" class="form-input" aria-label="登录密码" password :maxlength="72" :disabled="busy" placeholder="验证本人操作" placeholder-class="field-placeholder"/>
               <view class="account-subpage-note">尚未设置密码，请先前往我的 → 账号安全。</view>
@@ -518,7 +543,8 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
 .wallet-close { min-width: 44px; min-height: 44px; color: var(--club-secondary); font-size: 25px; line-height: 1; }
 .wallet-form { flex: 1; min-height: 0; height: 0; }
 .wallet-fields { padding: 16px; }
-.withdraw-club-options { display:flex; flex-direction:column; gap:6px; }
+.withdraw-club-options { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+.withdraw-reason { color:var(--club-warning); font-size:12px; line-height:1.5; }
 .withdraw-club-option { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:52px; padding:8px 12px; text-align:left; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); color:var(--club-text); }
 .withdraw-club-option.selected { border-color:var(--club-primary); background:var(--club-green-bg); }
 .withdraw-club-copy { min-width:0; display:flex; flex-direction:column; gap:3px; font-size:14px; overflow-wrap:anywhere; }

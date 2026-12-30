@@ -70,12 +70,17 @@ public class WalletService {
     public static String bankVerificationStatus(String provider){return BankVerificationProvider.SOURCE.equals(provider)?"verified":"manual_required";}
     private Map<String,Object> bankView(WalletMapper.Bank b){return b==null?null:map("bankName",b.bankName,"lastFour",b.lastFour,"maskedHolder",ResidentIdentity.maskedName(crypto.decrypt(b.holderCipher)),"updatedAt",b.updatedAt,"verification",bankVerificationStatus(b.verificationProvider));}
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> summary(Actor a){
-        member(a);var b=db.balance(a.playerId(),clock.millis());
+        member(a);long now=clock.millis();var b=db.balance(a.playerId(),now);
         var result=balanceView(b);
         result.putAll(map("holdHours",0L,"virtualHoldDays",VIRTUAL_HOLD_DAYS,"wechatQrConfigured",db.hasWechatPayeeQr(a.playerId()),
             "bank",bankView(db.bank(a.playerId())),"withdrawals",db.withdrawals(a.playerId()).stream().map(this::view).toList(),"entries",db.entries(a.playerId())));
-        result.put("clubs",db.clubBalances(a.playerId(),clock.millis()).stream().map(row->{
-            var club=balanceView(row);club.put("clubId",row.clubId);club.put("clubName",row.clubName);return club;
+        result.put("clubs",db.clubBalances(a.playerId(),now).stream().map(row->{
+            var club=balanceView(row);
+            var policy=row.policy();
+            club.putAll(map("clubId",row.clubId,"clubName",row.clubName,
+                "withdrawalDays",policy.withdrawalDays(),"freezeDays",policy.freezeDays(),
+                "withdrawalOpenToday",policy.openAt(now)));
+            return club;
         }).toList());
         return result;
     }
@@ -166,9 +171,13 @@ public class WalletService {
         password(a,in.secret("password",1,72));Profile p=member(a);
         require(key!=null&&key.matches("[A-Za-z0-9_-]{8,80}"),400,"提现需要有效的 Idempotency-Key");long amount=in.integer("amount",100,5_000_000);
         var prior=db.request(a.id(),key);if(prior!=null){String priorCh=prior.channel==null?CHANNEL_BANK:prior.channel;require(prior.amount==amount&&priorCh.equals(channel)&&clubId.equals(prior.clubId),409,"同一请求号不能用于不同俱乐部、提现金额或方式");return view(prior);}
+        // Only new requests use today's schedule. A retry must still return its original withdrawal.
+        var club=db.withdrawalClub(clubId);
+        require(club!=null,404,"俱乐部不存在");
+        long now=clock.millis();
+        require(club.policy().openAt(now),409,"该俱乐部今天不开放提现，请在开放日申请（北京时间）");
         abuse.limit("wallet-withdraw",a.id(),20,86_400_000);
-        WalletMapper.Withdrawal w=new WalletMapper.Withdrawal();w.id=Crypto.id("WD_");w.userId=a.id();w.playerId=p.id;w.playerName=p.name;w.requestKey=key;w.channel=channel;w.amount=amount;w.status="pending";w.clubId=clubId;w.clubName=db.clubName(clubId);
-        require(w.clubName!=null,404,"俱乐部不存在");
+        WalletMapper.Withdrawal w=new WalletMapper.Withdrawal();w.id=Crypto.id("WD_");w.userId=a.id();w.playerId=p.id;w.playerName=p.name;w.requestKey=key;w.channel=channel;w.amount=amount;w.status="pending";w.clubId=clubId;w.clubName=club.clubName;
         byte[] snapshotQr=null;
         if(CHANNEL_WECHAT_QR.equals(channel)){
             var payeeQr=db.wechatPayeeQr(p.id);
@@ -180,10 +189,10 @@ public class WalletService {
             require(BankVerificationProvider.SOURCE.equals(bank.verificationProvider), 409, "请先核验本人收款银行卡再申请提现");
             w.holderCipher=bank.holderCipher;w.numberCipher=bank.numberCipher;w.bankName=bank.bankName;w.lastFour=bank.lastFour;
         }
-        require(db.clubBalance(a.playerId(),clubId,clock.millis()).available>=amount,409,"当前俱乐部可提现余额不足，待结算与模拟收入不能提现");
-        w.createdAt=clock.millis();w.updatedAt=w.createdAt;db.insertWithdrawal(w);
+        require(db.clubBalance(a.playerId(),clubId,now).available>=amount,409,"当前俱乐部可提现余额不足，冻结期内、待结算与模拟收入不能提现");
+        w.createdAt=now;w.updatedAt=w.createdAt;db.insertWithdrawal(w);
         if(snapshotQr!=null)db.insertWithdrawalWechatQr(w.id,snapshotQr);
-        long left=amount;for(var i:db.available(p.id,clubId,clock.millis())){long part=Math.min(left,i.amount-i.frozen-i.paid);if(part<=0)continue;i.frozen+=part;db.updateIncome(i);db.allocate(w.id,i.incomeId,part);left-=part;if(left==0)break;}require(left==0,409,"钱包余额已更新，请重试");
+        long left=amount;for(var i:db.available(p.id,clubId,now)){long part=Math.min(left,i.amount-i.frozen-i.paid);if(part<=0)continue;i.frozen+=part;db.updateIncome(i);db.allocate(w.id,i.incomeId,part);left-=part;if(left==0)break;}require(left==0,409,"钱包余额已更新，请重试");
         entry(p.id,clubId,"real","freeze",w.id,amount);audit.record(a.name(),CHANNEL_WECHAT_QR.equals(channel)?"申请提现到微信":"申请提现",w.id,clubId+" · "+amount+" 分；余额已冻结");return view(w);
     }
     public Map<String,Object> view(WalletMapper.Withdrawal w){
@@ -408,7 +417,8 @@ public class WalletService {
         boolean released=false;
         for(var income:incomes){
             if(!"virtual_pending".equals(income.fundMode))continue;
-            require(db.releaseVirtualIncome(income.incomeId,now)==1,409,"成员收入状态已变更，请稍后重试");
+            // Channel settlement never shortens a club's existing freeze period.
+            require(db.releaseVirtualIncome(income.incomeId)==1,409,"成员收入状态已变更，请稍后重试");
             if(income.amount>0)entry(income.playerId,order.clubId,"real","virtual_release",income.incomeId,income.amount);
             released=true;
         }
@@ -513,7 +523,9 @@ public class WalletService {
         long releaseAt=clock.millis();
         if(!"simulation".equals(mode)){
             require(order.finishedAt!=null,409,"订单缺少确认完成时间");
-            releaseAt=order.finishedAt;
+            var club=db.withdrawalClub(order.clubId);
+            require(club!=null,409,"订单所属俱乐部不存在");
+            releaseAt=Math.addExact(order.finishedAt,Duration.ofDays(club.policy().freezeDays()).toMillis());
         }
         for(var m:members){var income=ledger.income(order.id,m.playerId);if(income==null||db.income(income.id)!=null)continue;
             var i=new WalletMapper.Income();i.incomeId=income.id;i.orderId=order.id;i.playerId=m.playerId;i.clubId=order.clubId;i.fundMode=mode;i.amount=income.amount;i.releaseAt=releaseAt;db.insertIncome(i);entry(m.playerId,order.clubId,mode,"credit",income.id,i.amount);

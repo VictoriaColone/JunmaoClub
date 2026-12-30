@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ClubApi,createHttpTransport,createMockTransport,ApiError,type Transport} from '../packages/core/src/index';
 import {createUniHttpTransport} from '../apps/mobile/src/services/transport';
-import {memberWalletClubs,walletClubName} from '../apps/mobile/src/services/wallet-clubs';
+import {clubWithdrawalInfo,memberWalletClubs,walletClubName} from '../apps/mobile/src/services/wallet-clubs';
 
 const bankInput={holder:'测试姓名',bankName:'测试银行',bankNumber:'4111111111111111',password:'fixture-password',consent:true};
 
@@ -47,6 +47,34 @@ test('钱包按俱乐部显示独立余额，旧钱包兼容官方余额',()=>{
  assert.equal(walletClubName(current,'c_b'),'乙俱乐部');
  assert.equal(walletClubName(wallet),'君茂电竞');
  assert.deepEqual(memberWalletClubs({...wallet,clubs:[]}),[]);
+});
+
+test('可申请的俱乐部须今日开放且已解冻至少一元，钱包以服务端开放状态为准',()=>{
+ const club={clubId:'c_a',clubName:'甲',total:200,available:100,pending:100,frozen:0,settled:0,simulation:0};
+ const rules={...club,withdrawalDays:[7,1,3],freezeDays:30};
+ const closed=clubWithdrawalInfo({...rules,withdrawalOpenToday:false});
+ assert.equal(closed.canWithdraw,false);
+ assert.equal(closed.reason,'今日未开放提现');
+ assert.equal(closed.rule,'周一、周三、周日开放提现 · 完单确认后冻结 30 天');
+ assert.equal(clubWithdrawalInfo(rules).canWithdraw,false);
+ const open={...rules,withdrawalOpenToday:true};
+ assert.equal(clubWithdrawalInfo(open).canWithdraw,true);
+ assert.equal(clubWithdrawalInfo(open).reason,'');
+ const frozen=clubWithdrawalInfo({...open,available:99});
+ assert.equal(frozen.canWithdraw,false);
+ assert.match(frozen.reason,/待解冻/);
+ assert.match(clubWithdrawalInfo({...open,available:0,virtualPending:300}).reason,/待对账/);
+ assert.deepEqual(rules.withdrawalDays,[7,1,3]);
+});
+
+test('每日提现和零天冻结沿用旧客户端额度规则，其他俱乐部的关闭不限制本俱乐部',()=>{
+ const club={clubId:'official',clubName:'官方',total:500,available:500,pending:0,frozen:0,settled:0,simulation:0};
+ const daily={...club,withdrawalDays:[1,2,3,4,5,6,7],freezeDays:0,withdrawalOpenToday:true};
+ assert.deepEqual(clubWithdrawalInfo(club),clubWithdrawalInfo(daily));
+ assert.equal(clubWithdrawalInfo(daily).rule,'每天开放提现 · 无额外冻结期');
+ const closed={...club,clubId:'c_b',withdrawalDays:[5],withdrawalOpenToday:false};
+ const belowMin={...daily,clubId:'c_c',available:99};
+ assert.deepEqual([closed,daily,belowMin].filter(row=>clubWithdrawalInfo(row).canWithdraw).map(row=>row.clubId),['official']);
 });
 
 test('H5银行卡核验复用浏览器会话，在提交时携带CSRF',async()=>{

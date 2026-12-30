@@ -101,6 +101,7 @@ class MemberWechatPayeeQrTest {
 
     @Test
     void adminConfiguresPlayerPayeeQrAndPlayerWithdrawsToWechatWithoutBankCard() throws Exception {
+        db.update("UPDATE operating_club SET withdrawal_days_mask=127 WHERE id='official'");
         String staffPass = "AdminPass123";
         String userPass = "PlayerPass123";
         db.update("INSERT INTO staff_account(id,username,name,password_hash,role,disabled,created_at) VALUES('st_qr_admin','qr_admin','管理员',?,'admin',FALSE,1)",

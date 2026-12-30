@@ -1998,6 +1998,7 @@ class ServerIntegrationTest {
         String clubId=staffRow.clubId;
         clubs.change(operator,clubId,map("status","active","platformBps",500));
         Actor manager=auth.authenticate(auth.staffLogin(username,PASSWORD,"192.0.2.212").token(),"staff",false);
+        allowImmediateWithdrawals(manager);
         var member=qualified("escort");
         var application=catalog.apply(member.actor,map("clubId",staffRow.clubNo,"clubName",name,"serviceType","escort","gameIds",List.of("delta")));
         catalog.review(manager,(String)application.get("id"),map("status","assessment"));
@@ -2549,7 +2550,20 @@ class ServerIntegrationTest {
         orders.act(member.actor,o.id,"start",Map.of());orders.act(member.actor,o.id,"finish",map("taskCompleted",true,"note","约定服务已完成"));orders.act(buyer.actor,o.id,"confirm",Map.of());Income income=ledgerDb.income(o.id,member.actor.playerId());assertEquals(0,income.amount);assertEquals("paid",income.status);assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM payout WHERE income_id=?",Integer.class,income.id));
     }
     record WalletFixture(User buyer,User member,Order order,Payment payment){}
+    private Map<String,Object> priorOfficialSettings;
+    @AfterEach void restoreOfficialWithdrawalSettings(){
+        if(priorOfficialSettings!=null)clubs.updateWithdrawalSettings(operator,priorOfficialSettings);
+    }
+    void allowImmediateWithdrawals(Actor manager){
+        // Only the built-in club is shared. Partner clubs are created by individual tests.
+        if(manager==operator&&priorOfficialSettings==null)priorOfficialSettings=clubs.withdrawalSettings(operator);
+        clubs.updateWithdrawalSettings(manager,map("withdrawalDays",List.of(1,2,3,4,5,6,7),"freezeDays",0));
+    }
     WalletFixture completedWallet(boolean real,int amount){
+        allowImmediateWithdrawals(operator);
+        return completedWalletWithCurrentPolicy(real,amount);
+    }
+    WalletFixture completedWalletWithCurrentPolicy(boolean real,int amount){
         User buyer=user(),member=qualified("escort");Order o=create(buyer,"escort",amount);Payment p=paid(buyer,o);
         // Isolated test database fixture only; no external payment request.
         if(real)jdbc.update("UPDATE payment_attempt SET channel='wechat' WHERE id=?",p.id);
@@ -2567,7 +2581,8 @@ class ServerIntegrationTest {
     Map<?,?> memberSettlement(Actor actor){return (Map<?,?>)((List<?>)ledger.wallet(actor).get("settlements")).getFirst();}
     @ParameterizedTest
     @CsvSource({"wechat_h5,false", "wechat_native,true"})
-    void verifiedWebWechatIncomeIsWithdrawableAsSoonAsTheOrderIsConfirmed(String channel,boolean automatic) throws Exception {
+    void verifiedWebWechatIncomeIsAvailableOnConfirmationWithZeroHold(String channel,boolean automatic) throws Exception {
+        allowImmediateWithdrawals(operator);
         User buyer=user(),member=qualified("escort");
         Order order=create(buyer,"escort",10000);
         var webLogin=auth.passwordLogin(member.phone(),PASSWORD,"192.0.2.42",false);
@@ -2617,6 +2632,102 @@ class ServerIntegrationTest {
         bind(member);
         assertEquals("pending",walletDb.withdrawal(withdrawal(member,100,unique())).status);
     }
+    @Test void sevenDayHoldCanEndBeforeTheNextOpenDay(){
+        assertEquals(map("withdrawalDays",List.of(2,4),"freezeDays",7),clubs.withdrawalSettings(operator));
+        long start=clock.millis();
+        try {
+            // Complete on Monday in Shanghai. Next Monday the money is mature but the club opens Tuesday.
+            var zone=ZoneId.of("Asia/Shanghai");
+            clock.now.set(clock.instant().atZone(zone).toLocalDate()
+                .with(java.time.temporal.TemporalAdjusters.next(DayOfWeek.MONDAY))
+                .atTime(12,0).atZone(zone).toInstant().toEpochMilli());
+            var f=completedWalletWithCurrentPolicy(true,500);
+            bind(f.member);
+            clock.advance(Duration.ofDays(1).toMillis());
+            assertEquals(0,available(f.member));
+            assertEquals(409,assertThrows(ApiException.class,()->withdrawal(f.member,100,unique())).status);
+            clock.advance(Duration.ofDays(6).toMillis());
+            assertEquals(400,available(f.member));
+            assertEquals(409,assertThrows(ApiException.class,()->withdrawal(f.member,100,unique())).status);
+            clock.advance(Duration.ofHours(12).toMillis());
+            assertEquals("pending",walletDb.withdrawal(withdrawal(f.member,100,unique())).status);
+        } finally {
+            clock.now.set(start);
+        }
+    }
+
+    @Test void clubWithdrawalRulesFreezeAtConfirmationAndGateOnlyNewApplications() throws Exception {
+        var headers=cookieHeaders(request("POST","/v1/auth/staff/login",
+            map("username",staffAccount("admin"),"password",PASSWORD),Map.of()),true);
+        String path="/v1/admin/club-withdrawal-settings";
+        var previous=clubs.withdrawalSettings(operator);
+        long start=clock.millis();
+        try {
+            assertEquals(200,request("GET",path,null,headers).statusCode());
+            assertEquals(400,request("PATCH",path,map("withdrawalDays",List.of(1),"freezeDays",31),headers).statusCode());
+            int weekday=clock.instant().atZone(ZoneId.of("Asia/Shanghai")).getDayOfWeek().getValue();
+            var response=request("PATCH",path,map("withdrawalDays",List.of(weekday),"freezeDays",30),headers);
+            assertEquals(200,response.statusCode(),response::body);
+            assertEquals(30,data(request("GET",path,null,headers)).path("freezeDays").asInt());
+            var f=completedWalletWithCurrentPolicy(true,10000);
+            bind(f.member);
+            long until=f.order.finishedAt+Duration.ofDays(30).toMillis();
+            assertEquals(until,walletDb.orderIncome(f.order.id).getFirst().releaseAt);
+            assertEquals(8000L,wallets.summary(f.member.actor).get("pending"));
+            clubs.updateWithdrawalSettings(operator,map("withdrawalDays",List.of(1,2,3,4,5,6,7),"freezeDays",0));
+            clock.advance(until-clock.millis()-1);
+            assertEquals(0,available(f.member));
+            assertEquals(409,assertThrows(ApiException.class,()->withdrawal(f.member,100,unique())).status);
+            clock.advance(1);
+            assertEquals(8000,available(f.member));
+            String key=unique(),id=withdrawal(f.member,100,key);
+            int next=clock.instant().atZone(ZoneId.of("Asia/Shanghai")).getDayOfWeek().getValue()%7+1;
+            clubs.updateWithdrawalSettings(operator,map("withdrawalDays",List.of(next),"freezeDays",1));
+            var summary=wallets.summary(f.member.actor);
+            var club=(Map<?,?>)((List<?>)summary.get("clubs")).getFirst();
+            assertEquals(false,club.get("withdrawalOpenToday"));
+            assertEquals(List.of(next),club.get("withdrawalDays"));
+            assertEquals(1,club.get("freezeDays"));
+            assertEquals(id,withdrawal(f.member,100,key));
+            for(String channel:List.of("bank","wechat_qr")){
+                var error=assertThrows(ApiException.class,()->wallets.withdraw(f.member.actor,
+                    map("clubId","official","channel",channel,"amount",100,"password",PASSWORD),unique()));
+                assertEquals(409,error.status);
+                assertTrue(error.getMessage().contains("今天不开放提现"));
+            }
+            assertEquals(1,walletDb.withdrawals(f.member.actor.playerId()).size());
+            assertEquals(7900,available(f.member));
+            clock.advance(Duration.ofDays(1).toMillis());
+            assertNotEquals(id,withdrawal(f.member,100,unique()));
+        } finally {
+            clock.now.set(start);
+            clubs.updateWithdrawalSettings(operator,previous);
+        }
+    }
+
+    @Test void earlyVirtualReconciliationDoesNotShortenTheClubFreeze(){
+        long start=clock.millis();
+        try {
+            enableVirtualReconciliationFixture();
+            var member=qualified("escort");
+            clubs.updateWithdrawalSettings(operator,map("withdrawalDays",List.of(1,2,3,4,5,6,7),"freezeDays",2));
+            var order=completedVirtualSettlementOrder(user(),List.of(member),500,Duration.ofMinutes(15));
+            String proof="fixture-recharge-"+unique();
+            String recharge=standaloneCash(order,5,"virtual-reconciliation-test-openid",proof);
+            verifySettledCash(recharge,proof,450,order.paidAt-1000);
+            assertTrue(wallets.reconcileVirtualIncome(order.id));
+            long until=order.finishedAt+Duration.ofDays(2).toMillis();
+            assertEquals(until,walletDb.orderIncome(order.id).getFirst().releaseAt);
+            assertEquals(400L,wallets.summary(member.actor).get("virtualHolding"));
+            clock.advance(until-clock.millis()-1);
+            assertEquals(0,available(member));
+            clock.advance(1);
+            assertEquals(400,available(member));
+        } finally {
+            clock.now.set(start);
+        }
+    }
+
     @Test void walletCreditsRealAndSimulationSeparatelyAndNeverBackfillsLegacy() throws Exception {
         var demo=completedWallet(false,10000);var summary=wallets.summary(demo.member.actor);
         assertEquals(8000L,summary.get("simulation"));assertEquals(0L,summary.get("total"));assertEquals(0L,summary.get("balance"));
@@ -2888,6 +2999,7 @@ class ServerIntegrationTest {
     }
 
     private void enableVirtualReconciliationFixture(){
+        allowImmediateWithdrawals(operator);
         org.mockito.Mockito.doReturn(true).when(virtualGateway).configured();
         org.mockito.Mockito.doReturn("virtual-offer-fixture").when(virtualGateway).merchantId();
         org.mockito.Mockito.when(settlementVerifier.enabled()).thenReturn(true);
@@ -3051,6 +3163,7 @@ class ServerIntegrationTest {
         String clubId=staffRow.clubId;
         clubs.change(operator,clubId,map("status","active","platformBps",500));
         Actor manager=auth.authenticate(auth.staffLogin(username,PASSWORD,"192.0.2.212").token(),"staff",false);
+        allowImmediateWithdrawals(manager);
         User member=qualified("escort"),buyer=user();
         var application=catalog.apply(member.actor,map("clubId",staffRow.clubNo,"clubName",name,"serviceType","escort","gameIds",List.of("delta")));
         catalog.review(manager,(String)application.get("id"),map("status","assessment"));

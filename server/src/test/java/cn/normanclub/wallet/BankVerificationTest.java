@@ -93,6 +93,7 @@ class BankVerificationTest {
     }
 
     @Test void bothClientsRequireVerifiedCardForNewWithdrawalsButHistoricalRequestsCanBeRecovered() {
+        db.update("UPDATE operating_club SET withdrawal_days_mask=127 WHERE id='official'");
         seedLegacyCard();
         var data = form(HOLDER,true,PASS);
         var take = Map.<String,Object>of("amount",100,"password",PASS);

@@ -760,6 +760,31 @@
         "responses": { "200": { "description": "默认抽佣更新成功" }, "403": { "description": "权限不足" }, "409": { "description": "俱乐部默认抽佣与平台抽佣合计超过 100%" } }
       }
     },
+    "/v1/admin/club-withdrawal-settings": {
+      "get": {
+        "summary": "本店管理员读取打手提现规则",
+        "security": [{ "StaffCookie": [] }],
+        "responses": {
+          "200": { "description": "本店每周提现开放日与资金冻结期", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClubWithdrawalSettingsResponse" } } } },
+          "403": { "description": "无管理权限或俱乐部不可用" }
+        }
+      },
+      "patch": {
+        "summary": "本店管理员保存打手提现规则",
+        "description": "仅修改会话所属俱乐部。开放日适用于所有新提现申请，冻结期适用于设置保存后确认完成的订单。已入账收入沿用原解冻时间。",
+        "security": [{ "StaffCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClubWithdrawalSettings" } } }
+        },
+        "responses": {
+          "200": { "description": "保存后的完整规则", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClubWithdrawalSettingsResponse" } } } },
+          "400": { "description": "日期为空、重复、超出范围，或字段缺失、多余、类型不正确" },
+          "403": { "description": "无管理权限或俱乐部不可用" },
+          "409": { "description": "未能更新本店设置" }
+        }
+      }
+    },
     "/v1/admin/clubs/reports/revenue/{orderId}/settle": {
       "post": {
         "summary": "官方管理员确认已向合作俱乐部结算单笔服务报酬",
@@ -9597,7 +9622,7 @@
     "/v1/wallet": {
       "get": {
         "summary": "本人钱包：真实余额与模拟收入分离",
-        "description": "钱包汇总并返回各订单所属俱乐部的 clubs 余额明细。成员报酬独立于平台对俱乐部的人工结算，H5 已验真完单可提，金币订单须核验覆盖成员报酬的渠道到账。售后暂停或提现冻结的收入不可提取。提现只能使用所选俱乐部账户中可提金额。银行卡脱敏。提现及流水附俱乐部标识，金额为整数分。流水 kind=channel_fee 表示已单独入账的渠道手续费，金额为负，referenceId 指向该笔成员收入。virtual_release 表示解冻，不重复计入收入。",
+        "description": "钱包汇总并返回各订单所属俱乐部的 clubs 余额明细。成员报酬独立于平台对俱乐部的人工结算，订单确认完成后按当时的俱乐部设置计算解冻时间。H5 须核实实付，金币订单须核验覆盖成员报酬的渠道到账。售后暂停或提现冻结的收入不可提取。只能在所选俱乐部的开放日申请提现已解冻的报酬。银行卡脱敏。提现及流水附俱乐部标识，金额为整数分。流水 kind=channel_fee 表示已单独入账的渠道手续费，金额为负，referenceId 指向该笔成员收入。virtual_release 表示金币收入通过渠道对账，不缩短冻结期，不重复计入收入。",
         "responses": {
           "200": {
             "description": "成功",
@@ -9617,10 +9642,15 @@
                               "items": { "type": "object", "properties": {
                                 "clubId": { "type": "string" },
                                 "clubName": { "type": "string" },
+                                "withdrawalDays": { "$ref": "#/components/schemas/ClubWithdrawalSettings/properties/withdrawalDays" },
+                                "freezeDays": { "$ref": "#/components/schemas/ClubWithdrawalSettings/properties/freezeDays" },
+                                "withdrawalOpenToday": { "type": "boolean", "description": "服务器按北京时间判断的本店今日开放状态，提交申请时重新判断" },
                                 "balance": { "type": "integer" },
-                                "available": { "type": "integer" },
-                                "pending": { "type": "integer" },
-                                "frozen": { "type": "integer" },
+                                "available": { "type": "integer", "description": "本店已解冻金额，非开放日仍展示" },
+                                "pending": { "type": "integer", "description": "已入账但冻结期未满或因售后等原因暂不可提的金额" },
+                                "virtualPending": { "type": "integer", "description": "待渠道对账的金币报酬，未计入 pending" },
+                                "virtualHolding": { "type": "integer", "description": "已对账且仍待解冻的金币报酬，包含在 pending 中" },
+                                "frozen": { "type": "integer", "description": "已申请提现的锁定金额" },
                                 "settled": { "type": "integer" }
                               } }
                             },
@@ -10516,7 +10546,7 @@
     "/v1/wallet/withdrawals": {
       "post": {
         "summary": "幂等申请提现并原子冻结",
-        "description": "按所选俱乐部隔离冻结与提现，未传 clubId 时为内置官方俱乐部。支持 bank（本人已核验银行卡）与 wechat_qr（本人已配置收款二维码）。",
+        "description": "按所选俱乐部隔离冻结与提现，未传 clubId 时为内置官方俱乐部。支持 bank（本人已核验银行卡）与 wechat_qr（本人已配置收款二维码）。两种方式都要求所选俱乐部在北京时间当日开放，且该店已解冻余额足够。相同请求号和内容的成功申请可在非开放日幂等重试。",
         "responses": {
           "200": {
             "description": "成功",
@@ -10559,7 +10589,7 @@
             }
           },
           "409": {
-            "description": "状态／并发冲突",
+            "description": "该俱乐部今日未开放、已解冻余额不足、收款账户不可用或请求冲突",
             "content": {
               "application/json": {
                 "schema": {
@@ -10812,7 +10842,7 @@
     "/v1/admin/wallet/virtual-settlement": {
       "get": {
         "summary": "官方后台查看小程序虚拟支付对账进度和银行卡提现记录",
-        "description": "仅官方管理员可查询，含可浏览管理员。订单完成后先核验足额成员报酬，成员余额即可解冻。合作订单继续核验全额俱乐部应收报酬，供官方独立确认俱乐部付款。平台虚拟支付提现独立展示，查询不触发提现。金额单位为分，时间为 Unix 毫秒。",
+        "description": "仅官方管理员可查询，含可浏览管理员。订单完成后先核验足额成员报酬，成员收入同时满足俱乐部冻结期和售后条件后解冻。合作订单继续核验全额俱乐部应收报酬，供官方独立确认俱乐部付款。平台虚拟支付提现独立展示，查询不触发提现。金额单位为分，时间为 Unix 毫秒。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
           { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "const": "staff" } }
@@ -12548,6 +12578,28 @@
           }
         }
       },
+      "ClubWithdrawalSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["withdrawalDays", "freezeDays"],
+        "properties": {
+          "withdrawalDays": {
+            "type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": true, "default": [2, 4],
+            "items": { "type": "integer", "minimum": 1, "maximum": 7 },
+            "description": "北京时间，1 为周一，7 为周日。返回时升序排列。"
+          },
+          "freezeDays": {
+            "type": "integer", "minimum": 0, "maximum": 30, "default": 7,
+            "description": "自订单确认完成时起，每天 24 小时。0 表示不额外冻结。"
+          }
+        }
+      },
+      "ClubWithdrawalSettingsResponse": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Envelope" },
+          { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/ClubWithdrawalSettings" } } }
+        ]
+      },
       "ClubReportPage": {
         "type": "object",
         "required": [
@@ -12928,7 +12980,7 @@
               "requiredAmount": { "type": "integer", "format": "int64", "minimum": 0, "description": "覆盖该订单成员报酬及独立俱乐部应收差额所需总金额" },
               "memberCount": { "type": "integer", "minimum": 1 },
               "finishedAt": { "type": "integer", "format": "int64" },
-              "withdrawableAt": { "type": "integer", "format": "int64", "description": "订单确认完成时间；实际渠道资金足额覆盖成员报酬后可提现" }
+              "withdrawableAt": { "type": "integer", "format": "int64", "description": "该单成员收入最晚的冻结期截止时间。还须满足渠道到账与售后条件，并在俱乐部开放日申请提现。" }
             }
           } },
           "withdrawals": { "type": "array", "maxItems": 200, "description": "按平台发起时间倒序，排除零余额跳过记录。账户仅供展示，可缺省。", "items": {

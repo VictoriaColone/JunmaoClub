@@ -31,6 +31,7 @@ export interface OperatingClub extends ClubOption {
 }
 export interface ClubPayout {bankName:string|null;bankHolder:string|null;bankCard:string|null;wechatQr:string|null;alipayQr:string|null}
 export interface ClubDefaultCommission {defaultCommissionBps:number}
+export interface ClubWithdrawalSettings {withdrawalDays:number[];freezeDays:number}
 export type ClubReportSection='players'|'orders'|'revenue';
 export type RevenueSource='h5'|'mini'|'unknown';
 export interface ReportDates {startDate?:string;endDate?:string}
@@ -125,7 +126,10 @@ export const withdrawalLabels:Record<WithdrawalStatus,string>={pending:'待付�
 export interface WalletBank {bankName:string;lastFour:string;maskedHolder:string;updatedAt:number;verification:'manual_required'|'verified'}
 export interface WalletBankInput {holder:string;bankName:string;bankNumber:string;password:string;consent:boolean}
 export interface MemberWalletBalance {total:number;balance?:number;pending:number;available:number;frozen:number;settled:number;simulation:number;virtualPending?:number;virtualHolding?:number}
-export interface MemberWalletClub extends MemberWalletBalance {clubId:string;clubName:string}
+export interface MemberWalletClub extends MemberWalletBalance {
+  clubId:string;clubName:string;
+  withdrawalDays?:number[];freezeDays?:number;withdrawalOpenToday?:boolean;
+}
 export interface MemberWalletEntry {id:string;clubId?:string;clubName?:string;fundMode:'real'|'simulation'|'virtual_pending';kind:string;referenceId:string;amount:number;createdAt:number}
 export interface MemberWallet extends MemberWalletBalance {clubs?:MemberWalletClub[];virtualHoldDays?:number;holdHours:number;wechatQrConfigured?:boolean;bank?:WalletBank|null;withdrawals:Withdrawal[];entries:MemberWalletEntry[]}
 export interface WalletFunds { balance:number; withdrawing:number; withdrawn:number }

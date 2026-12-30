@@ -11,9 +11,17 @@
 | 产品版本 | **1.0.2**，前后端共用产品版本 |
 | 发布状态 | **1.0.2 生产后端及网关已部署**。小程序已上传开发版，未提交审核 |
 | 核对日期 / 初始源码基线 | 2026-12-30，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地脚本到 **V47**，生产保留 **V50**，详见[迁移记录](DATABASE.md) |
+| 数据库结构 | 本地脚本到 **V51**，生产保留 **V50**，详见[迁移记录](DATABASE.md) |
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2026-12-30 · 1.0.2 俱乐部提现开放日与冻结期（本地开发，未部署）
+
+- `GET /v1/admin/club-withdrawal-settings` 返回会话所属俱乐部的规则。`PATCH` 要求同时提交 `withdrawalDays`（1 至 7 对应周一至周日，至少选一天，不得重复）与 `freezeDays`（0 至 30 的整数）。默认每周二、周四开放，冻结 7 天。仅营业或暂停营业的本店管理员可以读写，更新时锁定俱乐部，有变化才写审计。详见 [OpenAPI](../../server/openapi.json)。
+- 买家确认或系统自动确认完成时，[钱包服务](../../server/src/main/java/cn/normanclub/wallet/WalletService.java)按订单所属俱乐部当时的冻结期计算每笔真实收入的 `release_at`，一天为 24 小时。改配置不重算已入账收入。普通微信须核实实付，金币收入还须通过渠道对账。对账提前完成不缩短冻结期，晚于到期时间也不重新计时。原有售后暂停、模拟收入限制继续生效。
+- `GET /v1/wallet` 的 `clubs[]` 增加 `withdrawalDays`、`freezeDays` 和服务端按北京时间判断的 `withdrawalOpenToday`。未对账金币收入计入 `virtualPending`，已对账但冻结期未满的收入计入 `pending`。非开放日保留 `available` 已解冻额。已申请提现的锁定额仍为 `frozen`。
+- `POST /v1/wallet/withdrawals` 对银行卡和微信收款码均校验当前开放日和该店已解冻金额，非开放日返回 409。变更开放日适用于所有新申请，不影响已提交的审批、付款、撤销及原申请的幂等重试。平台虚拟支付提现任务及俱乐部结算规则不变。
+- 本地后端构建成功，316 项测试通过，未配置独立 Redis 的 2 项集成测试跳过。H2 和接口测试覆盖权限隔离、星期切换、冻结期边界、历史解冻时间、金币提前对账、两种提现方式及申请重试。未连接真实支付渠道。
 
 ## 2026-12-30 · 1.0.2 撤回自营接单建群功能
 
@@ -269,7 +277,7 @@ ESA 免费版已开通并用临时主机验证双向 TLS。已删除临时主机
 
 确认完成的订单在同一事务生成旧income_entry及新wallet_income；仅**本次新生成的收入**进入新钱包，禁止历史回填。只有微信渠道的已确认收款标记real，其余（含验收模拟）为simulation。旧`GET /v1/player/wallet`保留订单/收入列表兼容，available返回0，真实余额改读新接口；后台pendingPayout只聚合新钱包real尚未付款金额，避免把模拟收益当实际应付款。
 
-`total = pending + available + frozen + settled`（仅real，退款冲减后口径）；simulation另列。完成后默认等待24小时（`club.wallet-hold-hours`，0～720），无售后才可提现。待审核/退款处理中blocked，退款驳回解冻，实际退款成功按原成员抽佣快照重算并写冲账流水；已冻结提现/已付款收入不能直接发起自动退款，须先人工核对。全额退款收入归零。旧订单无新钱包记录不能绕过原结算后退款限制。
+`total = pending + available + frozen + settled`（仅real，退款冲减后口径）；simulation另列。本地 V51 起，真实收入按订单确认时本店的冻结期解冻，满足渠道和售后条件后可在开放日申请提现。待审核/退款处理中blocked，退款驳回解冻，实际退款成功按原成员抽佣快照重算并写冲账流水；已冻结提现/已付款收入不能直接发起自动退款，须先人工核对。全额退款收入归零。旧订单无新钱包记录不能绕过原结算后退款限制。
 
 提现pending→approved→processing→paid；pending可撤销，pending/approved可拒绝；processing银行结果不明时必须保留冻结，人工确认银行未付款且显式confirm才可failed解冻。paid要求独立银行流水号、显式到账确认、重新验证密码；相同申请和相同流水重试幂等，流水全局唯一。付款只是平台核对登记，**接口本身不向银行转账**。后台拒绝/解冻不代表撤销已发生的银行付款。
 
@@ -281,9 +289,9 @@ ESA 免费版已开通并用临时主机验证双向 TLS。已删除临时主机
 
 | 接口 | 作用 / 关键输入 |
 |---|---|
-| GET /v1/wallet | 本人真实余额、模拟收入、脱敏银行卡、最近200笔提现及100条收支 |
+| GET /v1/wallet | 本人真实余额、各店提现规则和今日开放状态、模拟收入、脱敏银行卡、最近200笔提现及100条收支 |
 | POST /v1/wallet/bank | holder、bankName、bankNumber、password、consent；需已有身份登记，无处理中提现 |
-| POST /v1/wallet/withdrawals | amount整数100～5000000、password；Idempotency-Key 8～80字符必填，冻结余额 |
+| POST /v1/wallet/withdrawals | amount 整数 100～5000000、password、可选 clubId 和 channel，Idempotency-Key 8～80 字符必填，开放日锁定所选店的已解冻余额 |
 | POST /v1/wallet/withdrawals/{id}/cancel | 仅本人待审核申请，原子解冻 |
 | GET /v1/admin/withdrawals | 最近200笔，前端搜索/筛选；不返回完整银行卡 |
 | POST /v1/admin/withdrawals/{id}/bank | password；仅approved/processing，临时返回完整付款账户并审计 |

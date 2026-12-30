@@ -1,6 +1,7 @@
 package cn.normanclub.admin;
 
 import cn.normanclub.business.RevenueSql;
+import cn.normanclub.wallet.WithdrawalPolicy;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
 
@@ -10,6 +11,8 @@ public interface ClubMapper {
         public String id, clubNo, name, status, ownerId, ownerName, username;
         public Integer platformBps;
         public int defaultCommissionBps;
+        int withdrawalDaysMask, freezeDays;
+        WithdrawalPolicy withdrawalPolicy(){return new WithdrawalPolicy(withdrawalDaysMask,freezeDays);}
         public boolean selfOperated, bankConfigured, wechatQrConfigured, alipayQrConfigured;
         public long createdAt, updatedAt, playerCount, productCount;
     }
@@ -17,7 +20,7 @@ public interface ClubMapper {
         public String id, bankName, bankHolder, bankCard;
         public byte[] wechatQr, alipayQr;
     }
-    String TERMS = "id,club_no,name,status,owner_id,platform_bps,default_commission_bps,self_operated,created_at,updated_at";
+    String TERMS = "id,club_no,name,status,owner_id,platform_bps,default_commission_bps,self_operated,created_at,updated_at,withdrawal_days_mask,freeze_days";
     @Select("""
         SELECT c.id,c.club_no,c.name,c.status,c.owner_id,c.platform_bps,c.default_commission_bps,c.self_operated,
            c.created_at,c.updated_at,s.name owner_name,s.username,
@@ -57,6 +60,8 @@ public interface ClubMapper {
     @Update("UPDATE operating_club SET platform_bps=#{bps},updated_at=#{now} WHERE id=#{id}") void terms(String id,int bps,long now);
     @Update("UPDATE operating_club SET default_commission_bps=#{bps},updated_at=#{now} WHERE id=#{id}")
     void defaultCommission(String id,int bps,long now);
+    @Update("UPDATE operating_club SET withdrawal_days_mask=#{mask},freeze_days=#{days},updated_at=#{now} WHERE id=#{id}")
+    int updateWithdrawalSettings(String id,int mask,int days,long now);
     @Update("UPDATE operating_club SET self_operated=#{selfOperated},updated_at=#{now} WHERE id=#{id}")
     void selfOperated(String id,boolean selfOperated,long now);
     @Select("""

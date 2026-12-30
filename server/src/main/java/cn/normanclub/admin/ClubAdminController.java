@@ -39,4 +39,13 @@ public class ClubAdminController {
             HttpServletRequest request){
         return ApiResponse.ok(service.updateDefaultCommission(actor,body),request);
     }
+    @GetMapping("/club-withdrawal-settings")
+    ApiResponse<?> withdrawalSettings(@AuthenticationPrincipal Actor actor,HttpServletRequest request){
+        return ApiResponse.ok(service.withdrawalSettings(actor),request);
+    }
+    @PatchMapping("/club-withdrawal-settings")
+    ApiResponse<?> updateWithdrawalSettings(@AuthenticationPrincipal Actor actor,@RequestBody Map<String,Object> body,
+            HttpServletRequest request){
+        return ApiResponse.ok(service.updateWithdrawalSettings(actor,body),request);
+    }
 }

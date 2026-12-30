@@ -11,7 +11,11 @@ public interface WalletMapper {
     class PayeeQr {public String playerId,updatedBy;public byte[] qrImage;public long updatedAt;}
     class WithdrawalQr {public byte[] qrImage;}
     class Balance {public long total,pending,available,frozen,paid,simulation,virtualPending,virtualHolding;}
-    class ClubBalance extends Balance {public String clubId,clubName;}
+    class ClubBalance extends Balance {
+        public String clubId,clubName;
+        public int withdrawalDaysMask,freezeDays;
+        WithdrawalPolicy policy(){return new WithdrawalPolicy(withdrawalDaysMask,freezeDays);}
+    }
     class Income {public String incomeId,orderId,playerId,fundMode,clubId="official";public long amount,frozen,paid,releaseAt;public boolean blocked;}
     class Withdrawal {public String id,userId,playerId,playerName,requestKey,channel,status,holderCipher,numberCipher,bankName,lastFour,reviewNote,paymentReference,paymentNote,clubName;public String clubId="official";public long amount,createdAt,updatedAt;public Long paidAt;}
     class Allocation {public String incomeId;public long amount;}
@@ -90,10 +94,11 @@ public interface WalletMapper {
         """;
     @Select("SELECT "+BALANCE_FIELDS+" FROM wallet_income w WHERE w.player_id=#{id}") Balance balance(String id,long now);
     @Select("SELECT "+BALANCE_FIELDS+" FROM wallet_income w WHERE w.player_id=#{id} AND w.club_id=#{clubId}") Balance clubBalance(String id,String clubId,long now);
-    @Select("SELECT c.id club_id,c.name club_name, "+BALANCE_FIELDS+"""
+    String CLUB_FIELDS="c.id club_id,c.name club_name,c.withdrawal_days_mask,c.freeze_days";
+    @Select("SELECT "+CLUB_FIELDS+", "+BALANCE_FIELDS+"""
         FROM operating_club c LEFT JOIN wallet_income w ON w.club_id=c.id AND w.player_id=#{id}
         WHERE w.income_id IS NOT NULL OR EXISTS(SELECT 1 FROM service_qualification q WHERE q.club_id=c.id AND q.player_id=#{id})
-        GROUP BY c.id,c.name ORDER BY c.id,c.name
+        GROUP BY c.id,c.name,c.withdrawal_days_mask,c.freeze_days ORDER BY c.id,c.name
         """) List<ClubBalance> clubBalances(String id,long now);
     @Select("SELECT w.* FROM wallet_income w WHERE w.player_id=#{id} AND w.club_id=#{clubId} AND w.fund_mode='real' AND "+READY_TO_WITHDRAW+
         " AND w.amount>w.frozen+w.paid ORDER BY w.release_at,w.income_id FOR UPDATE") List<Income> available(String id,String clubId,long now);
@@ -107,7 +112,8 @@ public interface WalletMapper {
     @Select(WITHDRAWALS+" WHERE w.id=#{id}") Withdrawal withdrawal(String id);
     @Select("<script>"+WITHDRAWALS+" <where><if test='player!=null'>w.player_id=#{player}</if></where> ORDER BY w.created_at DESC,w.id DESC LIMIT 200</script>") List<Withdrawal> withdrawals(String player);
     @Select(WITHDRAWALS+" WHERE w.club_id=#{clubId} ORDER BY w.created_at DESC,w.id DESC LIMIT 200") List<Withdrawal> clubWithdrawals(String clubId);
-    @Select("SELECT name FROM operating_club WHERE id=#{clubId}") String clubName(String clubId);
+    @Select("SELECT "+CLUB_FIELDS+" FROM operating_club c WHERE c.id=#{clubId}")
+    ClubBalance withdrawalClub(String clubId);
     @Select("SELECT COUNT(*) FROM withdrawal_request WHERE player_id=#{id} AND status='pending'") int active(String id);
     @Select("SELECT COUNT(*) FROM withdrawal_request WHERE status='pending' AND club_id=#{clubId}") int pendingWithdrawalCount(String clubId);
     @Select("SELECT id FROM withdrawal_request WHERE payment_reference=#{reference}") String referenceOwner(String reference);
@@ -185,9 +191,9 @@ public interface WalletMapper {
     @Select("SELECT "+RevenueSql.VIRTUAL_ALLOCATED+" FROM club_order o WHERE o.id=#{id}")
     long validVirtualAllocationTotal(String id,long now);
     @Update("""
-        UPDATE wallet_income SET fund_mode='real', release_at=LEAST(release_at,#{now})
+        UPDATE wallet_income SET fund_mode='real'
         WHERE income_id=#{id} AND fund_mode='virtual_pending' AND blocked=FALSE AND frozen=0 AND paid=0
-        """) int releaseVirtualIncome(@Param("id") String id,@Param("now") long now);
+        """) int releaseVirtualIncome(@Param("id") String id);
     @Select("""
         SELECT v.* FROM wechat_virtual_settlement_receipt v
         WHERE v.app_id=#{appId} AND v.offer_id=#{offerId} AND v.payer_scope=#{payerScope}

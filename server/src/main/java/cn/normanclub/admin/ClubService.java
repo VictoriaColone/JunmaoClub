@@ -9,6 +9,7 @@ import cn.normanclub.common.ServiceText;
 import cn.normanclub.security.Actor;
 import cn.normanclub.security.Crypto;
 import cn.normanclub.wallet.PayeeQrImage;
+import cn.normanclub.wallet.WithdrawalPolicy;
 import java.time.Clock;
 import java.text.Normalizer;
 import java.util.Locale;
@@ -224,5 +225,31 @@ public class ClubService {
             audit.record(actor.name(),"调整俱乐部默认抽佣",club.id,club.defaultCommissionBps+" → "+bps+" 基点");
         }
         return Map.of("defaultCommissionBps",bps);
+    }
+
+    private Map<String,Object> withdrawalView(WithdrawalPolicy policy){
+        return Map.of("withdrawalDays",policy.withdrawalDays(),"freezeDays",policy.freezeDays());
+    }
+
+    public Map<String,Object> withdrawalSettings(Actor actor){
+        return withdrawalView(editableClub(actor,false).withdrawalPolicy());
+    }
+
+    @Transactional
+    public Map<String,Object> updateWithdrawalSettings(Actor actor,Map<String,Object> body){
+        var club=editableClub(actor,true);
+        var input=new Inputs(body,"withdrawalDays","freezeDays");
+        int freezeDays=input.integer("freezeDays",0,30);
+        require(body.get("withdrawalDays") instanceof List<?>,400,"请选择提现开放日");
+        var next=WithdrawalPolicy.fromDays((List<?>)body.get("withdrawalDays"),freezeDays);
+        var previous=club.withdrawalPolicy();
+        if(!next.equals(previous)){
+            require(clubs.updateWithdrawalSettings(club.id,next.withdrawalDaysMask(),next.freezeDays(),clock.millis())==1,
+                409,"提现设置未更新，请刷新后重试");
+            audit.record(actor.name(),"调整俱乐部提现设置",club.id,
+                "每周开放日 "+previous.withdrawalDays()+" → "+next.withdrawalDays()+
+                "，冻结期 "+previous.freezeDays()+" → "+next.freezeDays()+" 天");
+        }
+        return withdrawalView(next);
     }
 }

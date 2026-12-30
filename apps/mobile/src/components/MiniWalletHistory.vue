@@ -124,9 +124,9 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
               <view class="record-club">{{walletClubName(wallet,e.clubId,e.clubName)}}</view>
               <view class="account-subpage-note">
                 {{time(e.createdAt)}}
-                <text v-if="e.kind==='virtual_release'"> · 已解冻</text>
+                <text v-if="e.kind==='virtual_release'"> · 已对账</text>
                 <text v-else-if="e.fundMode==='simulation'"> · 模拟</text>
-                <text v-else-if="e.kind==='credit'&&e.fundMode==='virtual_pending'&&!releasedIncomeIds.has(e.referenceId)"> · 待解冻</text>
+                <text v-else-if="e.kind==='credit'&&e.fundMode==='virtual_pending'&&!releasedIncomeIds.has(e.referenceId)"> · 待对账</text>
               </view>
             </view>
           </view>

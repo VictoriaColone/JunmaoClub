@@ -5,7 +5,7 @@ import type {AdminOrderFilters,AdminOrderPage,ReportDates} from './types';
 import type { ShareCard, ShareCardSettings, ShareCardInput } from './types';
 import type {SocialCounts,SocialList,SocialPage,ClubBanner,ClubBannerSettings,ClubBannerInput} from './types';
 import type {CatalogClub,ClubFollows,CatalogQuery,ProductPage,HomeRanking,HomeRankingKind,RankingOption} from './types';
-import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,ClubBatchSettlementInput,ClubBatchSettlementResult,OperatingClub,ClubPayout,ClubDefaultCommission,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
+import type {PlatformSwitches,ClubReport,ClubReportFilters,ClubReportSection,ClubBatchSettlementInput,ClubBatchSettlementResult,OperatingClub,ClubPayout,ClubDefaultCommission,ClubWithdrawalSettings,MemberEnrollment,ApplicationInput,AccountProfile,AccountProfileInput,EscortProfile} from './types';
 import type {AdminWalletOverview,MemberWallet,ProductCreate,ProductUpdate,VirtualSettlementOverview,WalletBank,WalletBankInput,WechatCustomerService,WechatLoginStatus,WechatSandboxPayment,WechatSandboxPaymentStatus,WechatProfile,WechatProfileInput,WechatWalletRecharge,Withdrawal,WithdrawalChannel,WithdrawalPayeeDetails} from './types';
 import type { UserIdentity, UserIdentityInput, PaymentAttempt, ClubUser, AdminMemberDetails, Product, Application, ServiceType, ClubSettings, Dashboard, Game, GameInput, Order, OrderFilters, OrderInput, Player, Role, Session, Settlement, Transport, Wallet, Audit } from './types';
 function appendDates(params:URLSearchParams,dates:ReportDates){
@@ -145,6 +145,10 @@ export class ClubApi {
   clubDefaultCommission(){return this.request<ClubDefaultCommission>('GET','/v1/admin/club-default-commission');}
   updateClubDefaultCommission(defaultCommissionBps:number){
     return this.request<ClubDefaultCommission>('PATCH','/v1/admin/club-default-commission',{defaultCommissionBps});
+  }
+  clubWithdrawalSettings(){return this.request<ClubWithdrawalSettings>('GET','/v1/admin/club-withdrawal-settings');}
+  updateClubWithdrawalSettings({withdrawalDays,freezeDays}:ClubWithdrawalSettings){
+    return this.request<ClubWithdrawalSettings>('PATCH','/v1/admin/club-withdrawal-settings',{withdrawalDays,freezeDays});
   }
   settleClubRevenue(orderId:string,amount:number,reference?:string){
     return this.request<unknown>('POST','/v1/admin/clubs/reports/revenue/'+encodeURIComponent(orderId)+'/settle',{amount,reference});

@@ -178,7 +178,7 @@ onUnmounted(() => {
                 <th scope="row">{{row.label}}</th><td v-for="{key} in statuses" :key="key">{{amount(row[key])}}</td>
               </tr></tbody>
             </table>
-            <p class="wallet-note"><template v-if="dates.startDate">仅统计所选期间完成的订单，提现审批仍显示全部申请。</template>余额包含待解冻报酬。H5 订单完成且核实实付后可提现，虚拟支付订单经渠道足额结算核验后可提现。俱乐部可用自有资金向陪玩付款，独立办理提现。</p>
+            <p class="wallet-note"><template v-if="dates.startDate">仅统计所选期间完成的订单，提现审批仍显示全部申请。</template>余额包含待解冻报酬。订单确认完成后开始计算冻结期，金币订单还需核实渠道到账。打手可在本店开放日申请提现已解冻的报酬。俱乐部可用自有资金向陪玩付款，独立办理提现。</p>
           </div>
 
           <section class="panel wallet-member-table" aria-labelledby="wallet-member-heading">

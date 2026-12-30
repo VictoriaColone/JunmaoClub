@@ -5,11 +5,19 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.2**，已冻结源码发布快照 |
-| 结构版本 | 本地脚本到 **Flyway V47**，生产保留 **V50** |
+| 结构版本 | 本地脚本到 **Flyway V51**，生产保留 **V50** |
 | 核对日期 / 初始源码基线 | 2026-12-30，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
+
+## 2026-12-30 · 1.0.2 V51 俱乐部打手提现规则（本地开发，未部署）
+
+- [V51](../../server/src/main/resources/db/migration/V51__club_withdrawal_settings.sql) 为 `operating_club` 增加两个非空整数列。新旧俱乐部均默认每周二、周四开放提现，冻结 7 天。
+- `withdrawal_days_mask` 默认 10。最低位到第七位分别表示周一至周日，周二和周四对应 2 和 8，127 表示每天。`ck_club_withdrawal_days` 限定为 1 至 127。`freeze_days` 默认 7，`ck_club_freeze_days` 限定为 0 至 30，0 表示无额外冻结期。
+- 新确认的真实服务收入写入 `wallet_income.release_at = club_order.finished_at + freeze_days × 86400000`。金币对账通过只将 `fund_mode` 从 `virtual_pending` 改为 `real`，保留原时间。周开放日只在发起新申请时检查。迁移不回写任何收入、提现申请或流水。
+- V48 至 V50 已按原样补齐，并与历史上线包逐字节比对。未恢复企微运行代码。H2 的 MySQL 模式已验证空库初始化、V50 升级、重复执行、默认值、约束及已有解冻时间保留。未在生产库执行 V51。
+- 发布时先备份并核对现网 Flyway 历史及校验值，在旧服务停止写入后执行 V51，确认新后端健康和默认规则，再更新管理后台、H5 和小程序。曾执行未上线试验版 V51 的隔离测试库需改用干净的数据库，避免同号迁移冲突。
 
 ## 2026-12-30 · 1.0.2 生产测试订单清理（沿用 V50）
 
@@ -19,7 +27,7 @@
 ## 2026-12-30 · 1.0.2 建群功能回退与生产迁移保留
 
 - 生产先备份，再撤下建群任务、服务配置和前端入口。未回灌数据库或删除数据。V48 至 V50 已执行，保留任务表 `wecom_group_task`、会话表 `wecom_group_session`、客服表 `wecom_service_staff`、轮转表 `wecom_service_rotation` 和 Flyway 历史。回退后的应用不再读写这四张表。回查生产版本 V50，失败迁移为 0。
-- 原脚本随功能一起移出工作树，已保存在本机 `.local/backups/20261230-wecom-withdrawn/source/server/src/main/resources/db/migration/` 和当日上线包中。**不要复用 V48 至 V50**。下次引入更高版本迁移前，先从备份原样补齐这三份已执行脚本，核对生产校验值，再分别验证空库和 V50 升级。试验用 V51 从未上线，无需恢复。
+- 原脚本随功能一起移出工作树，已保存在本机 `.local/backups/20261230-wecom-withdrawn/source/server/src/main/resources/db/migration/` 和当日上线包中。**不要复用 V48 至 V50**。开发提现设置时已从备份补齐这三份已执行脚本。企微试验用 V51 从未上线，未恢复。
 
 ## 2026-12-26 · 1.0.2 虚拟支付提现成功时间（沿用 V47）
 
