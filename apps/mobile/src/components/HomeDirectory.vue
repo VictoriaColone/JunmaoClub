@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,watch} from 'vue';
-import {qualifiedGames,type EscortProfile,type Game,type ServiceType} from '@stellar/core';
+import {qualifiedGames,serviceTypeLabels,type EscortProfile,type Game,type ServiceType} from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import MemberFollow from './MemberFollow.vue';
 import EscortAvatar from './EscortAvatar.vue';
@@ -42,8 +42,8 @@ function gameNames(ids:string[]){
 const visibleClubs=computed(()=>clubMatches.value.slice(0,limit.value).map(club=>{
   const offers=club.offers??[];
   const services=[];
-  if(offers.some(o=>o.serviceType==='hourly'))services.push('组队');
-  if(offers.some(o=>o.serviceType==='escort'))services.push('护航');
+  if(offers.some(o=>o.serviceType==='hourly'))services.push(serviceTypeLabels.hourly);
+  if(offers.some(o=>o.serviceType==='escort'))services.push(serviceTypeLabels.escort);
   return {...club,letters:Array.from(club.name).slice(0,2).join(''),theme:'cover-'+(Number(club.clubNo)%3),
     services:services.join(' · ')||'营业中',
     games:gameNames(offers.map(o=>o.gameId))||(club.offers?'暂无在售服务':'查看俱乐部服务')};
@@ -134,7 +134,7 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
 
     <view v-if="isClubs" class="discover-list">
       <view v-for="club in visibleClubs" :key="club.id" class="discover-club discover-card">
-        <view class="club-entry discover-action" role="button" tabindex="0" hover-class="club-card-pressed"
+        <view class="club-entry discover-action" role="button" tabindex="0" hover-class="club-entry-pressed" :hover-stay-time="70"
           :aria-label="'进入'+club.name+'主页'" @touchstart="copying.begin()" @tap="openClub(club.id)">
           <view class="club-cover" :class="club.id==='official'?'cover-brand':club.theme" aria-hidden="true">
             <image v-if="club.id==='official'" class="club-emblem" :src="junmaoIcon" mode="aspectFill"/>
@@ -186,10 +186,10 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
             </view>
             <view class="member-services">
               <button v-for="type in row.types" :key="type" class="member-service discover-action" role="button" tabindex="0"
-                hover-class="club-pressed" hover-stop-propagation :aria-label="'查看'+row.profile.name+(type==='hourly'?'组队':'护航')+'服务'"
+                hover-class="club-pressed" hover-stop-propagation :aria-label="'查看'+row.profile.name+(serviceTypeLabels[type])+'服务'"
                 @tap.stop="openMember(row.profile,type)">
                 <view class="service-badge" :class="{escort:type==='escort'}">
-                  {{type==='hourly'?'组队':'护航'}}<view class="service-chevron"><UniIcons type="right" :size="11" color="currentColor"/></view>
+                  {{serviceTypeLabels[type]}}<view class="service-chevron"><UniIcons type="right" :size="11" color="currentColor"/></view>
                 </view>
               </button>
               <view v-if="row.profile.voiceUrl" class="member-voice">
@@ -241,6 +241,7 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
 .discover-club {display:flex;align-items:center;border-radius:0;}
 .discover-club + .discover-club {border-top:1px solid var(--club-border);}
 .club-entry {display:flex;gap:13px;align-items:flex-start;flex:1;min-width:0;padding:18px 0 18px 16px;}
+.club-entry-pressed .discover-name {color:var(--club-primary);}
 .discover-list .discover-action:focus-visible {outline-offset:-3px;}
 .club-cover {
   flex:none;display:flex;justify-content:center;align-items:center;

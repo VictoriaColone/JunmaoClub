@@ -100,7 +100,11 @@ public class HomeRankingService {
     private final Store db;
     private final AuditService audit;
     private final CatalogMapper catalog;
-    public HomeRankingService(Store db,AuditService audit,CatalogMapper catalog){this.db=db;this.audit=audit;this.catalog=catalog;}
+    private final HomeAdStore ads;
+    private final java.time.Clock clock;
+    public HomeRankingService(Store db,AuditService audit,CatalogMapper catalog,HomeAdStore ads,java.time.Clock clock){
+        this.db=db;this.audit=audit;this.catalog=catalog;this.ads=ads;this.clock=clock;
+    }
 
     private void authorize(Actor actor,String kind){
         actor.requireOfficialAdmin();
@@ -109,7 +113,18 @@ public class HomeRankingService {
     public Layout layout(String kind){
         var value=db.layout(kind);
         require(value!=null,503,"广告位配置暂不可用");
-        return value;
+        if("members".equals(kind))return value;
+        var ids=value.slots();
+        // The first configuration retires that position's legacy pin. Empty days use natural ordering.
+        for(var position:ads.positions(kind,clock.millis())){
+            ids.set(position.slotNo-1,null);
+            if(position.id==null||!HomeAdMaterials.version(position).equals(position.materialHash))continue;
+            ids.replaceAll(id->position.id.equals(id)?null:id);
+            ids.set(position.slotNo-1,position.id);
+        }
+        if(ids.equals(value.slots()))return value;
+        int revision=Objects.hash(value.revision(),ids)&Integer.MAX_VALUE;
+        return new Layout(revision,ids.get(0),ids.get(1),ids.get(2),ids.get(3),ids.get(4));
     }
 
     private List<Option> options(String kind,String search,List<String> ids){
@@ -146,6 +161,7 @@ public class HomeRankingService {
     public State save(Actor actor,String kind,Map<String,Object> body){
         authorize(actor,kind);
         actor.roles("admin");
+        require("members".equals(kind),409,"商品和俱乐部广告位请通过已付款申请审核上架");
         var input=new Inputs(body,"expectedRevision","slots");
         int expected=input.integer("expectedRevision",0,Integer.MAX_VALUE-1);
         require(body.get("slots") instanceof List<?> list&&list.size()==5,400,"请提交前五个位置，自动位置留空");

@@ -63,10 +63,30 @@ class WechatGatewayTest {
     byte[] payload(String app)throws Exception{return payload(app, "JSAPI");}
     byte[] payload(String app, String tradeType)throws Exception{
         String plain=json.writeValueAsString(Map.of("appid",app,"mchid","1234567890","out_trade_no","a".repeat(32),"transaction_id","fixture-txn","trade_state","SUCCESS","trade_type",tradeType,"amount",Map.of("total",100,"currency","CNY")));
-        String nonce="0123456789ab",aad="transaction";var cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,new SecretKeySpec(apiKey.getBytes(StandardCharsets.UTF_8),"AES"),new GCMParameterSpec(128,nonce.getBytes(StandardCharsets.UTF_8)));cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));String encrypted=Base64.getEncoder().encodeToString(cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8)));
-        return json.writeValueAsBytes(Map.of("id","fixture-event","event_type","TRANSACTION.SUCCESS","resource_type","encrypt-resource","resource",Map.of("algorithm","AEAD_AES_256_GCM","ciphertext",encrypted,"associated_data",aad,"nonce",nonce,"original_type","transaction")));
+        return envelope(plain,"transaction","TRANSACTION.SUCCESS");
+    }
+    byte[] envelope(String plain,String original,String event)throws Exception{
+        String nonce="0123456789ab",aad=original;var cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,new SecretKeySpec(apiKey.getBytes(StandardCharsets.UTF_8),"AES"),new GCMParameterSpec(128,nonce.getBytes(StandardCharsets.UTF_8)));cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));String encrypted=Base64.getEncoder().encodeToString(cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8)));
+        return json.writeValueAsBytes(Map.of("id","fixture-event","event_type",event,"resource_type","encrypt-resource","resource",Map.of("algorithm","AEAD_AES_256_GCM","ciphertext",encrypted,"associated_data",aad,"nonce",nonce,"original_type",original)));
     }
     Map<String,String> signed(byte[] body,long timestamp)throws Exception{String nonce="fixture-notification";var signature=Signature.getInstance("SHA256withRSA");signature.initSign(platform.getPrivate());signature.update((timestamp+"\n"+nonce+"\n"+new String(body,StandardCharsets.UTF_8)+"\n").getBytes(StandardCharsets.UTF_8));return Map.of("wechatpay-timestamp",Long.toString(timestamp),"wechatpay-nonce",nonce,"wechatpay-serial",PUBLIC_KEY_ID,"wechatpay-signature",Base64.getEncoder().encodeToString(signature.sign()));}
+    @Test void adRefundRequiresVerifiedEnvelopeMerchantAndStableTradeReference() throws Exception {
+        gateway=splitGateway();
+        String id="AD"+"1".repeat(30);
+        String refund="R"+Crypto.sha256("ad_refund_"+id).substring(0,31);
+        for(String merchant:List.of("1234567890","1234567891")){
+            var payload=Map.of("mchid",merchant,"out_trade_no",id,"transaction_id","fixture-txn",
+                "out_refund_no",refund,"refund_id","fixture-refund","refund_status","SUCCESS","amount",Map.of("total",770,"refund",770));
+            var message=envelope(json.writeValueAsString(payload),"refund","REFUND.SUCCESS");
+            var headers=signed(message,clock.instant().getEpochSecond());
+            if(merchant.equals("1234567890")){
+                var event=gateway.verifyAdRefund(headers,message);
+                assertEquals("refunded",event.status());assertEquals(770,event.amount());assertEquals(id,event.paymentId());
+                assertThrows(ApiException.class,()->gateway.verifyAdRefund(signed(message,clock.instant().getEpochSecond()-301),message));
+            }else assertThrows(ApiException.class,()->gateway.verifyAdRefund(headers,message));
+        }
+    }
+
     @Test void nativeOnlyStartsWithoutOfficialAccountSecretAndVerifiesNativeNotification() throws Exception {
         gateway = gateway(merchantEnvironment().withProperty("club.wechat.native-enabled", "true")
             .withProperty("club.jobs-enabled", "true"));

@@ -98,6 +98,23 @@ class WechatWebPrepayTest {
         verifyNoInteractions(h5);
     }
 
+    @Test void adsUseTheSameNativeAppAndNotifyOriginWithAnIndependentDeadline(){
+        payment.id="AD"+"b".repeat(30);
+        var response=new com.wechat.pay.java.service.payments.nativepay.model.PrepayResponse();
+        response.setCodeUrl("weixin://wxpay/bizpayurl/up?pr=fixture");
+        when(nativePay.prepay(any())).thenReturn(response);
+        long deadline=order.expiresAt-60_000;
+        prepay.nativePay(payment,"首页广告位",deadline,"https://www.junmaoclub.cn");
+        var captured=ArgumentCaptor.forClass(com.wechat.pay.java.service.payments.nativepay.model.PrepayRequest.class);
+        verify(nativePay).prepay(captured.capture());
+        var actual=captured.getValue();
+        assertEquals("https://notify.junmaoclub.cn/api/v1/payments/notify/wechat",actual.getNotifyUrl());
+        assertEquals("wx9876543210987654",actual.getAppid());
+        assertEquals(payment.id,actual.getOutTradeNo());
+        assertEquals(payment.amount,actual.getAmount().getTotal());
+        assertEquals(WechatWebPrepay.expireTime(deadline),actual.getTimeExpire());
+    }
+
     @Test void malformedSdkActionsAndHostNamesCannotBeReturnedToUsers() {
         payment.channel = "wechat_h5";
         var response = new PrepayResponse(); response.setH5Url("https://outside.example/pay");

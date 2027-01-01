@@ -2,7 +2,7 @@
 import {computed, onMounted, onUnmounted, ref, watch} from 'vue';
 import {Refresh, Search} from '@element-plus/icons-vue';
 import {ElMessage,ElMessageBox} from 'element-plus';
-import {ApiError, money, requestKey, statusLabels, time, type ClubReport, type ClubReportFilters,
+import {ApiError, money, requestKey, serviceTypeLabels, statusLabels, time, type ClubReport, type ClubReportFilters,
   type ClubReportSection, type ClubReportRow, type ClubPayout, type OperatingClub, type OrderStatus,
   type ClubBatchSettlementInput, type ClubBatchSettlementOrder} from '@stellar/core';
 import {api,useStaff} from '../store';
@@ -288,7 +288,7 @@ onUnmounted(()=>{
         </el-table-column>
         <template v-if="isPlayers">
           <el-table-column prop="name" label="打手昵称" min-width="132"/>
-          <el-table-column label="服务类型" min-width="126"><template #default="{row}">{{[row.hourly&&'组队',row.escort&&'护航'].filter(Boolean).join(' · ')}}</template></el-table-column>
+          <el-table-column label="服务类型" min-width="126"><template #default="{row}">{{[row.hourly&&serviceTypeLabels.hourly,row.escort&&serviceTypeLabels.escort].filter(Boolean).join(' · ')}}</template></el-table-column>
           <el-table-column label="接单状态" width="112"><template #default="{row}">
             <el-tag :type="row.available?'success':'info'">{{row.available?'可接单':'暂停接单'}}</el-tag>
           </template></el-table-column>

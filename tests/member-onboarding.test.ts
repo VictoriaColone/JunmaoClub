@@ -21,8 +21,8 @@ test('俱乐部六位编号和名称精确匹配才联动，清空或部分搜�
   assert.deepEqual(searchChoices('clubName','星',clubs,games),[clubs[1]]);
   assert.deepEqual(searchChoices('game','英雄',clubs,games),games);
   assert.deepEqual(searchChoices('game','LOL',clubs,games),games);
-  assert.deepEqual(searchChoices('service','护',clubs,games),[{id:'escort',name:'护航'}]);
-  assert.deepEqual(searchChoices('service','组',clubs,games),[{id:'hourly',name:'组队'}]);
+  assert.deepEqual(searchChoices('service','技',clubs,games),[{id:'escort',name:'技术'}]);
+  assert.deepEqual(searchChoices('service','娱',clubs,games),[{id:'hourly',name:'娱乐'}]);
 });
 
 test('申请状态只锁定目标俱乐部、游戏、类型，拒绝可重新申请',()=>{
@@ -49,13 +49,13 @@ test('未选择俱乐部时展示全部已入驻与申请中的接单资格，�
 
   const all=progressItems(clubs,games,[pending],profile);
   assert.deepEqual(all.map(item=>[item.label,item.state]),[
-    ['君茂电竞 · 英雄联盟 · 护航','已入驻 · 可接单'],
-    ['星河电竞 · 英雄联盟 · 组队','资料审核中'],
-    ['暂停店 · 英雄联盟 · 组队','已入驻 · 禁止接单'],
+    ['君茂电竞 · 英雄联盟 · 技术','已入驻 · 可接单'],
+    ['星河电竞 · 英雄联盟 · 娱乐','资料审核中'],
+    ['暂停店 · 英雄联盟 · 娱乐','已入驻 · 禁止接单'],
   ]);
 
   const filtered=progressItems(clubs,games,[pending],profile,'official');
   assert.deepEqual(filtered.map(item=>[item.label,item.state]),[
-    ['英雄联盟 · 护航','已入驻 · 可接单'],
+    ['英雄联盟 · 技术','已入驻 · 可接单'],
   ]);
 });

@@ -19,7 +19,13 @@ public interface PaymentGateway {
     }
     String merchantId();
     Map<String,Object> create(Rows.Payment payment);
+    default String createAdQr(Rows.Payment payment,long expiresAt,String siteOrigin) {
+        throw new cn.normanclub.common.ApiException(503,"微信扫码支付尚未开通");
+    }
     VerifiedPayment verify(Map<String,String> headers,byte[] body);
+    record VerifiedRefund(String paymentId,String transactionId,String merchantId,String channelRefundId,int amount,String status) {}
+    default VerifiedRefund verifyAdRefund(Map<String,String> headers,byte[] body){return null;}
+    default RefundStatus refundAd(Rows.Refund refund,Rows.Payment payment,String siteOrigin){return refund(refund,payment);}
     Status query(Rows.Payment payment);
     Status close(Rows.Payment payment);
     RefundStatus refund(Rows.Refund refund,Rows.Payment payment);

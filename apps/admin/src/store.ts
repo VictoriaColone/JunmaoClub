@@ -1,3 +1,4 @@
+import {homeAdsApi} from './home-ads';
 import type {OfficialAdministrator,NewAdministrator,AdminChange} from './official-admin';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
@@ -7,6 +8,7 @@ export const acceptanceMode=import.meta.env.VITE_API_MODE==='acceptance';
 // The admin always authenticates with the server, including acceptance builds.
 const staffRequest=acceptanceMode?createAcceptanceTransport(import.meta.env.VITE_API_BASE_URL||'/api','staff'):createHttpTransport(import.meta.env.VITE_API_BASE_URL||'/api','staff');
 export const api=new ClubApi(staffRequest);
+export const homeAds=homeAdsApi(staffRequest);
 
 const adminPath='/v1/admin/staff';
 export const officialAdmins={

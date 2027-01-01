@@ -1,9 +1,9 @@
-import {canServe, type Application, type ClubOption, type Game, type Player, type ServiceType} from '@stellar/core';
+import {canServe, serviceTypeLabels, type Application, type ClubOption, type Game, type Player, type ServiceType} from '@stellar/core';
 
 export type SearchKey='clubId'|'clubName'|'game'|'service';
 export type SearchChoice={id:string;name:string;clubNo?:string};
 export type Selection={clubId:string;clubName:string;game:string;service:string};
-export const services=[{id:'hourly',name:'组队'},{id:'escort',name:'护航'}] as const;
+export const services=[{id:'hourly',name:serviceTypeLabels.hourly},{id:'escort',name:serviceTypeLabels.escort}] as const;
 
 export function searchKey(value:string){
   return value.trim().normalize('NFKC').replace(/\s+/g,' ').toLowerCase();

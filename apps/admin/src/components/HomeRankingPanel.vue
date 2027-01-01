@@ -4,6 +4,7 @@ import {ElMessage,ElMessageBox} from 'element-plus';
 import {ArrowUp,ArrowDown,Close,Plus,Refresh,Search} from '@element-plus/icons-vue';
 import {ApiError,type HomeRankingKind,type HomeRanking,type RankingOption} from '@stellar/core';
 import {api} from '../store';
+import HomeAdDesk from './HomeAdDesk.vue';
 
 const props=defineProps<{readonly?:boolean}>();
 const emit=defineEmits<{expired:[]}>();
@@ -44,6 +45,7 @@ async function load(target:HomeRankingKind){
   saved.value=undefined;
   slots.value=[];
   warning.value='';
+  if(target!=='members'){loading.value=false;return;}
   loading.value=true;
   try{
     const result=await api.homeRanking(target);
@@ -106,15 +108,17 @@ void load(kind.value);
 </script>
 
 <template>
-  <section class="panel ranking-panel" aria-label="广告位管理">
+  <section class="panel ranking-panel" :class="{commercial:kind!=='members'}" aria-label="广告位管理">
     <div class="ranking-top">
       <div class="ranking-tabs" role="group" aria-label="选择列表">
         <button v-for="item in groups" :key="item.key" :aria-pressed="item.key===kind" :disabled="saving"
           @click="item.key!==kind&&load(item.key)">{{item.name}}</button>
       </div>
-      <el-button :icon="Refresh" :disabled="loading||saving" @click="load(kind)">刷新</el-button>
+      <el-button v-if="kind==='members'" :icon="Refresh" :disabled="loading||saving" @click="load(kind)">刷新</el-button>
     </div>
-    <p class="ranking-note">留空的位置自动补齐。下架、停业或不符合筛选条件的内容会自动跳过。<span v-if="kind==='clubs'">对应「推荐」页的俱乐部列表。精选页的筛选栏最多展示 3 家。</span><span v-else-if="kind==='members'">对应「大神」页的成员列表。</span><span v-else>对应「精选」页的推荐排序。按价格或热度排序时不置顶。</span></p>
+    <HomeAdDesk v-if="kind!=='members'" :key="kind" :kind="kind" official :readonly="readonly" @expired="emit('expired')"/>
+    <template v-else>
+    <p class="ranking-note">留空的位置自动补齐。停业或不符合筛选条件的成员会自动跳过。<span>对应「大神」页的成员列表。</span></p>
     <p v-if="warning" class="ranking-error" role="alert">{{warning}} <el-button link @click="load(kind)">重新读取</el-button></p>
     <p v-if="loading" class="ranking-note" role="status">正在读取广告位…</p>
     <template v-if="saved">
@@ -159,11 +163,13 @@ void load(kind.value);
         </template>
       </div>
     </el-dialog>
+    </template>
   </section>
 </template>
 
 <style scoped>
 .ranking-panel{max-width:960px;padding:0 24px;overflow:hidden}
+.ranking-panel.commercial{max-width:1160px}
 .ranking-top,.ranking-tabs,.ranking-footer,.ranking-actions,.ranking-select{display:flex;align-items:center}
 .ranking-top{justify-content:space-between;border-bottom:1px solid var(--club-border)}
 .ranking-tabs{gap:24px}

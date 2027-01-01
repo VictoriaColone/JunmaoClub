@@ -59,12 +59,51 @@ public class WechatGateway implements PaymentGateway {
         Amount amount=new Amount();amount.setTotal(payment.amount);amount.setCurrency("CNY");r.setAmount(amount);Payer payer=new Payer();payer.setOpenid(crypto.decrypt(cipher));r.setPayer(payer);
         try{var p=jsapi.prepayWithRequestPayment(r);return map("appId",p.getAppId(),"timeStamp",p.getTimeStamp(),"nonceStr",p.getNonceStr(),"package",p.getPackageVal(),"signType",p.getSignType(),"paySign",p.getPaySign());}catch(Exception e){throw new ApiException(503,"微信下单暂未完成，请查询订单结果后重试");}
     }
+    @Override public String createAdQr(Rows.Payment payment,long expiresAt,String siteOrigin){
+        String reason=config.checkoutUnavailableReason("wechat_native");
+        require(reason==null,503,reason);
+        require("wechat_native".equals(payment.channel)&&config.merchantId.equals(payment.merchantId),409,"广告收款配置已变更");
+        return (String)web.nativePay(payment,ClubBrand.NAME+" · 首页广告位",expiresAt,siteOrigin).get("codeUrl");
+    }
     private String header(Map<String,String> headers,String name){return headers.entrySet().stream().filter(e->e.getKey().equalsIgnoreCase(name)).map(Map.Entry::getValue).findFirst().orElse("");}
+    private <T> T notification(Map<String,String> headers,byte[] body,Class<T> type){
+        enabled();
+        require(body.length>0&&body.length<=65536,400,"支付通知格式无效");
+        String timestamp=header(headers,"Wechatpay-Timestamp");
+        require(timestamp.matches("[0-9]{10,12}")&&Math.abs(clock.instant().getEpochSecond()-Long.parseLong(timestamp))<=300,400,"支付通知已过期");
+        try{
+            var request=new RequestParam.Builder().serialNumber(header(headers,"Wechatpay-Serial"))
+                    .nonce(header(headers,"Wechatpay-Nonce")).signature(header(headers,"Wechatpay-Signature"))
+                    .timestamp(timestamp).body(new String(body,StandardCharsets.UTF_8)).build();
+            return parser.parse(request,type);
+        }catch(Exception e){throw new ApiException(400,"微信支付通知核验未通过");}
+    }
     public VerifiedPayment verify(Map<String,String> headers,byte[] body){
-        enabled();require(body.length>0&&body.length<=65536,400,"支付通知格式无效");String timestamp=header(headers,"Wechatpay-Timestamp");
-        try{require(timestamp.matches("[0-9]{10,12}")&&Math.abs(clock.instant().getEpochSecond()-Long.parseLong(timestamp))<=300,400,"支付通知已过期");var request=new RequestParam.Builder().serialNumber(header(headers,"Wechatpay-Serial")).nonce(header(headers,"Wechatpay-Nonce")).signature(header(headers,"Wechatpay-Signature")).timestamp(timestamp).body(new String(body,StandardCharsets.UTF_8)).build();
-            var transaction=parser.parse(request,Transaction.class);var envelope=json.readTree(body);require("TRANSACTION.SUCCESS".equals(envelope.path("event_type").asText()),400,"不是支付成功通知");return verified(transaction,envelope.path("id").asText());
-        }catch(ApiException e){throw e;}catch(Exception e){throw new ApiException(400,"微信支付通知核验未通过");}
+        var transaction=notification(headers,body,Transaction.class);
+        var envelope=json.readTree(body);
+        require("TRANSACTION.SUCCESS".equals(envelope.path("event_type").asText()),400,"不是支付成功通知");
+        return verified(transaction,envelope.path("id").asText());
+    }
+    private static final class RefundNotice {
+        String mchid,out_trade_no,transaction_id,out_refund_no,refund_id,refund_status;
+        com.wechat.pay.java.service.refund.model.Amount amount;
+    }
+    private static String refundKey(String id){return "R"+Crypto.sha256(id).substring(0,31);}
+    @Override public VerifiedRefund verifyAdRefund(Map<String,String> headers,byte[] body){
+        if(body.length==0||body.length>65536)return null;
+        String event;
+        try{event=json.readTree(body).path("event_type").asText("");}catch(RuntimeException e){return null;}
+        if(!event.startsWith("REFUND."))return null;
+        // The envelope only selects the parser. No state is changed before verification and decryption.
+        var n=notification(headers,body,RefundNotice.class);
+        require(n!=null&&config.merchantId.equals(n.mchid)&&HomeAdPayments.isAd(n.out_trade_no)
+                &&refundKey(HomeAdPayments.refundId(n.out_trade_no)).equals(n.out_refund_no)
+                &&n.refund_id!=null&&!n.refund_id.isBlank()&&n.amount!=null&&n.amount.getTotal()!=null
+                &&n.amount.getTotal().equals(n.amount.getRefund())&&n.amount.getTotal()>0&&n.amount.getTotal()<=Integer.MAX_VALUE
+                &&event.equals("REFUND."+n.refund_status)&&Set.of("SUCCESS","CLOSED","ABNORMAL").contains(n.refund_status),
+                400,"微信退款通知不匹配");
+        return new VerifiedRefund(n.out_trade_no,n.transaction_id,n.mchid,n.refund_id,n.amount.getRefund().intValue(),
+                "SUCCESS".equals(n.refund_status)?"refunded":"refund_issue");
     }
     private static String channelFor(Transaction.TradeTypeEnum tradeType) {
         require(tradeType != null, 400, "缺少微信交易类型");
@@ -97,12 +136,34 @@ public class WechatGateway implements PaymentGateway {
         return new Status(closed ? "closed" : "pending", null);
     }
     public Status close(Rows.Payment p){enabled();var r=new CloseOrderRequest();r.setMchid(config.merchantId);r.setOutTradeNo(p.id);try{jsapi.closeOrder(r);return new Status("closed",null);}catch(ServiceException e){if("ORDERPAID".equals(e.getErrorCode()))return query(p);if("ORDER_NOT_EXIST".equals(e.getErrorCode())||"ORDERCLOSED".equals(e.getErrorCode()))return new Status("closed",null);throw new ApiException(503,"微信关单结果待确认");}}
-    public RefundStatus refund(Rows.Refund r,Rows.Payment p){
-        enabled();String key="R"+Crypto.sha256(r.id).substring(0,31);com.wechat.pay.java.service.refund.model.Refund result;
+    public RefundStatus refund(Rows.Refund r,Rows.Payment p){return refund(r,p,null);}
+    @Override public RefundStatus refundAd(Rows.Refund r,Rows.Payment p,String siteOrigin){
+        require(HomeAdPayments.isAd(p.id)&&r.id.equals(HomeAdPayments.refundId(p.id))&&r.amount==p.amount,409,"广告退款单不匹配");
+        return refund(r,p,config.notifyUrl(siteOrigin));
+    }
+    private RefundStatus refund(Rows.Refund r,Rows.Payment p,String notifyUrl){
+        enabled();
+        String key=refundKey(r.id);
+        com.wechat.pay.java.service.refund.model.Refund result;
         var query=new QueryByOutRefundNoRequest();query.setOutRefundNo(key);
-        try{result=refunds.queryByOutRefundNo(query);}catch(ServiceException ex){if(!"RESOURCE_NOT_EXISTS".equals(ex.getErrorCode()))throw new ApiException(503,"退款结果待确认");require(p.transactionId!=null&&!p.transactionId.isBlank(),409,"缺少已核实的微信支付交易号");var request=new CreateRequest();request.setTransactionId(p.transactionId);request.setOutRefundNo(key);request.setReason("订单售后退款");var amount=new AmountReq();amount.setTotal((long)p.amount);amount.setRefund((long)r.amount);amount.setCurrency("CNY");request.setAmount(amount);result=refunds.create(request);}
-        require(key.equals(result.getOutRefundNo())&&p.id.equals(result.getOutTradeNo())&&Objects.equals(p.transactionId,result.getTransactionId())&&result.getAmount()!=null&&result.getAmount().getRefund()==r.amount&&result.getAmount().getTotal()==p.amount&&"CNY".equals(result.getAmount().getCurrency()),400,"微信退款结果归属或金额不匹配");
-        require(Set.of("SUCCESS","PROCESSING").contains(String.valueOf(result.getStatus())),409,"微信退款异常，须人工核对渠道结果；钱包保持冻结");
-        return new RefundStatus("SUCCESS".equals(String.valueOf(result.getStatus()))?"refunded":"processing",r.id,result.getRefundId(),r.amount);
+        try{result=refunds.queryByOutRefundNo(query);}
+        catch(ServiceException ex){
+            if(!"RESOURCE_NOT_EXISTS".equals(ex.getErrorCode()))throw new ApiException(503,"退款结果待确认");
+            require(p.transactionId!=null&&!p.transactionId.isBlank(),409,"缺少已核实的微信支付交易号");
+            var request=new CreateRequest();
+            request.setTransactionId(p.transactionId);request.setOutRefundNo(key);
+            request.setReason(notifyUrl==null?"订单售后退款":"首页广告位退款");
+            if(notifyUrl!=null)request.setNotifyUrl(notifyUrl);
+            var amount=new AmountReq();amount.setTotal((long)p.amount);amount.setRefund((long)r.amount);amount.setCurrency("CNY");
+            request.setAmount(amount);result=refunds.create(request);
+        }
+        require(key.equals(result.getOutRefundNo())&&p.id.equals(result.getOutTradeNo())&&Objects.equals(p.transactionId,result.getTransactionId())
+                &&result.getAmount()!=null&&result.getAmount().getRefund()==r.amount&&result.getAmount().getTotal()==p.amount
+                &&"CNY".equals(result.getAmount().getCurrency()),400,"微信退款结果归属或金额不匹配");
+        String status=String.valueOf(result.getStatus());
+        if(notifyUrl!=null&&Set.of("CLOSED","ABNORMAL").contains(status))
+            return new RefundStatus("refund_issue",r.id,result.getRefundId(),r.amount);
+        require(Set.of("SUCCESS","PROCESSING").contains(status),409,"微信退款异常，须人工核对渠道结果；钱包保持冻结");
+        return new RefundStatus("SUCCESS".equals(status)?"refunded":"processing",r.id,result.getRefundId(),r.amount);
     }
 }

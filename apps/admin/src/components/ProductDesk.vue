@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue';
 import {ElMessage} from 'element-plus';
-import {money,requestKey,serviceLabels,type Game,type Product,type ProductCreate,type ProductUpdate,type ServiceType} from '@stellar/core';
+import {money,requestKey,serviceTypeLabels,type Game,type Product,type ProductCreate,type ProductUpdate,type ServiceType} from '@stellar/core';
 import {api,useStaff} from '../store';
 import {compressBanner} from '../banner-image';
 
@@ -130,7 +130,7 @@ function beforeClose(done:()=>void){if(!saving.value&&!reading.value)done();}
       <el-button v-if="!props.readonly" type="primary" :disabled="saving||!games.length" @click="add">新增商品</el-button>
     </div>
     <el-table :data="visible" row-key="id" empty-text="暂无此状态的俱乐部商品" class="clean-table">
-      <el-table-column label="商品名称" min-width="190"><template #default="{row}"><div class="table-game"><strong>{{row.title}}</strong><small>{{gameName(row.gameId)}} · {{serviceLabels[row.serviceType as keyof typeof serviceLabels]}}</small></div></template></el-table-column>
+      <el-table-column label="商品名称" min-width="190"><template #default="{row}"><div class="table-game"><strong>{{row.title}}</strong><small>{{gameName(row.gameId)}} · {{serviceTypeLabels[row.serviceType as keyof typeof serviceTypeLabels]}}</small></div></template></el-table-column>
       <el-table-column label="玩法类目" prop="playCategory" min-width="118"/>
       <el-table-column label="单价" width="140"><template #default="{row}"><span class="table-money">¥{{money(row.price)}} / {{row.serviceType==='hourly'?'小时':'份'}}</span></template></el-table-column>
       <el-table-column label="状态" width="90"><template #default="{row}"><span class="status-badge" :class="{serving:row.active}">{{row.active?'已上架':'已下架'}}</span></template></el-table-column>
@@ -147,7 +147,7 @@ function beforeClose(done:()=>void){if(!saving.value&&!reading.value)done();}
   <el-dialog v-model="dialog" :title="creating?'新增商品':'编辑商品'" width="min(540px, calc(100vw - 32px))" top="5vh"
     :before-close="beforeClose" :close-on-click-modal="false" :show-close="!saving&&!reading">
     <el-form label-position="top" :disabled="saving||reading" @submit.prevent="submit">
-      <p v-if="editing" class="product-context">{{gameName(editing.gameId)}} · {{serviceLabels[editing.serviceType]}}</p>
+      <p v-if="editing" class="product-context">{{gameName(editing.gameId)}} · {{serviceTypeLabels[editing.serviceType]}}</p>
       <div v-else class="product-classification">
         <el-form-item label="游戏" for="club-product-game" required>
           <el-select id="club-product-game" v-model="form.gameId" placeholder="请选择游戏">
@@ -156,8 +156,8 @@ function beforeClose(done:()=>void){if(!saving.value&&!reading.value)done();}
         </el-form-item>
         <el-form-item label="服务类型" for="club-product-service" required>
           <el-select id="club-product-service" v-model="form.serviceType" placeholder="请选择服务类型">
-            <el-option label="时长组队" value="hourly"/>
-            <el-option label="护航服务" value="escort"/>
+            <el-option :label="serviceTypeLabels.hourly" value="hourly"/>
+            <el-option :label="serviceTypeLabels.escort" value="escort"/>
           </el-select>
         </el-form-item>
       </div>

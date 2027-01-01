@@ -215,6 +215,150 @@
         }
       }
     },
+    "/v1/admin/home-ads/{kind}/slots": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}],
+      "get": {
+        "summary": "查看各位置日价",
+        "description": "官方后台读取五个位置，未定价的位置默认关闭。",
+        "security": [{"StaffCookie": []}],
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdSlotsResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/slots/{number}": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}, {"name": "number", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 5}}],
+      "patch": {
+        "summary": "按位设置日价及开放状态",
+        "description": "仅可操作的官方管理员。价格以分计，不设置时长，不改变已预留订单。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [{"name": "X-Session-Audience", "in": "header", "schema": {"type": "string", "const": "staff"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdSettings"}}}},
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdSlotsResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"},
+          "409": {"description": "排期、卡片内容、价格版本或申请状态已变更"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/available": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}],
+      "get": {
+        "summary": "读取本店可选卡片与连续可预约日期",
+        "description": "限本店主理人或自营管理员。北京时间今天至今天加 14 天，按目标卡片排除同卡和同位的冲突。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [{"name": "targetId", "in": "query", "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdInventoryResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"},
+          "404": {"description": "素材或申请不存在，或不属于当前俱乐部"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/checkout": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}],
+      "post": {
+        "summary": "预订本店广告并取得微信 Native 支付二维码",
+        "description": "选择起止日期，含结束日，至少一个计费日。仅选今天起投并当天过审时赠送今天剩余时段。未来起投逐日计费。后端锁价并核实支付后送审。重试沿用原请求键和参数。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [{"name": "X-Session-Audience", "in": "header", "schema": {"type": "string", "const": "staff"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdCheckout"}}}},
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdBookingResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"},
+          "404": {"description": "素材或申请不存在，或不属于当前俱乐部"},
+          "409": {"description": "排期、卡片内容、价格版本或申请状态已变更"},
+          "503": {"description": "微信扫码暂不可用，请核对原单后再试"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/mine": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}],
+      "get": {
+        "summary": "本店广告申请记录",
+        "description": "每页 20 条，含未付款记录。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [{"$ref": "#/components/parameters/HomeAdPage"}, {"$ref": "#/components/parameters/HomeAdStatus"}],
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdHistoryResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/mine/{id}": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}, {"$ref": "#/components/parameters/HomeAdId"}],
+      "get": {
+        "summary": "查询本店广告申请和付款进度",
+        "description": "从服务端读取核实结果，不接受客户端付款确认。",
+        "security": [{"StaffCookie": []}],
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdBookingResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"},
+          "404": {"description": "素材或申请不存在，或不属于当前俱乐部"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/reviews": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}],
+      "get": {
+        "summary": "官方后台已付款申请列表",
+        "description": "每页 20 条，待审核按截止时间优先。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [{"$ref": "#/components/parameters/HomeAdPage"}, {"$ref": "#/components/parameters/HomeAdStatus"}],
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdHistoryResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/reviews/{id}/cover": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}, {"$ref": "#/components/parameters/HomeAdId"}],
+      "get": {
+        "summary": "官方后台核对商品封面",
+        "description": "限已付款且卡片版本匹配的商品，返回 JPEG 数据地址。",
+        "security": [{"StaffCookie": []}],
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdCoverResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"},
+          "404": {"description": "素材或申请不存在，或不属于当前俱乐部"}
+        }
+      }
+    },
+    "/v1/admin/home-ads/{kind}/reviews/{id}": {
+      "parameters": [{"$ref": "#/components/parameters/HomeAdKind"}, {"$ref": "#/components/parameters/HomeAdId"}],
+      "post": {
+        "summary": "通过排期或拒绝并全额原路退款",
+        "description": "仅可操作的官方管理员。计费开始时仍未通过的申请自动退款。拒绝说明选填，退款成功以微信核验为准。",
+        "security": [{"StaffCookie": []}],
+        "parameters": [{"name": "X-Session-Audience", "in": "header", "schema": {"type": "string", "const": "staff"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdReview"}}}},
+        "responses": {
+          "200": {"description": "成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomeAdBookingResponse"}}}},
+          "400": {"description": "参数无效"},
+          "401": {"description": "后台会话无效"},
+          "403": {"description": "无权限或写入校验失败"},
+          "404": {"description": "素材或申请不存在，或不属于当前俱乐部"},
+          "409": {"description": "排期、卡片内容、价格版本或申请状态已变更"}
+        }
+      }
+    },
     "/v1/admin/home-ranking/{kind}": {
       "parameters": [{ "$ref": "#/components/parameters/HomeRankingKind" }],
       "get": {
@@ -228,8 +372,8 @@
         }
       },
       "patch": {
-        "summary": "保存首页列表的五个广告位",
-        "description": "一次保存一个列表，从第 1 位到第 5 位依次提交候选 ID。null 表示自动补位，非空 ID 必须有效且不重复。",
+        "summary": "保存首页陪玩的五个广告位",
+        "description": "仅支持 members，商品和俱乐部坑位通过付费审核申请管理。从第 1 位到第 5 位依次提交候选 ID。null 表示自动补位，非空 ID 必须有效且不重复。",
         "security": [{ "StaffCookie": [] }],
         "parameters": [
           { "name": "X-Session-Audience", "in": "header", "schema": { "type": "string", "const": "staff" } },
@@ -250,7 +394,7 @@
           "400": { "description": "列表、位置数量或候选 ID 无效" },
           "401": { "description": "需要登录" },
           "403": { "description": "仅限官方管理员并校验 CSRF" },
-          "409": { "description": "修订号过期，请重新读取" }
+          "409": { "description": "仅允许手工更新陪玩，或修订号已过期" }
         }
       }
     },
@@ -6363,7 +6507,8 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope"
+                  "type": "object", "required": ["code", "message"],
+                  "properties": { "code": { "const": "SUCCESS" }, "message": { "type": "string" } }
                 }
               }
             }
@@ -6430,34 +6575,17 @@
           }
         },
         "parameters": [
-          {
-            "name": "X-Session-Audience",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "user",
-                "staff"
-              ],
-              "default": "user"
-            }
-          }
+          { "name": "Wechatpay-Timestamp", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "Wechatpay-Nonce", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "Wechatpay-Serial", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "Wechatpay-Signature", "in": "header", "required": true, "schema": { "type": "string" } }
         ],
         "security": [],
         "requestBody": {
           "required": true,
-          "content": {
-            "application/json": {
-              "schema": {}
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "string"
-              }
-            }
-          }
+          "content": { "application/json": { "schema": { "type": "object" } } }
         },
-        "description": "只接受渠道服务端通知。适配器须核验原始签名、商户/应用与付款成功状态；服务端绑定URL渠道、支付单、金额/CNY及交易号，事件号只能属于同一支付单；相同通知幂等处理。未配置渠道返回503。"
+        "description": "只接受渠道服务端通知。微信 SDK 先对原文验签并解密。付款核对渠道、商户、应用、支付单、金额、币种和交易号。广告 Native 付款及全额退款按广告单独立核验，退款另核对原交易和退款单号。重复通知幂等处理。未配置渠道返回 503。"
       }
     },
     "/v1/payments/notify/alipay": {
@@ -12178,6 +12306,10 @@
   },
   "components": {
     "parameters": {
+      "HomeAdKind": {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["products", "clubs"]}},
+      "HomeAdId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^AD[0-9a-f]{30}$"}},
+      "HomeAdPage": {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 1000000, "default": 1}},
+      "HomeAdStatus": {"name": "status", "in": "query", "schema": {"$ref": "#/components/schemas/HomeAdStatus"}},
       "HomeRankingKind": {
         "name": "kind", "in": "path", "required": true,
         "schema": { "type": "string", "enum": ["products","clubs","members"] }
@@ -12414,6 +12546,143 @@
           "detail": { "type": "string" },
           "active": { "type": "boolean", "description": "原目标已不可用时返回 false，公开列表自动补位" }
         }
+      },
+      "HomeAdStatus": {"type": "string", "enum": ["unpaid", "pending", "approved", "closed", "refunding", "refunded", "refund_issue"]},
+      "HomeAdSlot": {
+        "type": "object",
+        "required": ["slotNo", "dailyPrice", "enabled", "revision"],
+        "properties": {
+          "slotNo": {"type": "integer", "minimum": 1, "maximum": 5},
+          "dailyPrice": {"type": "integer", "minimum": 0},
+          "enabled": {"type": "boolean"},
+          "revision": {"type": "integer", "minimum": 0}
+        }
+      },
+      "HomeAdSettings": {
+        "type": "object",
+        "required": ["dailyPrice", "enabled", "revision"],
+        "properties": {
+          "dailyPrice": {"type": "integer", "minimum": 1, "maximum": 143165576},
+          "enabled": {"type": "boolean"},
+          "revision": {"type": "integer", "minimum": 0, "maximum": 2147483646}
+        },
+        "additionalProperties": false
+      },
+      "HomeAdRange": {
+        "type": "object",
+        "required": ["startDate", "firstEnd", "lastEnd"],
+        "properties": {
+          "startDate": {"type": "string", "format": "date"},
+          "firstEnd": {"type": "string", "format": "date"},
+          "lastEnd": {"type": "string", "format": "date"}
+        },
+        "description": "开始日与可选结束日的闭区间。仅选择今天起投时，最早结束日为明天。"
+      },
+      "HomeAdOffer": {
+        "type": "object",
+        "required": ["slotNo", "revision", "dailyPrice", "ranges"],
+        "properties": {
+          "slotNo": {"type": "integer", "minimum": 1, "maximum": 5},
+          "revision": {"type": "integer", "minimum": 1},
+          "dailyPrice": {"type": "integer", "minimum": 1},
+          "ranges": {"type": "array", "items": {"$ref": "#/components/schemas/HomeAdRange"}}
+        }
+      },
+      "HomeAdCard": {
+        "type": "object",
+        "required": ["id", "title", "detail", "version"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "detail": {"type": "string"},
+          "version": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      },
+      "HomeAdInventory": {
+        "type": "object",
+        "required": ["today", "offers", "choices"],
+        "properties": {
+          "today": {"type": "string", "format": "date"},
+          "offers": {"type": "array", "items": {"$ref": "#/components/schemas/HomeAdOffer"}},
+          "choices": {"type": "array", "items": {"$ref": "#/components/schemas/HomeAdCard"}},
+          "unavailable": {"type": "string"}
+        }
+      },
+      "HomeAdCheckout": {
+        "type": "object",
+        "required": ["targetId", "version", "slotNo", "revision", "quoteDay", "startDate", "endDate", "requestKey"],
+        "properties": {
+          "targetId": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,48}$"},
+          "version": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "slotNo": {"type": "integer", "minimum": 1, "maximum": 5},
+          "revision": {"type": "integer", "minimum": 1},
+          "quoteDay": {"type": "string", "format": "date"},
+          "startDate": {"type": "string", "format": "date"},
+          "endDate": {"type": "string", "format": "date"},
+          "requestKey": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{8,80}$"}
+        },
+        "additionalProperties": false
+      },
+      "HomeAdReview": {
+        "type": "object",
+        "required": ["approve"],
+        "properties": {"approve": {"type": "boolean"}, "reason": {"type": "string", "maxLength": 120}},
+        "additionalProperties": false
+      },
+      "HomeAdBooking": {
+        "type": "object",
+        "required": ["id", "kind", "slotNo", "targetId", "title", "detail", "hasCover", "clubName", "clubNo", "dailyPrice", "periodDays", "amount", "startsAt", "billFrom", "endsAt", "status", "createdAt", "expiresAt", "syncError"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^AD[0-9a-f]{30}$"},
+          "kind": {"type": "string", "enum": ["products", "clubs"]},
+          "slotNo": {"type": "integer", "minimum": 1, "maximum": 5},
+          "targetId": {"type": "string"},
+          "title": {"type": "string"},
+          "detail": {"type": "string"},
+          "hasCover": {"type": "boolean"},
+          "clubName": {"type": "string"},
+          "clubNo": {"type": "string"},
+          "dailyPrice": {"type": "integer", "minimum": 1},
+          "periodDays": {"type": "integer", "minimum": 1, "maximum": 15, "description": "按所选日期计算的付费天数"},
+          "amount": {"type": "integer", "minimum": 1},
+          "startsAt": {"type": "integer", "format": "int64", "description": "选择的开始日零点，审核通过后才可展示"},
+          "billFrom": {"type": "integer", "format": "int64", "description": "计费起点及审核截止时刻"},
+          "endsAt": {"type": "integer", "format": "int64", "description": "结束日次日零点，不包含该时刻"},
+          "status": {"$ref": "#/components/schemas/HomeAdStatus"},
+          "createdAt": {"type": "integer", "format": "int64"},
+          "expiresAt": {"type": "integer", "format": "int64"},
+          "paidAt": {"type": "integer", "format": "int64"},
+          "reviewedAt": {"type": "integer", "format": "int64"},
+          "refundedAt": {"type": "integer", "format": "int64"},
+          "reason": {"type": "string"},
+          "unavailable": {"type": "boolean"},
+          "codeUrl": {"type": "string", "description": "仅本店待付款广告单的预约和单笔查询可返回"},
+          "syncError": {"type": "boolean"}
+        }
+      },
+      "HomeAdHistory": {
+        "type": "object",
+        "required": ["total", "pending", "items"],
+        "properties": {
+          "total": {"type": "integer", "minimum": 0},
+          "pending": {"type": "integer", "minimum": 0},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/HomeAdBooking"}}
+        }
+      },
+      "HomeAdSlotsResponse": {
+        "allOf": [{"$ref": "#/components/schemas/Envelope"}, {"type": "object", "required": ["data"], "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/HomeAdSlot"}, "minItems": 5, "maxItems": 5}}}]
+      },
+      "HomeAdInventoryResponse": {
+        "allOf": [{"$ref": "#/components/schemas/Envelope"}, {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/HomeAdInventory"}}}]
+      },
+      "HomeAdBookingResponse": {
+        "allOf": [{"$ref": "#/components/schemas/Envelope"}, {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/HomeAdBooking"}}}]
+      },
+      "HomeAdHistoryResponse": {
+        "allOf": [{"$ref": "#/components/schemas/Envelope"}, {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/HomeAdHistory"}}}]
+      },
+      "HomeAdCoverResponse": {
+        "allOf": [{"$ref": "#/components/schemas/Envelope"}, {"type": "object", "required": ["data"], "properties": {"data": {"type": "string", "pattern": "^data:image/jpeg;base64,"}}}]
       },
       "HomeRankingResponse": {
         "allOf": [

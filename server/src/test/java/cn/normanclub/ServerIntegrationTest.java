@@ -1545,6 +1545,259 @@ class ServerIntegrationTest {
     private static final Map<String,String> GUEST=Map.of("Origin","http://127.0.0.1:4180",
         "X-Session-Audience","staff","X-Client-Type","h5");
 
+    @Autowired HomeAdService ads;
+    @Autowired HomeAdStore adDb;
+    @Autowired HomeAdPayments adPayments;
+    @Autowired HomeRankingService ranking;
+
+    void adChannel(){
+        org.mockito.Mockito.doReturn(true).when(webGateway).configured();
+        org.mockito.Mockito.doReturn("fixture-merchant").when(webGateway).merchantId();
+        org.mockito.Mockito.doReturn(null).when(webGateway).checkoutUnavailableReason("wechat_native");
+        org.mockito.Mockito.doReturn("weixin://wxpay/bizpayurl?pr=fixture").when(webGateway)
+                .createAdQr(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyString());
+    }
+    private PaymentGateway.VerifiedPayment adReceipt(HomeAdStore.Booking b){
+        return new PaymentGateway.VerifiedPayment("wechat_native",b.id,"tx"+b.id,b.merchantId,b.amount,"CNY","ev"+b.id);
+    }
+    private Map<String,Object> adInput(String date,JsonNode choice){
+        LocalDate today=LocalDate.ofInstant(clock.instant(),ZoneId.of("Asia/Shanghai"));
+        LocalDate start=LocalDate.parse(date);
+        return map("requestKey",unique(),"startDate",date,"endDate",start.plusDays(start.equals(today)?2:1).toString(),
+            "quoteDay",today.toString(),"slotNo",1,"revision",1,"targetId",choice.path("id").asText(),
+            "version",choice.path("version").asText());
+    }
+    private void resetAds(long now){
+        jdbc.update("DELETE FROM home_ad_booking");
+        jdbc.update("UPDATE home_ad_slot SET daily_price=0,enabled=FALSE,revision=0");
+        clock.now.set(now);
+    }
+    @Test void homeAdOwnerPaysBeforeReviewAndGetsTodayFree() throws Exception {
+        long before=clock.millis();
+        String name="ads_"+unique(),root="/v1/admin/home-ads/clubs";
+        registerClub(map("username",name,"ownerName","主理人","password",PASSWORD,"name","测试广告"+unique()));
+        var owner=authDb.staffByUsername(name);
+        clubs.change(operator,owner.clubId,map("status","active","platformBps",500));
+        var partner=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",name,"password",PASSWORD),Map.of()),true);
+        var platform=cookieHeaders(request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of()),true);
+        adChannel();
+        try {
+            var config=map("enabled",true,"dailyPrice",350,"revision",0);
+            var viewer=new Actor("ads-view","只读管理员","viewer",null,"","staff",false,"official",true);
+            assertEquals(5,ads.settings(viewer,"clubs").size());
+            assertEquals(403,assertThrows(ApiException.class,()->ads.configure(viewer,"clubs",1,config)).status);
+            assertEquals(400,request("PATCH",root+"/slots/1",map("enabled",true,"dailyPrice",350,"revision",0,"periodDays",1),platform).statusCode());
+            assertEquals(403,request("PATCH",root+"/slots/1",config,partner).statusCode());
+            assertEquals(403,request("GET",root+"/reviews",null,partner).statusCode());
+            assertEquals(400,request("GET","/v1/admin/home-ads/members/slots",null,platform).statusCode());
+            assertEquals(0,data(request("GET",root+"/available",null,partner)).required("offers").size());
+            var saved=request("PATCH",root+"/slots/1",config,platform);
+            assertEquals(200,saved.statusCode(),saved.body());
+            assertEquals(5,data(saved).size());
+            assertEquals(409,request("PATCH",root+"/slots/1",config,platform).statusCode());
+            var inventory=data(request("GET",root+"/available",null,partner));
+            assertEquals(15,inventory.at("/offers/0/ranges").size());
+            assertEquals(1,inventory.required("choices").size());
+            assertEquals(350,inventory.at("/offers/0/dailyPrice").asInt());
+            assertFalse(inventory.at("/offers/0").has("periodDays"));
+            assertEquals(inventory.at("/offers/0/ranges/1/startDate").asText(),inventory.at("/offers/0/ranges/0/firstEnd").asText());
+            var input=adInput(inventory.path("today").asText(),inventory.at("/choices/0"));
+            String validEnd=(String)input.put("endDate",inventory.path("today").asText());
+            assertEquals(400,request("POST",root+"/checkout",input,partner).statusCode());
+            input.put("endDate",validEnd);
+            input.put("periodDays",3);
+            assertEquals(400,request("POST",root+"/checkout",input,partner).statusCode());
+            input.remove("periodDays");
+            input.put("targetId","official");
+            assertEquals(404,request("POST",root+"/checkout",input,partner).statusCode());
+            input.put("targetId",owner.clubId);
+            input.put("amount",1);
+            assertEquals(400,request("POST",root+"/checkout",input,partner).statusCode());
+            input.remove("amount");
+            var response=request("POST",root+"/checkout",input,partner);
+            assertEquals(200,response.statusCode(),response.body());
+            String id=data(response).required("id").asText();
+            var b=adDb.get(id);
+            assertEquals(700,b.amount);
+            assertEquals(86400_000L,b.billFrom-b.startsAt);
+            assertEquals(2*86400_000L,b.endsAt-b.billFrom);
+            assertEquals("unpaid",b.status);
+            assertEquals(id,data(request("POST",root+"/checkout",input,partner)).required("id").asText());
+            assertEquals(404,request("GET",root+"/mine/"+id,null,platform).statusCode());
+            assertEquals(0,data(request("GET",root+"/reviews",null,platform)).required("total").asInt());
+            assertEquals(404,request("POST",root+"/reviews/"+id,map("approve",true),platform).statusCode());
+            assertEquals(12,data(request("GET",root+"/available",null,partner)).at("/offers/0/ranges").size());
+            input.put("requestKey",unique());
+            assertEquals(409,request("POST",root+"/checkout",input,partner).statusCode());
+            assertThrows(ApiException.class,()->adPayments.accept(id,new PaymentGateway.VerifiedPayment("wechat_native",
+                    id,"wrong",b.merchantId,1,"CNY","ev")));
+            assertEquals("unpaid",adDb.get(id).status);
+            org.mockito.Mockito.doReturn(adReceipt(b)).when(webGateway).verify(org.mockito.ArgumentMatchers.anyMap(),org.mockito.ArgumentMatchers.any());
+            for(int n=0;n<2;n++)payments.notify("wechat",Map.of(),new byte[]{1});
+            assertEquals("pending",adDb.get(id).status);
+            assertNull(adDb.get(id).codeUrl);
+            assertNull(ledgerDb.payment(id));
+            assertEquals(1,data(request("GET",root+"/reviews?status=pending",null,platform)).required("total").asInt());
+            assertEquals(403,request("POST",root+"/reviews/"+id,map("approve",true),partner).statusCode());
+            assertEquals(403,assertThrows(ApiException.class,()->ads.review(viewer,"clubs",id,map("approve",true))).status);
+            assertFalse(ranking.layout("clubs").ids().contains(owner.clubId));
+            var approved=request("POST",root+"/reviews/"+id,map("approve",true),platform);
+            assertEquals(200,approved.statusCode(),approved.body());
+            assertEquals(owner.clubId,ranking.layout("clubs").firstId());
+            assertEquals(owner.clubId,data(request("GET","/v1/catalog/clubs",null,Map.of())).at("/0/id").asText());
+            assertEquals(409,request("POST",root+"/reviews/"+id,map("approve",false,"reason","重复"),platform).statusCode());
+            ads.configure(operator,"clubs",1,map("enabled",false,"dailyPrice",555,"revision",1));
+            assertEquals(700,adDb.get(id).amount);
+            clock.now.set(b.endsAt-1);
+            assertEquals(owner.clubId,ranking.layout("clubs").firstId());
+            clock.advance(1);
+            assertFalse(ranking.layout("clubs").ids().contains(owner.clubId));
+        }finally{resetAds(before);}
+    }
+
+    @Test void homeAdOnlyGiftsTheRemainingHoursWhenTodayIsSelected() {
+        long before=clock.millis();
+        var zone=ZoneId.of("Asia/Shanghai");
+        var first=LocalDate.of(2027,1,1);
+        long jan1=first.atStartOfDay(zone).toInstant().toEpochMilli();
+        long day=86_400_000L;
+        adChannel();
+        // Same empty position and same daily rate. Only the selected calendar dates differ.
+        for(int offset:new int[]{0,2}){
+            try{
+                clock.now.set(jan1+10*3600_000L);
+                ads.configure(operator,"products",1,map("enabled",true,"dailyPrice",250,"revision",0));
+                var inventory=json.valueToTree(ads.available(operator,"products",null));
+                var input=adInput(first.plusDays(offset).toString(),inventory.at("/choices/0"));
+                input.put("endDate",first.plusDays(offset+2).toString());
+                var b=adDb.get((String)ads.checkout(operator,"products","",input).get("id"));
+                assertEquals(jan1+offset*day,b.startsAt);
+                assertEquals(jan1+(offset+3)*day,b.endsAt);
+                assertEquals(jan1+(offset==0?1:2)*day,b.billFrom);
+                assertEquals(offset==0?2:3,b.periodDays);
+                assertEquals(offset==0?500:750,b.amount);
+                adPayments.accept(b.id,adReceipt(b));
+                ads.review(operator,"products",b.id,map("approve",true));
+                assertEquals(offset==0,ranking.layout("products").ids().contains(b.targetId));
+                if(offset>0){
+                    clock.now.set(b.startsAt-1);
+                    assertFalse(ranking.layout("products").ids().contains(b.targetId));
+                    clock.advance(1);
+                }
+                assertEquals(b.targetId,ranking.layout("products").firstId());
+                clock.now.set(b.endsAt);
+                assertFalse(ranking.layout("products").ids().contains(b.targetId));
+            }finally{resetAds(before);}
+        }
+    }
+
+    @Test void homeAdFutureDatesConflictRejectionAndTimeoutRefundOnlyOnce() throws Exception {
+        long before=clock.millis();
+        adChannel();
+        try{
+            for(int i=1;i<=2;i++)ads.configure(operator,"products",i,map("enabled",true,"dailyPrice",250*i,"revision",0));
+            var inventory=json.valueToTree(ads.available(operator,"products",null));
+            var card=inventory.at("/choices/0");
+            LocalDate today=LocalDate.parse(inventory.path("today").asText());
+            var input=adInput(today.plusDays(15).toString(),card);
+            assertThrows(ApiException.class,()->ads.checkout(operator,"products","",input));
+            input.put("startDate",today.plusDays(4).toString());
+            assertThrows(ApiException.class,()->ads.checkout(operator,"products","",input)); // end beyond the window
+            input.put("endDate",today.plusDays(2).toString());
+            assertThrows(ApiException.class,()->ads.checkout(operator,"products","",input));
+            input.put("endDate",today.plusDays(5).toString());
+            var pool=Executors.newFixedThreadPool(2);
+            var gate=new CountDownLatch(1);
+            Callable<String> submit=()->{
+                gate.await();
+                var copy=new HashMap<>(input);copy.put("requestKey",unique());
+                try{return (String)ads.checkout(operator,"products","",copy).get("id");}
+                catch(ApiException e){assertEquals(409,e.status);return "";}
+            };
+            var left=pool.submit(submit);var right=pool.submit(submit);gate.countDown();
+            String id;
+            try{id=left.get(5,TimeUnit.SECONDS)+right.get(5,TimeUnit.SECONDS);}finally{pool.shutdownNow();}
+            assertEquals(32,id.length());
+            var b=adDb.get(id);
+            assertEquals(b.startsAt,b.billFrom);
+            var remaining=json.valueToTree(ads.available(operator,"products",card.path("id").asText()));
+            assertEquals(today.plusDays(3).toString(),remaining.at("/offers/1/ranges/0/lastEnd").asText());
+            input.put("slotNo",2);input.put("startDate",today.plusDays(3).toString());
+            input.put("endDate",today.plusDays(4).toString());
+            assertThrows(ApiException.class,()->ads.checkout(operator,"products","",input));
+            org.mockito.Mockito.doReturn(new PaymentGateway.Status("paid",adReceipt(b))).when(webGateway).query(org.mockito.ArgumentMatchers.any());
+            clock.advance(16_000);
+            adPayments.sync(id);
+            assertEquals("pending",adDb.get(id).status);
+            var refundKeys=new ArrayList<String>();
+            org.mockito.Mockito.doAnswer(call->{
+                Refund r=call.getArgument(0);Payment p=call.getArgument(1);
+                assertEquals(p.amount,r.amount);assertEquals("tx"+p.id,p.transactionId);
+                refundKeys.add(r.id);
+                if(refundKeys.size()==1)throw new ApiException(503,"网络异常");
+                return new PaymentGateway.RefundStatus(refundKeys.size()==2?"processing":"refunded",r.id,"wx"+p.id,r.amount);
+            }).when(webGateway).refundAd(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString());
+            ads.review(operator,"products",id,map("approve",false,"reason","更换素材"));
+            assertTrue(adDb.get(id).syncError);
+            for(int i=0;i<2;i++){clock.advance(61_000);adPayments.sync(id);}
+            assertEquals("refunded",adDb.get(id).status);
+            assertEquals(1,new HashSet<>(refundKeys).size());
+            adPayments.accept(id,adReceipt(b));adPayments.sync(id);
+            assertEquals(3,refundKeys.size());
+            var late=adDb.get((String)ads.checkout(operator,"products","",input).get("id"));
+            adPayments.accept(late.id,adReceipt(late));
+            var future=adInput(today.plusDays(5).toString(),card);
+            future.put("endDate",future.get("startDate"));
+            var next=adDb.get((String)ads.checkout(operator,"products","",future).get("id"));
+            assertEquals(1,next.periodDays);
+            assertEquals(250,next.amount);
+            adPayments.accept(next.id,adReceipt(next));
+            ads.review(operator,"products",next.id,map("approve",true));
+            assertFalse(ranking.layout("products").ids().contains(next.targetId));
+            clock.now.set(late.startsAt);
+            adPayments.sync(late.id);
+            assertEquals("refunded",adDb.get(late.id).status);
+            assertEquals(4,refundKeys.size());
+            clock.now.set(next.startsAt);
+            assertEquals(next.targetId,ranking.layout("products").firstId());
+            clock.now.set(next.endsAt);
+            assertFalse(ranking.layout("products").ids().contains(next.targetId));
+        }finally{resetAds(before);}
+    }
+
+    @Test void homeAdLateReceiptDoesNotRecoverAnExpiredSlotOrDoubleRefund(){
+        long before=clock.millis();
+        adChannel();
+        try{
+            ads.configure(operator,"clubs",1,map("enabled",true,"dailyPrice",300,"revision",0));
+            var inventory=json.valueToTree(ads.available(operator,"clubs",null));
+            var input=adInput(inventory.path("today").asText(),inventory.at("/choices/0"));
+            var b=adDb.get((String)ads.checkout(operator,"clubs","",input).get("id"));
+            org.mockito.Mockito.doReturn(new PaymentGateway.Status("pending",null)).when(webGateway).query(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.doReturn(new PaymentGateway.Status("closed",null)).when(webGateway).close(org.mockito.ArgumentMatchers.any());
+            clock.now.set(b.expiresAt);
+            adPayments.sync(b.id);
+            assertEquals("closed",adDb.get(b.id).status);
+            input.put("requestKey",unique());
+            String other=(String)ads.checkout(operator,"clubs","",input).get("id");
+            adPayments.accept(b.id,adReceipt(b));
+            assertEquals("refunding",adDb.get(b.id).status);
+            var notification=new PaymentGateway.VerifiedRefund(b.id,"tx"+b.id,b.merchantId,"wx"+b.id,b.amount,"refunded");
+            assertThrows(ApiException.class,()->adPayments.acceptRefund(new PaymentGateway.VerifiedRefund(
+                    b.id,"wrong",b.merchantId,"wx"+b.id,b.amount,"refunded")));
+            org.mockito.Mockito.doReturn(notification).when(webGateway).verifyAdRefund(org.mockito.ArgumentMatchers.anyMap(),org.mockito.ArgumentMatchers.any());
+            payments.notify("wechat",Map.of(),new byte[]{1});
+            adPayments.acceptRefund(notification);
+            adPayments.sync(b.id);
+            assertEquals("refunded",adDb.get(b.id).status);
+            assertEquals("unpaid",adDb.get(other).status);
+            assertNull(ranking.layout("clubs").firstId());
+            input.put("requestKey",unique());
+            clock.now.set(b.billFrom);
+            assertThrows(ApiException.class,()->ads.checkout(operator,"clubs","",input));
+        }finally{resetAds(before);}
+    }
+
     @Test void homeRankingsAreOfficialOnlyAndKeepFilteredPagesStable() throws Exception {
         String base="/v1/admin/home-ranking/",products=base+"products",members=base+"members",directory=base+"clubs";
         var login=request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of());
@@ -1577,14 +1830,12 @@ class ServerIntegrationTest {
                 profiles.insertProduct(p);
             }
             assertEquals(13,data(request("GET",products+"/options?query="+key,null,admin)).size());
-            for(var invalid:List.of(List.of(key+"01"),Arrays.asList(null,key+"01",null,key+"01",null),
-                    Arrays.asList(null,key+"13",null,null,null)))
-                assertEquals(400,request("PATCH",products,map("expectedRevision",rev,"slots",invalid),admin).statusCode());
             var save=map("expectedRevision",rev,"slots",Arrays.asList(null,null,key+"14",null,key+"11"));
             assertEquals(403,request("PATCH",products,save,cookieHeaders(login,false)).statusCode());
-            var saved=data(request("PATCH",products,save,admin));
-            assertEquals(key+"14",saved.at("/slots/2/id").asText());
             assertEquals(409,request("PATCH",products,save,admin).statusCode());
+            // Simulate pins saved before V53. Legacy reads remain stable until each slot is configured.
+            jdbc.update("UPDATE home_ranking SET third_id=?,fifth_id=?,revision=revision+1 WHERE kind='products'",key+"14",key+"11");
+            assertEquals(key+"14",data(request("GET",products,null,admin)).at("/slots/2/id").asText());
             var first=data(request("GET",path,null,Map.of()));
             assertEquals(10,first.required("items").size());
             assertEquals(key+"01",first.at("/items/0/id").asText());
@@ -1598,17 +1849,20 @@ class ServerIntegrationTest {
             jdbc.update("UPDATE product SET active=FALSE WHERE id=?",key+"14");
             assertEquals(key+"03",data(request("GET",path,null,Map.of())).at("/items/2/id").asText());
             assertFalse(data(request("GET",products,null,admin)).at("/slots/2/active").asBoolean());
-            data(request("PATCH",products,map("expectedRevision",rev+1,"slots",empty),admin));
+            jdbc.update("UPDATE home_ranking SET third_id=NULL,fifth_id=NULL,revision=revision+1 WHERE kind='products'");
             assertEquals(409,request("GET",next,null,Map.of()).statusCode());
 
             assertEquals(club,data(request("GET",directory+"/options?query="+key,null,admin)).at("/0/id").asText());
             var mid=member.actor.playerId();
             assertEquals(mid,data(request("GET",members+"/options?query="+member.phone,null,admin)).at("/0/id").asText());
-            for(String route:List.of(directory,members)){
-                int revision=data(request("GET",route,null,admin)).required("revision").asInt();
-                data(request("PATCH",route,map("expectedRevision",revision,"slots",
-                    Arrays.asList(route.equals(directory)?club:mid,null,null,null,null)),admin));
-            }
+            assertEquals(409,request("PATCH",directory,map("expectedRevision",0,"slots",empty),admin).statusCode());
+            jdbc.update("UPDATE home_ranking SET first_id=?,revision=revision+1 WHERE kind='clubs'",club);
+            int revision=data(request("GET",members,null,admin)).required("revision").asInt();
+            for(var invalid:List.of(List.of(mid),Arrays.asList(null,mid,null,mid,null),Arrays.asList(null,"missing",null,null,null)))
+                assertEquals(400,request("PATCH",members,map("expectedRevision",revision,"slots",invalid),admin).statusCode());
+            var update=map("expectedRevision",revision,"slots",Arrays.asList(mid,null,null,null,null));
+            data(request("PATCH",members,update,admin));
+            assertEquals(409,request("PATCH",members,update,admin).statusCode());
             for(int i=0;i<4;i++){
                 Product product=new Product();
                 product.id=unique();product.clubId=club;product.sellerName="排序测试"+key;

@@ -86,14 +86,18 @@ final class WechatWebPrepay {
     }
 
     Map<String,Object> nativePay(Payment payment, Order order, String siteOrigin) {
+        return nativePay(payment,description(order),order.expiresAt,siteOrigin);
+    }
+
+    Map<String,Object> nativePay(Payment payment,String description,long deadline,String siteOrigin) {
         var request = new com.wechat.pay.java.service.payments.nativepay.model.PrepayRequest();
         request.setMchid(config.merchantId);
         request.setAppid(config.appIdFor("wechat_native"));
         request.setOutTradeNo(payment.id);
-        request.setDescription(description(order));
+        request.setDescription(description);
         request.setNotifyUrl(config.notifyUrl(siteOrigin));
-        long expiresAt = Math.min(order.expiresAt, clock.millis() + 7_200_000);
-        request.setTimeExpire(expireTime(order.expiresAt));
+        long expiresAt = Math.min(deadline, clock.millis() + 7_200_000);
+        request.setTimeExpire(expireTime(deadline));
         var amount = new com.wechat.pay.java.service.payments.nativepay.model.Amount();
         amount.setTotal(payment.amount);
         amount.setCurrency("CNY");

@@ -56,6 +56,7 @@ export type ProductCreate = Pick<Product,'gameId'|'serviceType'|'title'|'price'>
 export type ProductUpdate = Partial<Pick<Product,'title'|'description'|'price'|'active'|'playCategory'>> & {cover?:string};
 export const isClubProduct=(product:Product)=>product.sellerType==='club';
 export type ServiceType = 'escort' | 'hourly';
+export const serviceTypeLabels = {hourly:'娱乐',escort:'技术'} as const;
 export const serviceLabels: Record<ServiceType,string> = {escort:'护航订单',hourly:'组队订单'};
 export interface MemberEnrollment { clubs?:ClubOption[]; userId:string; memberNickname?:string; memberPhone?:string; qrConfigured?:boolean }
 export interface ApplicationInput { clubId:string; clubName:string; serviceType:ServiceType; gameIds:string[]; introduction?:string; expectedUserId?:string; memberNickname?:string; memberPhone?:string; gender?:'male'|'female' }

@@ -84,7 +84,7 @@ onMounted(load);
 </script>
 
 <template>
-  <section class="panel carousel-panel" aria-label="俱乐部广告位管理">
+  <section class="panel carousel-panel" aria-label="俱乐部顶部轮播">
     <div class="carousel-head">
       <div><strong>轮播图片</strong><span v-if="data">{{used.length}} / 6</span></div>
       <div><el-button :icon="Refresh" aria-label="刷新轮播" :disabled="working" @click="load"/>

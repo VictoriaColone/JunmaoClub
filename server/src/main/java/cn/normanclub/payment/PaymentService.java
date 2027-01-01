@@ -24,7 +24,8 @@ public class PaymentService {
     private final PublicOrderPool pool;private final Map<String,PaymentGateway> gateways;private final OrderMapper orders;private final LedgerMapper db;private final CatalogMapper catalog;private final CatalogService services;
     private final LedgerService ledger;private final TaskService tasks;private final AuditService audit;private final Clock clock;private final JsonMapper json;private final TransactionTemplate tx;
     private final cn.normanclub.wallet.WalletService wallets;private final UserIdentityService identities;
-    public PaymentService(List<PaymentGateway> gateways,OrderMapper orders,LedgerMapper db,CatalogMapper catalog,CatalogService services,LedgerService ledger,TaskService tasks,AuditService audit,Clock clock,JsonMapper json,PlatformTransactionManager manager,PublicOrderPool pool,UserIdentityService identities,cn.normanclub.wallet.WalletService wallets){this.wallets=wallets;this.identities=identities;this.pool=pool;this.gateways=gateways.stream().flatMap(g -> g.channels().stream().map(channel -> Map.entry(channel, g))).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));this.orders=orders;this.db=db;this.catalog=catalog;this.services=services;this.ledger=ledger;this.tasks=tasks;this.audit=audit;this.clock=clock;this.json=json;tx=new TransactionTemplate(manager);tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);}
+    private final HomeAdPayments adPayments;
+    public PaymentService(HomeAdPayments adPayments,List<PaymentGateway> gateways,OrderMapper orders,LedgerMapper db,CatalogMapper catalog,CatalogService services,LedgerService ledger,TaskService tasks,AuditService audit,Clock clock,JsonMapper json,PlatformTransactionManager manager,PublicOrderPool pool,UserIdentityService identities,cn.normanclub.wallet.WalletService wallets){this.adPayments=adPayments;this.wallets=wallets;this.identities=identities;this.pool=pool;this.gateways=gateways.stream().flatMap(g -> g.channels().stream().map(channel -> Map.entry(channel, g))).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));this.orders=orders;this.db=db;this.catalog=catalog;this.services=services;this.ledger=ledger;this.tasks=tasks;this.audit=audit;this.clock=clock;this.json=json;tx=new TransactionTemplate(manager);tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);}
     public PaymentGateway gateway(String name){PaymentGateway g=gateways.get(name);require(g!=null,400,"不支持的支付渠道");return g;}
     public List<Map<String,Object>> channels(){
         return gateways.keySet().stream().sorted().map(channel -> {
@@ -176,9 +177,18 @@ public class PaymentService {
     @Transactional public void notify(String channel,Map<String,String> headers,byte[] body){
         PaymentGateway gateway=gateway(channel);require(gateway.configured(),503,"支付渠道尚未接入，当前不会收款");
         require(channel.equals(gateway.channel()),400,"支付通知入口错误");
+        if("wechat".equals(channel)){
+            var refund=gateway.verifyAdRefund(headers,body);
+            if(refund!=null){adPayments.acceptRefund(refund);return;}
+        }
         var verified=gateway.verify(headers,body);
         validateVerified(verified);
         require(gateway.channels().contains(verified.channel()),400,"支付结果与本次渠道或支付单不匹配");
+        if(HomeAdPayments.isAd(verified.paymentId())){
+            require("wechat".equals(channel),400,"广告支付入口不匹配");
+            adPayments.accept(verified.paymentId(),verified);
+            return;
+        }
         acceptVerified(verified);
     }
     private static boolean reference(String value){return value!=null&&!value.isBlank()&&value.length()<=120&&value.chars().noneMatch(Character::isISOControl);}

@@ -43,7 +43,7 @@ const metrics=[
   {id:'favorites',label:'收藏',page:'favorites'}
 ] as const;
 function openList(page:string){uni.navigateTo({url:'/pages/account/'+page});}
-const roles=[{id:'buyer',label:'用户'},{id:'worker',label:'护航'}] as const;
+const roles=[{id:'buyer',label:'用户'},{id:'worker',label:'大神'}] as const;
 const isWorker=computed(()=>props.role==='worker');
 const initial=computed(()=>Array.from(props.name.trim())[0]||'君');
 const iconColor=computed(()=>isWorker.value?'var(--club-primary)':'var(--club-link)');
@@ -73,7 +73,7 @@ const iconColor=computed(()=>isWorker.value?'var(--club-primary)':'var(--club-li
         </button>
       </view>
       <view v-if="canWork" class="club-account-role-row">
-        <text class="club-account-role-label">当前视图</text>
+        <text class="club-account-role-label">当前身份</text>
         <view class="club-account-roles" role="group" aria-label="身份切换">
           <button
             v-for="item in roles"

@@ -14,7 +14,7 @@ useButtonKeys('.member-onboarding uni-button');
 const clubs=computed(()=>(props.enrollment.clubs??[]).filter(c=>/^\d{6}$/.test(c.clubNo)));
 const groups:SearchKey[][]=[['clubId','clubName'],['game'],['service']];
 const labels={clubId:'俱乐部 ID',clubName:'俱乐部名称',game:'游戏',service:'陪玩类型'};
-const hints={clubId:'6 位数字',clubName:'输入名称',game:'搜索或选择游戏',service:'搜索组队或护航'};
+const hints={clubId:'6 位数字',clubName:'输入名称',game:'搜索或选择游戏',service:'搜索娱乐或技术'};
 const fields=reactive<Selection>({clubId:'',clubName:'',game:'',service:''});
 const active=ref<SearchKey>();
 const searching=ref(false);
@@ -89,7 +89,7 @@ function submit(){
     </view>
     <view class="join-card">
       <view class="join-title">入驻信息</view>
-      <view class="join-tip">仅限本人组队或护航，严禁代练、代打。</view>
+      <view class="join-tip">仅限本人参与陪玩服务，严禁代练、代打。</view>
       <view v-for="group in groups" :key="group[0]" class="join-group">
         <view class="join-columns">
           <view v-for="field in group" :key="field" class="join-cell">
