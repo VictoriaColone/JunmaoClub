@@ -39,6 +39,7 @@ public class PaymentService {
     }
     private void verifyPaymentClub(Order order){
         var club=services.activeClub(order.clubId);
+        if(order.referrerId!=null)services.lockReferrer(order.referrerId,order.clubId);
         if(!order.selfOperated){
             require(club.payoutConfigured,409,"该俱乐部合作结算资料尚未配置，暂不可支付");
         }
@@ -498,7 +499,7 @@ public class PaymentService {
         refund.channelRefundId = channelRefundId;
         db.updateRefund(refund);
         order.refundStatus = "refunded";
-        order.earnings = CommissionAmounts.total(order, orders.members(order.id));
+        CommissionAmounts.updateTotals(order,orders.members(order.id));
         if (refund.amount == order.amount) { order.status = "cancelled"; orders.release(order.id); }
         wallets.refundState(order, orders);
         ledger.credit(order);

@@ -43,6 +43,13 @@ export function escortProducts(profile: EscortProfile, products: Product[], game
     && certifiedInClub(profile, product.clubId, type, product.gameId) && games.includes(product.gameId) && (gameId === 'all' || product.gameId === gameId));
 }
 
+// Referrals are tied to a club, not to a particular game or to taking orders.
+export function canReferMember(profile: EscortProfile, product: Product) {
+  const club = product.clubId || 'official';
+  return product.active && isClubProduct(product) &&
+    !!profile.memberships?.some(entry => entry.clubId === club);
+}
+
 export function canRecruitMember(profile: EscortProfile, product: Product, ownPlayerId?: string) {
   return profile.available && profile.id !== ownPlayerId && product.active && isClubProduct(product)
     && certifiedInClub(profile, product.clubId, product.serviceType,product.gameId,true)

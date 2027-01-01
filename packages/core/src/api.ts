@@ -143,8 +143,8 @@ export class ClubApi {
     return this.request<void>('PATCH','/v1/admin/clubs/'+encodeURIComponent(id)+'/payout',payout);
   }
   clubDefaultCommission(){return this.request<ClubDefaultCommission>('GET','/v1/admin/club-default-commission');}
-  updateClubDefaultCommission(defaultCommissionBps:number){
-    return this.request<ClubDefaultCommission>('PATCH','/v1/admin/club-default-commission',{defaultCommissionBps});
+  updateClubDefaultCommission(defaultCommissionBps:number,referralBps:number){
+    return this.request<ClubDefaultCommission>('PATCH','/v1/admin/club-default-commission',{defaultCommissionBps,referralBps});
   }
   clubWithdrawalSettings(){return this.request<ClubWithdrawalSettings>('GET','/v1/admin/club-withdrawal-settings');}
   updateClubWithdrawalSettings({withdrawalDays,freezeDays}:ClubWithdrawalSettings){

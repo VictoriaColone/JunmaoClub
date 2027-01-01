@@ -11,12 +11,13 @@ async function fixture(){
   return {storage,server,admin,buyer,lead,assistant,finance};
 }
 
-test('成员抽佣默认20%，仅管理员可调整；成员抽佣与平台商品价格独立',async()=>{
-  const f=await fixture();assert.equal((await f.admin.players()).find(p=>p.id==='p1')!.commissionBps,2000);
+test('成员抽佣默认15%，仅管理员可调整；成员抽佣与平台商品价格独立',async()=>{
+  const f=await fixture();assert.equal((await f.admin.players()).find(p=>p.id==='p1')!.commissionBps,1500);
   for(const commissionBps of [-1,10001,12.5,'2000',null,true])await assert.rejects(f.admin.updatePlayer('p1',{commissionBps:commissionBps as any}),/抽佣/);
   await assert.rejects(f.lead.updatePlayer('p1',{commissionBps:0}),/权限/);
   await assert.rejects(f.admin.updatePlayer('p1',{price:100} as any),/字段无效/);
-  for(const commissionBps of [0,10000,1234])assert.equal((await f.admin.updatePlayer('p1',{commissionBps})).commissionBps,commissionBps);
+  await assert.rejects(f.admin.updatePlayer('p1',{commissionBps:199}),/返点/);
+  for(const commissionBps of [200,10000,1234])assert.equal((await f.admin.updatePlayer('p1',{commissionBps})).commissionBps,commissionBps);
   assert.equal((await f.buyer.products()).find(p=>p.id==='club-escort-valorant')!.price,12800);
 });
 
@@ -44,4 +45,33 @@ test('旧订单仍按原净报酬均分，新的配置不影响历史结算；�
   assert.equal(participantEarnings(legacy,'a'),42);assert.equal(participantEarnings(legacy,'b'),41);
   const current={...legacy,memberCommission:true,team:[{playerId:'a',name:'A',commissionBps:2000},{playerId:'b',name:'B',commissionBps:2000}]};
   assert.equal(participantEarnings(current,'a'),41);assert.equal(participantEarnings(current,'b'),41);
+});
+
+test('推荐返点从俱乐部抽佣中扣除，同一人服务和推荐时合并入账，独立推荐不获得订单权限',async()=>{
+  const input={productId:'club-escort-valorant',gameId:'valorant',serviceType:'escort' as const,
+    region:'国服 · 华东',contactPhone:'13800000000',quantity:1};
+  for(const referrerId of ['p7','p1',undefined]){
+    const f=await fixture();
+    assert.deepEqual(await f.admin.clubDefaultCommission(),{defaultCommissionBps:1500,referralBps:200});
+    await assert.rejects(f.admin.updateClubDefaultCommission(200,201),/默认佣金/);
+    await assert.rejects(f.buyer.createOrder({...input,referrerId:'not-a-member'}),/介绍人/);
+    const order=await f.buyer.createOrder(referrerId?{...input,referrerId}:input);
+    assert.equal(order.referrerId,referrerId);
+    assert.equal(order.referralBps,undefined);
+    await f.admin.updateClubDefaultCommission(1500,100);
+    await f.buyer.act(order.id,'pay');
+    await f.lead.act(order.id,'accept');
+    await f.lead.act(order.id,'start');
+    await f.lead.act(order.id,'finish',{taskCompleted:true});
+    await f.buyer.act(order.id,'confirm');
+    const saved=await f.admin.order(order.id);
+    assert.equal(saved.earnings,referrerId?11136:10880);
+    assert.equal(saved.referralAmount??0,referrerId?256:0);
+    assert.equal(participantEarnings(await f.lead.order(order.id),'p1'),10880);
+    assert.equal(f.server.read().settlements.length,referrerId==='p7'?2:1);
+    assert.equal(saved.team.length,1);
+    assert.equal((await f.lead.wallet()).total,referrerId==='p1'?11136:10880);
+    assert.equal((await f.assistant.wallet()).total,referrerId==='p7'?256:0);
+    await assert.rejects(f.assistant.order(order.id),/无权/);
+  }
 });

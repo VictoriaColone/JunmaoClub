@@ -50,7 +50,7 @@ for(const oldName of ['君茂电竞','君茂部落','诺曼部落'])test(`${oldN
   assert.equal(server.read().products!.find(p=>p.id===official.id)!.title,'君茂竞技 · 时长组队');
   assert.ok(!server.read().products!.some(p=>p.id===member.id));
   assert.ok(!cached.products.some((p:{id:string})=>p.id===member.id));
-  assert.equal(settings.commissionBps,2000);assert.equal(settings.unpaidTimeoutMinutes,10);
+  assert.equal(settings.commissionBps,1500);assert.equal(settings.unpaidTimeoutMinutes,10);
   const historical=server.dispatch('GET',`/v1/orders/${order.id}`,{},admin.token).data as Order;
   assert.equal(historical.productTitle,`${oldName} · 时长组队`);
   assert.equal(historical.commissionBps,3000);assert.equal(historical.earnings,order.earnings);

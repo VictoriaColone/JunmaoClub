@@ -119,7 +119,7 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
             <view v-if="!entries.length" class="account-subpage-feedback" role="status">暂无收支明细</view>
             <view v-for="e in entries" :key="e.id" class="record">
               <view class="record-head">
-                <text>{{entryLabels[e.kind] || e.kind}}</text>
+                <text>{{e.referralKind==='referral'?'推荐返点':e.referralKind==='combined'?'订单收入（含推荐返点）':entryLabels[e.kind] || e.kind}}</text>
                 <text>{{e.amount<0?'−':''}}{{cashAmount(Math.abs(e.amount))}}</text>
               </view>
               <view class="record-club">{{walletClubName(wallet,e.clubId,e.clubName)}}</view>

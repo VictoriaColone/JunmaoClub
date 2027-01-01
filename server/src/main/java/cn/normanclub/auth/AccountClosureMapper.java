@@ -7,6 +7,7 @@ public interface AccountClosureMapper {
     @Select("""
         SELECT COUNT(*) FROM club_order o
         WHERE (o.boss_id=#{userId} OR o.player_id=#{playerId}
+            OR (o.referrer_id=#{playerId} AND o.referral_bps>0 AND o.paid_at IS NOT NULL)
             OR (o.preferred_player_id=#{playerId} AND o.player_id IS NULL AND o.status IN ('unpaid','waiting'))
             OR EXISTS(SELECT 1 FROM order_member m WHERE m.order_id=o.id AND m.player_id=#{playerId}))
         AND (o.status NOT IN ('completed','cancelled') OR o.refund_status IN ('pending','processing'))

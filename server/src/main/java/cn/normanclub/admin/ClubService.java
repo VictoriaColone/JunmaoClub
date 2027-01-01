@@ -212,19 +212,25 @@ public class ClubService {
     }
 
     public Map<String,Integer> defaultCommission(Actor actor){
-        return Map.of("defaultCommissionBps",editableClub(actor,false).defaultCommissionBps);
+        var club=editableClub(actor,false);
+        return Map.of("defaultCommissionBps",club.defaultCommissionBps,"referralBps",club.referralBps);
     }
 
     @Transactional
     public Map<String,Integer> updateDefaultCommission(Actor actor,Map<String,Object> body){
         var club=editableClub(actor,true);
-        int bps=new Inputs(body,"defaultCommissionBps").integer("defaultCommissionBps",0,10000);
+        Inputs input=new Inputs(body,"defaultCommissionBps","referralBps");
+        int bps=input.integer("defaultCommissionBps",0,10000);
+        int referral=input.has("referralBps")?input.integer("referralBps",0,10000):club.referralBps;
+        require(referral<=bps,409,"推荐返点不能超过默认佣金");
+        Integer minimum=clubs.minMemberCommission(club.id);
+        require(minimum==null||referral<=minimum,409,"推荐返点不能超过本俱乐部现有成员的最低抽佣比例");
         require(club.platformBps==null||CommissionAmounts.compatible(club.platformBps,bps),409,"俱乐部默认抽佣与平台抽佣合计不能超过 100%");
-        if(bps!=club.defaultCommissionBps){
-            clubs.defaultCommission(club.id,bps,clock.millis());
-            audit.record(actor.name(),"调整俱乐部默认抽佣",club.id,club.defaultCommissionBps+" → "+bps+" 基点");
+        if(bps!=club.defaultCommissionBps||referral!=club.referralBps){
+            clubs.defaultCommission(club.id,bps,referral,clock.millis());
+            audit.record(actor.name(),"调整俱乐部默认抽佣与推荐返点",club.id,"抽佣 "+club.defaultCommissionBps+" → "+bps+" 基点，返点 "+club.referralBps+" → "+referral+" 基点");
         }
-        return Map.of("defaultCommissionBps",bps);
+        return Map.of("defaultCommissionBps",bps,"referralBps",referral);
     }
 
     private Map<String,Object> withdrawalView(WithdrawalPolicy policy){

@@ -10,6 +10,7 @@ public interface CatalogMapper {
         public String id, clubNo, name;
         @com.fasterxml.jackson.annotation.JsonIgnore public Integer platformBps;
         @com.fasterxml.jackson.annotation.JsonIgnore public int defaultCommissionBps;
+        @com.fasterxml.jackson.annotation.JsonIgnore public int referralBps;
         @com.fasterxml.jackson.annotation.JsonIgnore public boolean selfOperated,checkoutEnabled,payoutConfigured;
     }
     @Select("SELECT id,club_no,name FROM operating_club WHERE status='active' ORDER BY CASE WHEN id='official' THEN 0 ELSE 1 END, name")
@@ -52,7 +53,7 @@ public interface CatalogMapper {
             OR wechat_qr IS NOT NULL OR alipay_qr IS NOT NULL)
         """;
     String CHECKOUT_ENABLED = "(status='active' AND (self_operated OR (platform_bps IS NOT NULL AND "+PAYOUT_CONFIGURED+")))";
-    String CLUB_TERMS="id,club_no,name,platform_bps,default_commission_bps,self_operated,"+CHECKOUT_ENABLED+" AS checkout_enabled,"+PAYOUT_CONFIGURED+" AS payout_configured";
+    String CLUB_TERMS="id,club_no,name,platform_bps,default_commission_bps,referral_bps,self_operated,"+CHECKOUT_ENABLED+" AS checkout_enabled,"+PAYOUT_CONFIGURED+" AS payout_configured";
     @Select("SELECT "+CLUB_TERMS+" FROM operating_club WHERE id='official' AND status='active'")
     ClubOption officialClub();
     @Select("SELECT "+CLUB_TERMS+" FROM operating_club WHERE id=#{id} AND status='active' FOR UPDATE")
@@ -165,7 +166,7 @@ public interface CatalogMapper {
     String CERTS="""
         SELECT q.*, c.name club_name,
           CASE WHEN q.club_id='official' THEN p.available ELSE COALESCE(s.available,FALSE) END AS available,
-          CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,2000) END AS commission_bps
+          CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,1500) END AS commission_bps
         FROM service_qualification q JOIN service_profile p ON p.id=q.player_id
         JOIN operating_club c ON c.id=q.club_id AND c.status IN ('active','paused')
         LEFT JOIN club_member_setting s ON s.club_id=q.club_id AND s.player_id=q.player_id

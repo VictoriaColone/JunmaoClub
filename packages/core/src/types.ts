@@ -31,7 +31,7 @@ export interface OperatingClub extends ClubOption {
   createdAt:number; playerCount:number; productCount:number;
 }
 export interface ClubPayout {bankName:string|null;bankHolder:string|null;bankCard:string|null;wechatQr:string|null;alipayQr:string|null}
-export interface ClubDefaultCommission {defaultCommissionBps:number}
+export interface ClubDefaultCommission {defaultCommissionBps:number;referralBps:number}
 export interface ClubWithdrawalSettings {withdrawalDays:number[];freezeDays:number}
 export type ClubReportSection='players'|'orders'|'revenue';
 export type RevenueSource='h5'|'mini'|'unknown';
@@ -102,8 +102,8 @@ export interface AdminMemberDetails {
 export interface WechatProfile { nickname?:string|null; avatar?:string }
 export interface WechatProfileInput { nickname?:string; avatar?:string }
 export interface TimelineEvent { at: number; label: string; actor: string; note?: string }
-export interface Order { clubId?:string;clubName?:string; productId?:string; productTitle?:string; serviceType:ServiceType; task:string; team:TeamMember[]; startedAt?:number; autoConfirmAt?:number; version?:number; gameAccount?:string; taskCompleted?:boolean; id: string; bossId: string; bossName: string; gameId: string; gameName: string; region: string; playerId?: string; playerName?: string; preferredPlayerId?: string; preferredPlayerName?: string; unitPrice: number; quantity: number; copies?:number; amount: number; commissionBps: number; memberCommission?:boolean; independentCommission?:boolean; estimatedCommissionBps?:number; earnings: number; status: OrderStatus; refundStatus: RefundStatus; refundReason?: string; refundAmount?: number; refundReviewNote?: string; note: string; contactPhone?:string; contactWechat?:string; createdAt: number; paidAt?: number; finishedAt?: number; paymentId?: string; settlementId?: string; settlementStatus?:'credited'|'paid'; timeline: TimelineEvent[] }
-export interface Settlement { id: string; playerId: string; playerName: string; orderIds: string[]; amount: number; status: 'pending' | 'credited' | 'paid'; fundMode?:'real'|'simulation'|'virtual_pending'; createdAt: number; paidAt?: number }
+export interface Order { referrerId?:string;referrerName?:string;referralBps?:number;referralAmount?:number;clubId?:string;clubName?:string; productId?:string; productTitle?:string; serviceType:ServiceType; task:string; team:TeamMember[]; startedAt?:number; autoConfirmAt?:number; version?:number; gameAccount?:string; taskCompleted?:boolean; id: string; bossId: string; bossName: string; gameId: string; gameName: string; region: string; playerId?: string; playerName?: string; preferredPlayerId?: string; preferredPlayerName?: string; unitPrice: number; quantity: number; copies?:number; amount: number; commissionBps: number; memberCommission?:boolean; independentCommission?:boolean; estimatedCommissionBps?:number; earnings: number; status: OrderStatus; refundStatus: RefundStatus; refundReason?: string; refundAmount?: number; refundReviewNote?: string; note: string; contactPhone?:string; contactWechat?:string; createdAt: number; paidAt?: number; finishedAt?: number; paymentId?: string; settlementId?: string; settlementStatus?:'credited'|'paid'; timeline: TimelineEvent[] }
+export interface Settlement { referralAmount?:number; id: string; playerId: string; playerName: string; orderIds: string[]; amount: number; status: 'pending' | 'credited' | 'paid'; fundMode?:'real'|'simulation'|'virtual_pending'; createdAt: number; paidAt?: number }
 export interface Audit { id: string; at: number; actor: string; action: string; target: string; detail: string }
 export interface PlatformSwitches { miniIosOrderingEnabled: boolean; revision: number }
 export interface ShareCard { title: string; imageUrl: string }
@@ -113,11 +113,11 @@ export type ShareCardInput = { title: string; expectedRevision: number } & (
   { cover: string; imageUrl?: never } | { imageUrl?: string; cover?: never }
 );
 export interface ClubSettings { miniIosOrderingEnabled?: boolean; name: string; commissionBps: number; unpaidTimeoutMinutes: number; announcement: string; icpBeian?: string }
-export interface Database { userFollows?:Record<string,string[]>; clubFollows?:Record<string,string[]>; enrollments?:Record<string,MemberEnrollment>; accountNames?:Record<string,string>; voices?:Record<string,string>; schema: number; products?:Product[]; catalogRevision?:number; demoIdentityAdults?:Record<string,boolean>; demoClosedAccounts?:string[]; profileAvatars?:Record<string,{user?:string;escort?:string}>; defaultWechats?:Record<string,string>; payeeQrs?:Record<string,{qrCode:string;updatedAt:number}>; applications:Application[]; revision: number; games: Game[]; players: Player[]; orders: Order[]; settlements: Settlement[]; audit: Audit[]; settings: ClubSettings; sessions: Session[]; sequence: number }
+export interface Database {clubCommission?:ClubDefaultCommission; userFollows?:Record<string,string[]>; clubFollows?:Record<string,string[]>; enrollments?:Record<string,MemberEnrollment>; accountNames?:Record<string,string>; voices?:Record<string,string>; schema: number; products?:Product[]; catalogRevision?:number; demoIdentityAdults?:Record<string,boolean>; demoClosedAccounts?:string[]; profileAvatars?:Record<string,{user?:string;escort?:string}>; defaultWechats?:Record<string,string>; payeeQrs?:Record<string,{qrCode:string;updatedAt:number}>; applications:Application[]; revision: number; games: Game[]; players: Player[]; orders: Order[]; settlements: Settlement[]; audit: Audit[]; settings: ClubSettings; sessions: Session[]; sequence: number }
 export interface OrderFilters { status?: string; gameId?: string; query?: string; scope?: 'mine' | 'hall' | 'all'; serviceType?:ServiceType; refund?: string }
 export interface AdminOrderFilters extends ReportDates {status:string;gameId:string;serviceType:string;query:string}
 export interface AdminOrderPage {items:Order[];counts:Record<string,number>;totalCount:number;page:number;pageSize:number}
-export interface OrderInput { gameAccount?:string; productId?:string; serviceType?:ServiceType; task?:string; taskPrice?:number; gameId: string; region: string; playerId?: string; quantity: number; copies?:number; contactPhone:string; contactWechat?:string; note?: string }
+export interface OrderInput { referrerId?:string; gameAccount?:string; productId?:string; serviceType?:ServiceType; task?:string; taskPrice?:number; gameId: string; region: string; playerId?: string; quantity: number; copies?:number; contactPhone:string; contactWechat?:string; note?: string }
 export interface Dashboard { todayRevenue: number; todayOrders: number; liveOrders: number; refundPending: number; pendingApplications?: number; pendingClubs?: number; pendingWithdrawals?: number; onlinePlayers: number; totalPlayers: number; availablePlayers: number; unassigned: number; pendingPayout: number; revenueTrend: {label: string; revenue: number; orders: number}[]; gameDistribution: {name: string; orders: number; color: string}[]; recentOrders: Order[]; activity: Audit[] }
 export interface Wallet { total: number; pending: number; settled: number; available: number; orders: Order[]; settlements: Settlement[] }
 export type WithdrawalChannel='bank'|'wechat_qr';
@@ -132,7 +132,7 @@ export interface MemberWalletClub extends MemberWalletBalance {
   clubId:string;clubName:string;
   withdrawalDays?:number[];freezeDays?:number;withdrawalOpenToday?:boolean;
 }
-export interface MemberWalletEntry {id:string;clubId?:string;clubName?:string;fundMode:'real'|'simulation'|'virtual_pending';kind:string;referenceId:string;amount:number;createdAt:number}
+export interface MemberWalletEntry {referralKind?:'combined'|'referral';id:string;clubId?:string;clubName?:string;fundMode:'real'|'simulation'|'virtual_pending';kind:string;referenceId:string;amount:number;createdAt:number}
 export interface MemberWallet extends MemberWalletBalance {clubs?:MemberWalletClub[];virtualHoldDays?:number;holdHours:number;wechatQrConfigured?:boolean;bank?:WalletBank|null;withdrawals:Withdrawal[];entries:MemberWalletEntry[]}
 export interface WalletFunds { balance:number; withdrawing:number; withdrawn:number }
 export interface WalletMemberFunds extends WalletFunds { playerId:string; name:string; hasH5?:boolean;hasMini?:boolean;hasUnknown?:boolean }
@@ -176,12 +176,12 @@ export const participantEarnings=(o:Order,playerId?:string)=>{
   // Use the server's per-member amount. Platform terms are never sent to user or partner clients.
   const booked=team[index].earnings;
   if(booked!=null)return booked;
-  if(team.length===1&&o.status==='completed'&&team[0].settlementId)return o.earnings;
+  if(team.length===1&&o.status==='completed'&&team[0].settlementId)return o.earnings-(o.referralAmount??0);
   if(!o.memberCommission)return Math.floor(o.earnings/team.length)+(index<o.earnings%team.length?1:0);
   const revenue=orderRevenue(o),gross=Math.floor(revenue/team.length)+(index<revenue%team.length?1:0);
   return Math.floor(gross*(10000-(team[index].commissionBps??o.commissionBps))/10000);
 };
-export const totalMemberEarnings=(o:Order)=>orderMembers(o).length?orderMembers(o).reduce((sum,member)=>sum+participantEarnings(o,member.playerId),0):Math.floor(orderRevenue(o)*(10000-o.commissionBps)/10000);
+export const totalMemberEarnings=(o:Order)=>orderMembers(o).length?orderMembers(o).reduce((sum,member)=>sum+participantEarnings(o,member.playerId),o.referralAmount??0):Math.floor(orderRevenue(o)*(10000-o.commissionBps)/10000);
 export const MAX_ORDER_COPIES=99;
 export const validContactPhone=(value:unknown):value is string=>typeof value==='string'&&/^\+?[0-9][0-9 -]{5,23}$/.test(value.trim())&&value.replace(/\D/g,'').length>=7&&value.replace(/\D/g,'').length<=15;
 export const orderCopies=(o:Pick<Order,'copies'>)=>o.copies??1;

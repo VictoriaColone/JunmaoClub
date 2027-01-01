@@ -84,13 +84,14 @@ public class OrderService {
         return create(a,body,requestKey,false);
     }
     @Transactional public Map<String,Object> create(Actor a,Map<String,Object> body,String requestKey,boolean miniIos){
-        a.user();Inputs in=new Inputs(body,"productId","serviceType","task","taskPrice","gameId","region","playerId","quantity","copies","note","gameAccount","contactPhone","contactWechat");
+        a.user();Inputs in=new Inputs(body,"productId","serviceType","task","taskPrice","gameId","region","playerId","referrerId","quantity","copies","note","gameAccount","contactPhone","contactWechat");
         require(requestKey!=null&&requestKey.matches("[A-Za-z0-9_-]{8,80}"),400,"创建订单需要有效的 Idempotency-Key");
         users.lockUser(a.id());identities.requireOrdering(a);String hash=Crypto.sha256(services.encode(new TreeMap<>(body)));Request previous=db.request(a.id(),requestKey);
         if(previous!=null){require(previous.requestHash.equals(hash),409,"同一请求号不能用于不同订单内容");return views.view(db.order(previous.orderId),a);}
         if (miniIos) require(switches.miniIosOrderingEnabled(),403,"请联系客服下单");
         String type=in.has("serviceType")?CatalogService.type(in.text("serviceType",1,12)):"hourly",gameId=in.text("gameId",1,24),region=in.text("region",1,40),productId=in.optional("productId",48);
         require(!in.has("playerId")||!productId.isEmpty(),400,"指定护航者需要选择平台商品");
+        require(!in.has("referrerId")||!productId.isEmpty(),400,"选择介绍人需要指定商品");
         Map<String,Object> game=services.requireGame(gameId);require(((List<?>)game.get("regions")).contains(region),400,"请选择有效游戏区服");int quantity=in.integer("quantity",1,8),copies=in.has("copies")?in.integer("copies",1,99):1;
 
         if(in.has("task"))ServiceText.check(in.text("task",1,200)); // Legacy clients can send only bounded text.
@@ -120,6 +121,12 @@ public class OrderService {
         // The order locks the platform rate. Member-specific club rates lock on joining.
         o.selfOperated=club.selfOperated;
         o.platformBps=club.platformBps;
+        if(in.has("referrerId")){
+            Profile referrer=services.lockReferrer(in.text("referrerId",1,48),o.clubId);
+            o.referrerId=referrer.id;
+            o.referrerName=referrer.name;
+            o.referralBps=club.referralBps;
+        }
         require(CommissionAmounts.accepts(o,o.commissionBps),409,"俱乐部结算比例待核对");
         o.earnings=CommissionAmounts.estimate(o,o.commissionBps);
         if(in.has("playerId")){
@@ -226,7 +233,10 @@ public class OrderService {
     }
 
     private void persistAction(Order o,String actor,String action){
-        if(o.memberCommission&&!db.members(o.id).isEmpty())o.earnings=CommissionAmounts.total(o,db.members(o.id));
+        if(o.memberCommission){
+            var members=db.members(o.id);
+            if(!members.isEmpty())CommissionAmounts.updateTotals(o,members);
+        }
         require(db.update(o)==1,409,"订单已更新，请刷新后重试");pool.changed();services.statusChanged();audit.record(actor,"订单操作："+action,o.id,"状态："+o.status+"；售后："+o.refundStatus);
     }
     private void complete(Order order,String actor,String label){

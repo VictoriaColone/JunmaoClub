@@ -59,6 +59,11 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       }
       if(db.schema===2){
         let changed=legacyUpgrade;for(const p of db.players)if(p.commissionBps===undefined){p.commissionBps=DEFAULT_COMMISSION_BPS;changed=true;}
+        if(!db.clubCommission){
+          for(const player of db.players)if(player.commissionBps===2000)player.commissionBps=DEFAULT_COMMISSION_BPS;
+          db.clubCommission={defaultCommissionBps:DEFAULT_COMMISSION_BPS,referralBps:Math.min(200,...db.players.filter(hasQualification).map(p=>p.commissionBps??DEFAULT_COMMISSION_BPS))};
+          changed=true;
+        }
         for(const order of db.orders)if(order.copies===undefined){order.copies=1;changed=true;}
         if(db.settings.name!==CLUB_NAME){db.settings.name=CLUB_NAME;changed=true;}
         for(const player of db.players){
@@ -155,14 +160,22 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     for(const o of db.orders.filter(o=>o.status==='completed'&&paid(o)&&o.refundStatus!=='pending')){
       const members=orderMembers(o);if(!members.length)continue;
       o.team=members;
-      for(const member of members){
+      const payees=[...members];
+      if(o.referrerId&&o.referralBps){
+        o.referralAmount=Math.floor(orderRevenue(o)*o.referralBps/10000);
+        if(o.referralAmount&&!members.some(m=>m.playerId===o.referrerId))payees.push({playerId:o.referrerId,name:o.referrerName!});
+        for(const member of members)member.earnings=participantEarnings(o,member.playerId);
+        o.earnings=totalMemberEarnings(o);
+      }
+      for(const member of payees){
         let batch=db.settlements.find(b=>b.playerId===member.playerId&&b.orderIds.includes(o.id));
         if(!batch){
-          batch={id:id('JS-').toUpperCase(),playerId:member.playerId,playerName:member.name,orderIds:[o.id],amount:participantEarnings(o,member.playerId),status:'paid',createdAt:clock(),paidAt:clock()};
+          const referralAmount=o.referrerId===member.playerId?o.referralAmount??0:0;
+          batch={id:id('JS-').toUpperCase(),playerId:member.playerId,playerName:member.name,orderIds:[o.id],amount:participantEarnings(o,member.playerId)+referralAmount,referralAmount,status:'paid',createdAt:clock(),paidAt:clock()};
           db.settlements.unshift(batch);changed=true;
           audit(db,{name:'系统'},'自动结算（模拟）',batch.id,`${member.name} · 订单 ${o.id} · ${(batch.amount/100).toFixed(2)} 元`);
         }
-        if(member.settlementId!==batch.id){member.settlementId=batch.id;changed=true;}
+        if(members.includes(member)&&member.settlementId!==batch.id){member.settlementId=batch.id;changed=true;}
         if(!o.settlementId){o.settlementId=batch.id;changed=true;}
       }
       if(members.every(m=>db.settlements.some(b=>b.id===m.settlementId&&b.status==='paid'))&&!o.timeline.some(e=>e.label==='系统自动结算完成（模拟）')){
@@ -173,6 +186,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
   }
   function dispatch(method:string,path:string,body:any={},token?:string):ApiResponse<unknown>{
     const db=read();expire(db);if(autoSettle(db))save(db);const {route,query:q}=parseMockPath(path);let data:unknown;
+    const rates=db.clubCommission??{defaultCommissionBps:DEFAULT_COMMISSION_BPS,referralBps:200};
     const closedAccounts=db.demoClosedAccounts??[];
     const enrollments=db.enrollments??(db.enrollments={});
     const accounts=db.accountNames??(db.accountNames={});
@@ -301,6 +315,9 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
           &&qualifiedGames(p,direction).some(id=>!game||game===id))).map(p=>({
             id:p.id,name:p.name,gender:p.gender||'unknown',following:!!s?.playerId&&!!db.userFollows?.[s.playerId]?.includes(p.id),gameIds:[...new Set(p.qualifications.flatMap(direction=>qualifiedGames(p,direction)))],
             qualifications:p.qualifications,qualificationGames:Object.fromEntries(p.qualifications.map(direction=>[direction,qualifiedGames(p,direction)])),
+            memberships:p.qualifications.flatMap(serviceType=>qualifiedGames(p,serviceType).map(gameId=>({
+              clubId:'official',clubName:'君茂电竞',gameId,serviceType,available:p.available
+            }))),
             available:p.available,busy:busyPlayer(db,p.id),bio:p.bio,...voiceInfo(p.userId),avatarUrl:avatarDb[p.userId]?.escort||''
           }));
       if(requestedId)check(escorts.length,'该护航者资料暂不可用',404);
@@ -522,7 +539,12 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const price=product.price,amount=price*b.quantity*copies;
       const resolvedWechat=b.contactWechat===undefined?(defaultWechatDb[s.userId]||''):b.contactWechat.trim();
       check(b.gameAccount===undefined||typeof b.gameAccount==='string'&&b.gameAccount.trim().length<=80,'游戏ID不能超过 80 字');
-      const o:Order={version:0,gameAccount:b.gameAccount?.trim()||undefined,productId:product.id,productTitle:product.title,serviceType,task:'',clubId:product.clubId||'official',team:[],id:`XY${new Date(clock()).toISOString().slice(2,10).replace(/-/g,'')}${db.sequence++}`,bossId:s.userId,bossName:s.name,gameId:game.id,gameName:game.name,region:b.region,unitPrice:price,quantity:b.quantity,copies,amount,commissionBps:DEFAULT_COMMISSION_BPS,memberCommission:true,earnings:Math.floor(amount*(10000-DEFAULT_COMMISSION_BPS)/10000),status:'unpaid',refundStatus:'none',note:b.note?.trim()||'',contactPhone:b.contactPhone.trim(),contactWechat:resolvedWechat||undefined,createdAt:clock(),timeline:[{at:clock(),actor:s.name,label:'订单已创建'}]};
+      const o:Order={version:0,gameAccount:b.gameAccount?.trim()||undefined,productId:product.id,productTitle:product.title,serviceType,task:'',clubId:product.clubId||'official',team:[],id:`XY${new Date(clock()).toISOString().slice(2,10).replace(/-/g,'')}${db.sequence++}`,bossId:s.userId,bossName:s.name,gameId:game.id,gameName:game.name,region:b.region,unitPrice:price,quantity:b.quantity,copies,amount,commissionBps:rates.defaultCommissionBps,memberCommission:true,earnings:Math.floor(amount*(10000-rates.defaultCommissionBps)/10000),status:'unpaid',refundStatus:'none',note:b.note?.trim()||'',contactPhone:b.contactPhone.trim(),contactWechat:resolvedWechat||undefined,createdAt:clock(),timeline:[{at:clock(),actor:s.name,label:'订单已创建'}]};
+      if(b.referrerId!==undefined){
+        const referrer=db.players.find(p=>p.id===b.referrerId&&hasQualification(p)&&!closedAccounts.includes(p.userId));
+        check(b.productId&&referrer&&(!product.clubId||product.clubId==='official'),'请选择商品所属俱乐部的介绍人',409);
+        o.referrerName=referrer.name;o.referrerId=referrer.id;o.referralBps=rates.referralBps;
+      }
       if(invitee){o.preferredPlayerId=invitee.id;o.preferredPlayerName=invitee.name;}
       db.orders.unshift(o);audit(db,s,'创建订单',o.id,`${game.name} · ${serviceType==='escort'?'护航任务':b.quantity+' 小时'}`);save(db);data=o;
     }
@@ -613,6 +635,7 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         check(a.status==='assessment','需先通过资料审核并进入考核');
         check(Number.isInteger(body.score)&&body.score>=60&&body.score<=100,'考核通过需要 60～100 分的成绩');
         const p=db.players.find(p=>p.id===a.playerId)!;
+        if(!hasQualification(p))p.commissionBps=rates.defaultCommissionBps;
         const previous=qualifiedGames(p,a.serviceType);
         p.qualifications=[...new Set([...p.qualifications,a.serviceType])];
         p.qualificationGames??={};
@@ -625,11 +648,22 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       audit(db,s,'审核入驻申请',a.id,reviewNote||auditDetail);
       save(db);data=a;
     }
+    else if(route==='/v1/admin/club-default-commission'&&(method==='GET'||method==='PATCH')){
+      can(s,'admin');
+      if(method==='PATCH'){
+        const {defaultCommissionBps,referralBps=rates.referralBps}=body;
+        check([defaultCommissionBps,referralBps].every(value=>Number.isInteger(value)&&value>=0&&value<=10000),'佣金和推荐返点比例无效');
+        check(referralBps<=defaultCommissionBps,'推荐返点不能超过默认佣金',409);
+        check(!db.players.some(p=>hasQualification(p)&&(p.commissionBps??DEFAULT_COMMISSION_BPS)<referralBps),'推荐返点不能超过现有成员的最低抽佣比例',409);
+        db.clubCommission={defaultCommissionBps,referralBps};save(db);
+      }
+      data=db.clubCommission;
+    }
     else if(route==='/v1/player/availability'&&method==='POST'){throw new ApiError(403,'接单状态由平台管理，用户不能修改');}
     else if(/^\/v1\/admin\/players\/[^/]+$/.test(route)&&method==='PATCH'){
       can(s,'admin');const p=db.players.find(p=>p.id===route.split('/').pop()&&!closedAccounts.includes(p.userId));check(p,'成员不存在',404);
       if(body.approved!==undefined){check(body.approved===false,'请通过入驻申请与考核流程授予资格');p.approved=false;p.qualifications=[];p.qualificationGames={};}if(body.available!==undefined){check(typeof body.available==='boolean','接单状态无效');p.available=body.available;}
-      check(Object.keys(body).every(key=>['available','approved','commissionBps'].includes(key)),'成员设置字段无效');if(body.commissionBps!==undefined){check(Number.isInteger(body.commissionBps)&&body.commissionBps>=0&&body.commissionBps<=10000,'平台抽佣应为0%～100%，最多两位小数');p.commissionBps=body.commissionBps;}audit(db,s,'更新队友',p.name,`审核：${p.approved?'通过':'待审'}；可接单：${p.available?'是':'否'}；平台抽佣：${(p.commissionBps??DEFAULT_COMMISSION_BPS)/100}%`);save(db);data=p;
+      check(Object.keys(body).every(key=>['available','approved','commissionBps'].includes(key)),'成员设置字段无效');if(body.commissionBps!==undefined){check(Number.isInteger(body.commissionBps)&&body.commissionBps>=0&&body.commissionBps<=10000,'俱乐部抽佣应为0%～100%，最多两位小数');check(body.commissionBps>=rates.referralBps,'成员抽佣不能低于推荐返点',409);p.commissionBps=body.commissionBps;}audit(db,s,'更新队友',p.name,`审核：${p.approved?'通过':'待审'}；可接单：${p.available?'是':'否'}；平台抽佣：${(p.commissionBps??DEFAULT_COMMISSION_BPS)/100}%`);save(db);data=p;
     }
     else if(route==='/v1/wallet'&&method==='GET'){check(profile,'用户资料不存在');data={total:0,balance:0,pending:0,available:0,frozen:0,settled:0,simulation:db.settlements.filter(v=>v.playerId===s.playerId).reduce((n,v)=>n+v.amount,0),holdHours:24,wechatQrConfigured:hasQualification(profile)&&!!payeeQrDb[profile.id],bank:null,withdrawals:[],entries:[]};}
     else if(route==='/v1/wallet/bank/verification'&&method==='GET'){data={enabled:false};}
@@ -637,7 +671,8 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     else if(route==='/v1/admin/withdrawals'&&method==='GET'){can(s,'admin','finance','viewer');data=[];}
     else if(route==='/v1/player/wallet'&&method==='GET'){
       check(profile,'用户资料不存在');const orders=db.orders.filter(o=>orderMembers(o).some(m=>m.playerId===s.playerId)&&o.status==='completed');const batches=db.settlements.filter(v=>v.playerId===s.playerId);const settled=batches.filter(v=>v.status==='paid').reduce((n,v)=>n+v.amount,0);
-      data={total:orders.reduce((n,o)=>n+participantEarnings(o,s.playerId),0),pending:orders.reduce((n,o)=>n+participantEarnings(o,s.playerId),0)-settled,settled,available:orders.filter(o=>unsettled(o)&&!orderMembers(o).find(m=>m.playerId===s.playerId)?.settlementId).reduce((n,o)=>n+participantEarnings(o,s.playerId),0),orders,settlements:batches.map(batch=>({...batch,fundMode:'simulation'}))} satisfies Wallet;
+      const total=orders.reduce((n,o)=>n+participantEarnings(o,s.playerId),0)+batches.reduce((n,b)=>n+(b.referralAmount??0),0);
+      data={total,pending:total-settled,settled,available:orders.filter(o=>unsettled(o)&&!orderMembers(o).find(m=>m.playerId===s.playerId)?.settlementId).reduce((n,o)=>n+participantEarnings(o,s.playerId),0),orders,settlements:batches.map(batch=>({...batch,fundMode:'simulation'}))} satisfies Wallet;
     }
     else if(route==='/v1/admin/settlements'&&method==='GET'){can(s,'admin','finance');data=db.settlements;}
     else if(route==='/v1/admin/settlements'&&method==='POST'){
@@ -726,15 +761,20 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       data=product;
     }
     else if(route==='/v1/admin/settings'&&method==='PATCH'){
-      can(s,'admin');throw new ApiError(410,'交易规则默认平台抽佣20%，可在成员管理单独调整；待支付10分钟自动关闭，暂不支持修改全局规则');
+      can(s,'admin');throw new ApiError(410,'俱乐部默认佣金和推荐返点可在成员管理调整；待支付10分钟自动关闭，暂不支持修改全局规则');
     }
     else if(route==='/v1/demo/reset'&&method==='POST'){can(s,'admin');const fresh=createSeed(clock());fresh.sessions=db.sessions;save(fresh);data={reset:true};}
     else throw new ApiError(404,`模拟接口不存在：${method} ${route}`);
     if(method==='POST'&&/^\/v1\/orders\//.test(route)&&data&&typeof data==='object'&&'bossId' in data){const order=data as Order;if(order.memberCommission&&orderMembers(order).length)order.earnings=totalMemberEarnings(order);}
     const response=clone(data);
-    const redact=(o:Order)=>{if(o.memberCommission&&!o.playerId&&!isStaff(s.role)&&o.bossId!==s.userId&&profile&&(!o.preferredPlayerId||o.preferredPlayerId===profile.id)){o.estimatedCommissionBps=profile.commissionBps??DEFAULT_COMMISSION_BPS;o.earnings=Math.floor(orderRevenue(o)*(10000-o.estimatedCommissionBps)/10000);}if(q.get('scope')==='hall'||!isStaff(s.role)&&o.bossId!==s.userId&&!orderMembers(o).some(m=>m.playerId===s.playerId)){delete o.contactPhone;delete o.contactWechat;delete o.gameAccount;}return o;};
+    const redact=(o:Order)=>{
+      if(!isStaff(s.role)){
+        delete o.referralBps;delete o.referralAmount;
+        if(o.bossId!==s.userId){delete o.referrerId;delete o.referrerName;}
+      }
+      if(o.memberCommission&&!o.playerId&&!isStaff(s.role)&&o.bossId!==s.userId&&profile&&(!o.preferredPlayerId||o.preferredPlayerId===profile.id)){o.estimatedCommissionBps=profile.commissionBps??DEFAULT_COMMISSION_BPS;o.earnings=Math.floor(orderRevenue(o)*(10000-o.estimatedCommissionBps)/10000);}if(q.get('scope')==='hall'||!isStaff(s.role)&&o.bossId!==s.userId&&!orderMembers(o).some(m=>m.playerId===s.playerId)){delete o.contactPhone;delete o.contactWechat;delete o.gameAccount;}return o;};
     if(route==='/v1/orders'&&method==='GET'&&Array.isArray(response))response.forEach(redact);
-    else if(/^\/v1\/orders\//.test(route)&&response&&typeof response==='object'&&'bossId' in response)redact(response as Order);
+    else if((route==='/v1/orders'||/^\/v1\/orders\//.test(route))&&response&&typeof response==='object'&&'bossId' in response)redact(response as Order);
     return {code:0,message:'ok',data:response,requestId:id('req-')};
   }
   return {dispatch,read:()=>clone(read())};

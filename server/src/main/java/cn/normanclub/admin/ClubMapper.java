@@ -11,6 +11,7 @@ public interface ClubMapper {
         public String id, clubNo, name, status, ownerId, ownerName, username;
         public Integer platformBps;
         public int defaultCommissionBps;
+        public int referralBps;
         int withdrawalDaysMask, freezeDays;
         WithdrawalPolicy withdrawalPolicy(){return new WithdrawalPolicy(withdrawalDaysMask,freezeDays);}
         public boolean selfOperated, bankConfigured, wechatQrConfigured, alipayQrConfigured;
@@ -20,9 +21,9 @@ public interface ClubMapper {
         public String id, bankName, bankHolder, bankCard;
         public byte[] wechatQr, alipayQr;
     }
-    String TERMS = "id,club_no,name,status,owner_id,platform_bps,default_commission_bps,self_operated,created_at,updated_at,withdrawal_days_mask,freeze_days";
+    String TERMS = "id,club_no,name,status,owner_id,platform_bps,default_commission_bps,referral_bps,self_operated,created_at,updated_at,withdrawal_days_mask,freeze_days";
     @Select("""
-        SELECT c.id,c.club_no,c.name,c.status,c.owner_id,c.platform_bps,c.default_commission_bps,c.self_operated,
+        SELECT c.id,c.club_no,c.name,c.status,c.owner_id,c.platform_bps,c.default_commission_bps,c.referral_bps,c.self_operated,
            c.created_at,c.updated_at,s.name owner_name,s.username,
            (c.bank_name IS NOT NULL AND c.bank_holder IS NOT NULL AND c.bank_card IS NOT NULL) bank_configured,
            (c.wechat_qr IS NOT NULL) wechat_qr_configured,(c.alipay_qr IS NOT NULL) alipay_qr_configured,
@@ -43,9 +44,9 @@ public interface ClubMapper {
         ORDER BY club_no DESC LIMIT 1 FOR UPDATE
         """) String lastOrdinaryNumber();
     @Insert("""
-        INSERT INTO operating_club(id,club_no,name,reserved_name,receipt_hash,default_commission_bps,
+        INSERT INTO operating_club(id,club_no,name,reserved_name,receipt_hash,default_commission_bps,referral_bps,
             bank_name,bank_holder,bank_card,wechat_qr,alipay_qr,status,created_at,updated_at)
-        VALUES(#{id},#{clubNo},#{name},#{reservedName},#{receiptHash},#{defaultCommissionBps},
+        VALUES(#{id},#{clubNo},#{name},#{reservedName},#{receiptHash},#{defaultCommissionBps},LEAST(200,#{defaultCommissionBps}),
             #{payout.bankName},#{payout.bankHolder},#{payout.bankCard},#{payout.wechatQr},#{payout.alipayQr},'pending',#{now},#{now})
         """)
     void insert(String id,String clubNo,String name,String reservedName,String receiptHash,int defaultCommissionBps,Payout payout,long now);
@@ -58,19 +59,22 @@ public interface ClubMapper {
     void updatePayout(String id,Payout payout,long now);
     @Update("UPDATE staff_account SET disabled=FALSE WHERE id=#{owner} AND club_id=#{id}") int enable(String id,String owner);
     @Update("UPDATE operating_club SET platform_bps=#{bps},updated_at=#{now} WHERE id=#{id}") void terms(String id,int bps,long now);
-    @Update("UPDATE operating_club SET default_commission_bps=#{bps},updated_at=#{now} WHERE id=#{id}")
-    void defaultCommission(String id,int bps,long now);
+    @Update("UPDATE operating_club SET default_commission_bps=#{bps},referral_bps=#{referralBps},updated_at=#{now} WHERE id=#{id}")
+    void defaultCommission(String id,int bps,int referralBps,long now);
     @Update("UPDATE operating_club SET withdrawal_days_mask=#{mask},freeze_days=#{days},updated_at=#{now} WHERE id=#{id}")
     int updateWithdrawalSettings(String id,int mask,int days,long now);
     @Update("UPDATE operating_club SET self_operated=#{selfOperated},updated_at=#{now} WHERE id=#{id}")
     void selfOperated(String id,boolean selfOperated,long now);
-    @Select("""
-        SELECT MAX(CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,2000) END)
+    String MEMBER_RATES = """
+        (CASE WHEN q.club_id='official' THEN p.commission_bps ELSE COALESCE(s.commission_bps,1500) END)
         FROM service_qualification q
         JOIN service_profile p ON p.id=q.player_id
         LEFT JOIN club_member_setting s ON s.club_id=q.club_id AND s.player_id=q.player_id
         WHERE q.club_id=#{id}
-        """)
+        """;
+    @Select("SELECT MIN"+MEMBER_RATES)
+    Integer minMemberCommission(String id);
+    @Select("SELECT MAX"+MEMBER_RATES)
     Integer maxMemberCommission(String id);
     @Update("UPDATE operating_club SET reserved_name=NULL,owner_id=NULL WHERE id=#{id} AND status='pending'")
     int releaseName(String id);

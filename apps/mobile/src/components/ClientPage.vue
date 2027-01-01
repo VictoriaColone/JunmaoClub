@@ -26,11 +26,11 @@ import WechatVirtualPaymentSandbox from './WechatVirtualPaymentSandbox.vue';
 // #endif
 import {orderIncome,virtualIncomeHoldNotice} from '../services/order-income';
 import {orderConfirmation} from '../services/order-confirmation';
-import {canRecruitMember} from '../services/escort-catalog';
+import {canRecruitMember,canReferMember} from '../services/escort-catalog';
 import type {EscortProfile} from '@stellar/core';
 import {receivingOrders,receivingBlockReason} from '../services/service-availability';
 import {matchesPersonalOrderScope} from '../services/order-scope';
-import {isRecruitmentFlow,type ClubFlow,type ClubFlowKind} from '../services/club-flow';
+import {isRecruitmentFlow,sharedProductPath,type ClubFlow,type ClubFlowKind} from '../services/club-flow';
 import {useRecruitmentEntry} from '../services/recruitment-entry';
 import {recruitmentEligibility} from '../services/recruitment-eligibility';
 import {useButtonKeys} from '../services/button-keys';
@@ -98,6 +98,8 @@ const products=ref<Product[]>([]),selectedProduct=ref<Product|null>(null);
 const iosCatalog=isIosMini()&&!personalView&&!flow;
 const hideProducts=computed(()=>reservationOnly(settings.value,iosCatalog));
 const selectedEscort=ref<EscortProfile|null>(null);
+const selectedReferrer=ref<EscortProfile|null>(null);
+const referrerPicker=ref<InstanceType<typeof CheckoutMemberPicker>>();
 const memberPicker=ref<InstanceType<typeof CheckoutMemberPicker>>();
 const catalogComponent=ref<InstanceType<typeof CatalogPager>>();
 const userIdentity=ref<UserIdentity|null>(null);
@@ -115,9 +117,9 @@ const wechatNotice=computed(()=>{
 });
 type Sheet='identity-required'|'checkout'|'pay'|'order'|'refund'|'finish'|'help'|'assistants'|'onboarding';
 const sheet=ref<Sheet|null>(null),selectedOrder=ref<Order|null>(null);
-const flowTitles:Record<Sheet,string>={'identity-required':'下单资格',checkout:'确认招募',pay:'订单支付',order:'订单详情',
+const flowTitles:Record<Sheet,string>={'identity-required':'下单资格',checkout:'商品详情',pay:'订单支付',order:'订单详情',
   refund:'申请售后',finish:'提交完成',help:'联系客服',assistants:'添加副手',onboarding:'申请入驻'};
-const pageTitle=computed(()=>recruitFlow?(sheet.value==='checkout'?'确认招募':identity.session?'招募资格':'登录后招募'):
+const pageTitle=computed(()=>recruitFlow?(sheet.value==='checkout'?'商品详情':identity.session?'招募资格':'登录后招募'):
   flow&&flow.kind!=='recruit-entry'?flowTitles[sheet.value??flow.kind]:personalView?
   (workerView.value?'我的接单':'我的订单'):'');
 const contentScrollTop=ref(0);
@@ -130,6 +132,18 @@ const refundMode=ref<'cash'|'coins'|'checking'|'unavailable'>('cash');
 const now=ref(Date.now()),toast=ref('');let toastTimer:ReturnType<typeof setTimeout>;let interval:ReturnType<typeof setTimeout>;let ticker:ReturnType<typeof setInterval>;
 const me=computed(()=>players.value.find(p=>p.userId===identity.session?.userId));
 const isMine=(o:Order)=>o.bossId===identity.session?.userId;
+const sharePath=computed(()=>{
+  if(!identity.session)return null;
+  if(sheet.value==='checkout')return sharedProductPath(selectedProduct.value?.id,selectedReferrer.value?.id);
+  const order=selectedOrder.value;
+  if(sheet.value==='order'&&order&&isMine(order))return sharedProductPath(order.productId,order.referrerId);
+  return null;
+});
+function copyProductLink(){
+  // #ifdef H5
+  if(sharePath.value)copyText(window.location.origin+window.location.pathname+'#'+sharePath.value);
+  // #endif
+}
 const isLead=(o:Order)=>!!o.playerId&&o.playerId===me.value?.id;
 const isInvited=(o:Order)=>!!me.value&&o.status==='waiting'&&o.preferredPlayerId===me.value.id;
 const canReceiveOrders=computed(()=>{
@@ -402,7 +416,7 @@ function orderEventLabel(order:Order,label:string){
 }
 function resetAccountView(){
   enrollment.value=null;
-  sheet.value=null;selectedOrder.value=null;selectedProduct.value=null;selectedEscort.value=null;userIdentity.value=null;
+  sheet.value=null;selectedOrder.value=null;selectedProduct.value=null;selectedEscort.value=null;selectedReferrer.value=null;userIdentity.value=null;
   orders.value=[];hall.value=[];players.value=[];settlements.value=[];applications.value=[];products.value=[];
   loadedUserId='';catalogLoadedAt=0;flowReady=false;contactPhone.value='';contactWechat.value='';gameAccount.value='';
   statusFilter.value='all';tab.value='home';
@@ -468,7 +482,7 @@ function prepareCheckout(item:Product){
 async function initializeFlow(){
   if(!flow)return;
   if(recruitFlow){
-    selectedEscort.value=null;
+    selectedEscort.value=null;selectedReferrer.value=null;
     if(!await checkOrdering())return;
     const item=products.value.find(product=>product.id===flow.id);
     if(!item?.active)throw new Error('商品已下架或不存在');
@@ -480,6 +494,18 @@ async function initializeFlow(){
         throw new Error('该成员暂时无法接受此服务的指定招募，请返回重新选择');
       }
       selectedEscort.value=member;
+    }
+    if(flow.referrerId){
+      const session=identity.session;
+      try{
+        const referrer=await api.escort(flow.referrerId);
+        if(session!==identity.session)return;
+        if(referrer.id===flow.referrerId&&canReferMember(referrer,item))selectedReferrer.value=referrer;
+      }catch{
+        if(session!==identity.session)return;
+        // A shared suggestion is optional. Never submit an unverified ID.
+      }
+      if(!selectedReferrer.value)notify('未能预选介绍人，可重新选择或留空');
     }
     prepareCheckout(item);
   }else if(flow.kind==='order'||flow.kind==='pay'){
@@ -525,9 +551,13 @@ async function createOrder(){await run(async()=>{
   if(member&&(memberPicker.value?.unavailable||!canRecruitMember(member,product,identity.session?.playerId))){
     throw new Error('所选成员当前不可选，请更换成员或选择公开招募');
   }
+  const referrer=selectedReferrer.value;
+  if(referrer&&(referrerPicker.value?.unavailable||!canReferMember(referrer,product))){
+    throw new Error('请更换介绍人或取消选择');
+  }
   const region=games.value.find(game=>game.id===product.gameId)?.regions[0];
   if(!region)throw new Error('游戏区服配置暂时不可用，请重新打开商品');
-  const orderRequest=api.createOrder({productId:product.id,...(member?{playerId:member.id}:{}),serviceType:product.serviceType,gameId:product.gameId,region,quantity:product.serviceType==='escort'?1:quantity.value,copies:product.serviceType==='escort'?copies.value:1,contactPhone:contactPhone.value.trim(),contactWechat:wechatId,gameAccount:gameAccount.value.trim()});
+  const orderRequest=api.createOrder({productId:product.id,...(member?{playerId:member.id}:{}),...(referrer?{referrerId:referrer.id}:{}),serviceType:product.serviceType,gameId:product.gameId,region,quantity:product.serviceType==='escort'?1:quantity.value,copies:product.serviceType==='escort'?copies.value:1,contactPhone:contactPhone.value.trim(),contactWechat:wechatId,gameAccount:gameAccount.value.trim()});
   const order=await orderRequest.catch(cause=>{
     throw cause;
   });
@@ -682,7 +712,7 @@ function hidePage(){
   stopVoice();
   appVisible=false;stopTimers();
 }
-defineExpose({handleBack,showPage,hidePage,resizePage,openAccount:()=>navigate('me')});
+defineExpose({sharePath,handleBack,showPage,hidePage,resizePage,openAccount:()=>navigate('me')});
 onMounted(async()=>{
   listenWebViewport(true);mounted=true;startTimers();
   if(checkoutAfterWechat){
@@ -739,6 +769,17 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
             aria-label="刷新订单" :aria-busy="refreshing" :disabled="refreshing" @tap="load(true)">
             <uni-icons type="refresh" :size="20" color="var(--club-muted)"/>
           </button>
+          <!-- #ifdef MP-WEIXIN -->
+          <button v-else-if="sharePath" open-type="share" class="club-nav-control" hover-class="club-pressed" aria-label="分享商品">
+            <uni-icons type="redo" :size="21" color="var(--club-text)"/>
+          </button>
+          <!-- #endif -->
+          <!-- #ifdef H5 -->
+          <button v-else-if="sharePath" class="club-nav-control" role="button" tabindex="0" hover-class="club-pressed"
+            aria-label="复制商品分享链接" @tap="copyProductLink">
+            <uni-icons type="redo" :size="21" color="var(--club-text)"/>
+          </button>
+          <!-- #endif -->
           <view v-else class="club-nav-spacer"/>
         </view>
 
@@ -785,6 +826,8 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
               </view>
               <CheckoutMemberPicker ref="memberPicker" :key="selectedProduct.id" :product="selectedProduct" :selected="selectedEscort"
                 :disabled="busy" @select="selectedEscort=$event"/>
+              <CheckoutMemberPicker ref="referrerPicker" :key="'referrer-'+selectedProduct.id" :product="selectedProduct" :selected="selectedReferrer"
+                referral :disabled="busy" @select="selectedReferrer=$event"/>
               <view class="flow-card">
                 <view class="flow-card-title">游戏安排</view>
                 <view class="input-help">请使用本人账号参与游戏，严禁代练、代打。</view>
@@ -860,6 +903,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
                 <view class="detail-row"><text>{{selectedOrder.serviceType==='escort'?'护航服务':'约定时长'}}</text><text>{{orderSummary(selectedOrder)}}</text></view>
                 <view class="detail-row"><text>下单用户</text><text @longpress.stop="copyText(selectedOrder.bossName)">{{selectedOrder.bossName}}</text></view>
                 <view class="detail-row"><text>接单负责人</text><text @longpress.stop="copyText(selectedOrder.playerName||selectedOrder.preferredPlayerName)">{{selectedOrder.playerName||selectedOrder.preferredPlayerName||'等待接单'}}</text></view>
+                <view v-if="selectedOrder.referrerName" class="detail-row"><text>介绍人</text><text>{{selectedOrder.referrerName}}</text></view>
                 <view v-if="selectedOrder.note" class="detail-row"><text>历史备注</text><text>{{selectedOrder.note}}</text></view>
               </view>
 

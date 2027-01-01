@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { EscortProfile, Product } from '../packages/core/src/types';
-import { canRecruitMember, escortProducts, escortStatus, memberClubs } from '../apps/mobile/src/services/escort-catalog';
-import { readClubFlow, recruitmentUrl } from '../apps/mobile/src/services/club-flow';
+import { canReferMember, canRecruitMember, escortProducts, escortStatus, memberClubs } from '../apps/mobile/src/services/escort-catalog';
+import { readClubFlow, recruitmentUrl, sharedProductPath } from '../apps/mobile/src/services/club-flow';
 import { rememberWechatCheckout, takeWechatCheckout } from '../apps/mobile/src/services/wechat-login';
 
 const member: EscortProfile = {id:'member-1',name:'成员',avatarUrl:'',qualifications:['hourly','escort'],
@@ -50,7 +50,7 @@ test('网页微信登录回跳仅一次恢复原商品和成员，未绑定状�
     setItem:(key:string,value:string)=>{values.set(key,value);},
     removeItem:(key:string)=>{values.delete(key);},
   };
-  const flow=readClubFlow({kind:'checkout',id:product.id,playerId:member.id})!;
+  const flow=readClubFlow({kind:'checkout',id:product.id,playerId:member.id,referrerId:'p-22'})!;
   for(const result of ['success','unbound','error'] as const){
     rememberWechatCheckout(storage,flow,1000);
     const url=takeWechatCheckout(storage,result,2000)!;
@@ -96,4 +96,29 @@ test('横滑卡按游戏和类型展示俱乐部，跨店资格互不通用',()=
   assert.deepEqual(memberClubs(profile,'delta','escort'),['丙']);
   assert.equal(canRecruitMember(profile,{...product,clubId:'a'}),false);
   assert.equal(canRecruitMember(profile,{...product,clubId:'c'}),true);
+});
+
+test('介绍人只看该商品的俱乐部入驻资格，不受本人、游戏、服务类型或接单状态影响',()=>{
+  const profile:EscortProfile={...member,available:false,memberships:[
+    {clubId:'club-a',clubName:'甲',gameId:'lol',serviceType:'hourly',available:false}
+  ]};
+  const listing={...product,clubId:'club-a'};
+  assert.equal(canReferMember(profile,listing),true);
+  assert.equal(canRecruitMember(profile,listing,profile.id),false);
+  assert.equal(canReferMember(profile,{...listing,clubId:'club-b'}),false);
+  assert.equal(canReferMember({...profile,memberships:[]},product),false);
+  assert.equal(canReferMember({...profile,memberships:undefined},product),false);
+  assert.equal(canReferMember(profile,{...listing,active:false}),false);
+});
+
+test('分享只带商品和介绍人，保留登录回跳且不改变指定服务成员',()=>{
+  const path=sharedProductPath(product.id,member.id)!;
+  assert.equal(path,'/pages/flow/index?kind=recruit-entry&id=club-escort-delta&referrerId=member-1');
+  const params=Object.fromEntries(new URLSearchParams(path.split('?')[1]));
+  assert.deepEqual(readClubFlow(params),{kind:'recruit-entry',id:product.id,referrerId:member.id});
+  assert.equal(readClubFlow({...params,referrerId:'../a'}),null);
+  assert.equal(sharedProductPath(product.id,'p1&playerId=p2'),null);
+  assert.equal(sharedProductPath(undefined,member.id),null);
+  assert.equal(sharedProductPath(product.id),'/pages/flow/index?kind=recruit-entry&id=club-escort-delta');
+  assert.deepEqual(readClubFlow({...params,kind:'order'}),{kind:'order',id:product.id});
 });

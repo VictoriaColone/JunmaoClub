@@ -21,7 +21,7 @@ function remember(value:string){
   receipt.value=value;
   saveClubApplicationReceipt(value);
 }
-const initial=()=>({name:'',ownerName:'',username:'',password:'',rate:20 as number|undefined});
+const initial=()=>({name:'',ownerName:'',username:'',password:'',rate:15 as number|undefined});
 const form=reactive(initial());
 const payout=ref(emptyClubPayout());
 const open=ref(false),busy=ref(false),encoding=ref(false),error=ref(''),status=ref<Status>();

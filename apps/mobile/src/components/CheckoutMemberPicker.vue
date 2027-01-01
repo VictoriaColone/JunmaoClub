@@ -6,11 +6,11 @@ import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import EscortAvatar from './EscortAvatar.vue';
 import { api, useIdentity } from '../store';
 import { useButtonKeys } from '../services/button-keys';
-import { canRecruitMember, escortStatus } from '../services/escort-catalog';
+import { canReferMember, canRecruitMember, escortStatus } from '../services/escort-catalog';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
 const copying=copyGesture();
-const props = defineProps<{ product: Product; selected: EscortProfile | null; disabled: boolean }>();
+const props = defineProps<{ product: Product; selected: EscortProfile | null; disabled: boolean; referral?: boolean }>();
 const emit = defineEmits<{ select: [EscortProfile | null] }>();
 const identity = useIdentity();
 const expanded = ref(false);
@@ -29,6 +29,14 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined;
 const query = computed(() => search.value.trim());
 const unavailable = computed(() => !!props.selected && rejectedId.value === props.selected.id);
 const selectedProfile = computed(() => confirmed.value?.id === props.selected?.id ? confirmed.value : props.selected);
+const roleLabel = computed(() => props.referral ? '介绍人' : '成员');
+function eligible(member: EscortProfile) {
+  return props.referral ? canReferMember(member, props.product)
+    : canRecruitMember(member, props.product, identity.session?.playerId);
+}
+function memberState(member: EscortProfile) {
+  return props.referral ? (member.id === identity.session?.playerId ? '本人' : '') : escortStatus(member);
+}
 const matches = computed(() => {
   const source = resultsFor.value === query.value ? results.value : baseMembers.value;
   const selected = selectedProfile.value;
@@ -37,7 +45,7 @@ const matches = computed(() => {
   if (selected && !unavailable.value && !source.some(member => member.id === selected.id)) choices.unshift(selected);
   const name = query.value.toLowerCase();
   return choices.filter(member => member.id !== rejectedId.value
-    && canRecruitMember(member, props.product, identity.session?.playerId)
+    && eligible(member)
     && member.name.toLowerCase().includes(name));
 });
 const selectedInResults = computed(() => matches.value.some(member => member.id === props.selected?.id));
@@ -53,7 +61,8 @@ async function refresh() {
   loading.value = true;
   error.value = '';
   try {
-    const data = await api.escorts(props.product.gameId, props.product.serviceType, term || undefined, props.product.clubId||'official');
+    const data = await api.escorts(props.referral ? undefined : props.product.gameId,
+      props.referral ? undefined : props.product.serviceType, term || undefined, props.product.clubId||'official');
     if (request !== revision) return;
     if (!term) baseMembers.value = data;
     results.value = data;
@@ -73,7 +82,7 @@ async function checkSelected() {
     const member = await api.escort(id);
     if (request !== selectionRevision || id !== props.selected?.id) return;
     confirmed.value = member.id === id ? member : null;
-    rejectedId.value = member.id === id && canRecruitMember(member, props.product, identity.session?.playerId) ? '' : id;
+    rejectedId.value = member.id === id && eligible(member) ? '' : id;
   } catch (cause) {
     if (request === selectionRevision && id === props.selected?.id && cause instanceof ApiError
         && (cause.code === 403 || cause.code === 404)) rejectedId.value = id;
@@ -110,7 +119,7 @@ watch(() => props.selected?.id, () => {
 
 function select(member: EscortProfile | null) {
   if (props.disabled) return;
-  if (member && !canRecruitMember(member, props.product, identity.session?.playerId)) return;
+  if (member && !eligible(member)) return;
   emit('select', member);
 }
 
@@ -167,29 +176,29 @@ onUnmounted(() => {
 <template>
   <view class="checkout-member-picker">
     <button class="picker-trigger" role="button" :tabindex="disabled ? -1 : 0" :disabled="disabled"
-      :aria-expanded="expanded" :aria-label="'选择成员，当前' + (selectedProfile?.name || '公开招募')"
+      :aria-expanded="expanded" :aria-label="'选择' + roleLabel + '，当前' + (selectedProfile?.name || (referral ? '无介绍人' : '公开招募'))"
       hover-class="club-pressed" @touchstart="copying.begin()" @tap="!copying.consume()&&toggle()">
       <view class="trigger-summary">
-        <text class="picker-title">指定成员</text>
-        <text class="picker-value" @longpress.stop="copying.hold(selectedProfile?.name)">{{ selectedProfile?.name || '不指定，公开招募' }}</text>
+        <text class="picker-title">{{ referral ? '介绍人' : '指定成员' }}</text>
+        <text class="picker-value" @longpress.stop="copying.hold(selectedProfile?.name)">{{ selectedProfile?.name || (referral ? '选填，仅限本俱乐部陪玩' : '不指定，公开招募') }}</text>
       </view>
-      <view class="trigger-action"><text>{{ expanded ? '收起' : selected ? '更换成员' : '选择成员' }}</text>
+      <view class="trigger-action"><text>{{ expanded ? '收起' : (selected ? '更换' : '选择') + roleLabel }}</text>
         <UniIcons :type="expanded ? 'top' : 'bottom'" :size="15" color="currentColor"/>
       </view>
     </button>
-    <view v-if="unavailable" class="picker-status" role="alert">所选成员当前不可选，请更换成员或选择公开招募。</view>
+    <view v-if="unavailable" class="picker-status" role="alert">{{ referral ? '该介绍人已不在本俱乐部，请更换或取消选择。' : '所选成员当前不可选，请更换成员或选择公开招募。' }}</view>
 
     <view v-if="expanded" class="picker-panel">
       <view class="picker-search">
         <UniIcons type="search" :size="18" color="var(--club-secondary)"/>
-        <input v-model="search" class="member-search-input" aria-label="搜索成员昵称" placeholder="搜索成员昵称"
+        <input v-model="search" class="member-search-input" :aria-label="referral ? '搜索陪玩昵称' : '搜索成员昵称'" :placeholder="referral ? '搜索陪玩昵称' : '搜索成员昵称'"
           placeholder-class="field-placeholder" :maxlength="64" :disabled="disabled"/>
       </view>
-      <view class="picker-options" role="radiogroup" aria-label="招募成员" :aria-busy="loading">
+      <view class="picker-options" role="radiogroup" :aria-label="referral ? '介绍人' : '招募成员'" :aria-busy="loading">
         <button class="picker-row public-row" role="radio" :aria-checked="!selected" :tabindex="selectedInResults ? -1 : 0"
-          aria-label="公开招募，不指定成员" :disabled="disabled" hover-class="club-pressed" @tap="select(null)">
-          <text class="row-name">公开招募</text>
-          <text class="row-state">不指定成员</text>
+          :aria-label="referral ? '无介绍人' : '公开招募，不指定成员'" :disabled="disabled" hover-class="club-pressed" @tap="select(null)">
+          <text class="row-name">{{ referral ? '无介绍人' : '公开招募' }}</text>
+          <text class="row-state">{{ referral ? '' : '不指定成员' }}</text>
           <view class="radio-mark" :class="{checked:!selected}" aria-hidden="true">{{ !selected ? '✓' : '' }}</view>
         </button>
         <view v-if="loading && !matches.length" class="picker-status" role="status">正在加载成员…</view>
@@ -197,15 +206,15 @@ onUnmounted(() => {
           <button class="picker-retry" role="button" tabindex="0" hover-class="club-pressed" :disabled="disabled" @tap="refresh">重新加载</button>
         </view>
         <view v-else-if="!matches.length" class="picker-status" role="status">
-          {{ search.trim() ? '没有找到匹配的成员' : '该服务暂无可选成员' }}
+          {{ search.trim() ? '没有找到匹配的成员' : referral ? '本俱乐部暂无可选陪玩' : '该服务暂无可选成员' }}
         </view>
         <scroll-view v-if="matches.length" scroll-y class="candidate-scroll" :style="{height:resultHeight}">
           <button v-for="member in matches" :key="member.id" class="picker-row" role="radio" :disabled="disabled"
             :aria-checked="selected?.id===member.id" :tabindex="selected?.id===member.id ? 0 : -1"
-            :aria-label="member.name+'，'+escortStatus(member)" hover-class="club-pressed" @touchstart="copying.begin()" @tap="!copying.consume()&&select(member)">
+            :aria-label="member.name+' '+memberState(member)" hover-class="club-pressed" @touchstart="copying.begin()" @tap="!copying.consume()&&select(member)">
             <EscortAvatar :profile="member"/>
             <text class="row-name" @longpress.stop="copying.hold(member.name)">{{ member.name }}</text>
-            <text class="row-state">{{ escortStatus(member) }}</text>
+            <text class="row-state">{{ memberState(member) }}</text>
             <view class="radio-mark" :class="{checked:selected?.id===member.id}" aria-hidden="true">{{ selected?.id===member.id ? '✓' : '' }}</view>
           </button>
         </scroll-view>

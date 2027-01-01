@@ -43,7 +43,7 @@ type CheckoutStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 export function rememberWechatCheckout(storage:CheckoutStorage, flow:ClubFlow|null, now=Date.now()){
   storage.removeItem(checkoutKey);
   if(isRecruitmentFlow(flow)&&flow?.id){
-    storage.setItem(checkoutKey,JSON.stringify({id:flow.id,playerId:flow.playerId,at:now}));
+    storage.setItem(checkoutKey,JSON.stringify({id:flow.id,playerId:flow.playerId,referrerId:flow.referrerId,at:now}));
   }
 }
 
@@ -59,9 +59,13 @@ export function takeWechatCheckout(storage:CheckoutStorage, result:CheckoutLogin
       if(typeof saved.playerId!=='string')return null;
       options.playerId=saved.playerId;
     }
+    if('referrerId' in saved){
+      if(typeof saved.referrerId!=='string')return null;
+      options.referrerId=saved.referrerId;
+    }
     const flow=readClubFlow(options);
     if(!flow)return null;
-    return recruitmentUrl(flow.id!,flow.playerId,true)+'&wechatLogin='+result;
+    return recruitmentUrl(flow.id!,flow.playerId,true,flow.referrerId)+'&wechatLogin='+result;
   }catch{return null;}
 }
 

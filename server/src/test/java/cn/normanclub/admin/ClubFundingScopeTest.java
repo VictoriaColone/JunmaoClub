@@ -28,6 +28,55 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClubFundingScopeTest {
     private static final long NOW=100;
 
+    @Test void v54AdjustsStandardRatesAndOfficialZeroRateWithoutRepricingOrders() throws Exception {
+        String url="jdbc:h2:mem:referral_rates_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE";
+        try(Connection db=DriverManager.getConnection(url,"sa","")){
+            var ds=new SingleConnectionDataSource(db,true);
+            Flyway.configure().dataSource(ds).target("53").load().migrate();
+            sql(db,"INSERT INTO club_user(id,name,created_at) VALUES('buyer','用户',1),('member-user','成员',1),('second-user','成员二',1),('third-user','成员三',1)");
+            sql(db,"""
+                INSERT INTO service_profile(id,user_id,name,subtitle,game_ids,tags,color,avatar,bio,created_at,commission_bps)
+                VALUES('member','member-user','成员','','[]','[]','blue','M','',1,2000),
+                      ('second','second-user','成员二','','[]','[]','blue','M','',1,1750),
+                      ('third','third-user','成员三','','[]','[]','blue','M','',1,0),
+                      ('ordinary','buyer','用户','','[]','[]','blue','M','',1,0)
+                """);
+            sql(db,"INSERT INTO operating_club(id,club_no,name,status,default_commission_bps,platform_bps,created_at,updated_at) VALUES('partner','000002','合作俱乐部','active',1600,500,1,1)");
+            sql(db,"INSERT INTO club_member_setting(club_id,player_id,commission_bps) VALUES('partner','member',75),('partner','second',2000)");
+            sql(db,"INSERT INTO service_qualification(club_id,player_id,service_type,game_id,granted_at) VALUES('official','member','escort','delta',1),('official','third','escort','delta',1),('partner','member','escort','delta',1)");
+            order(db,"old-order","official",0,"old-income");
+            Flyway.configure().dataSource(ds).target("54").load().migrate();
+            try(var stmt=db.createStatement();var rows=stmt.executeQuery("""
+                SELECT o.commission_bps,o.earnings,o.referral_bps,o.referrer_id,m.commission_bps,p.commission_bps,
+                       c.default_commission_bps,c.referral_bps
+                FROM club_order o JOIN order_member m ON m.order_id=o.id JOIN service_profile p ON m.player_id=p.id
+                JOIN operating_club c ON c.id=o.club_id WHERE o.id='old-order'
+                """)){
+                assertTrue(rows.next());
+                assertEquals(2000,rows.getInt(1));assertEquals(8000,rows.getInt(2));
+                assertEquals(0,rows.getInt(3));assertNull(rows.getString(4));
+                assertEquals(2000,rows.getInt(5));assertEquals(1500,rows.getInt(6));
+                assertEquals(1500,rows.getInt(7));assertEquals(200,rows.getInt(8));
+            }
+            try(var stmt=db.createStatement();var rows=stmt.executeQuery("""
+                SELECT c.default_commission_bps,c.referral_bps,m.commission_bps,s.commission_bps,p.commission_bps
+                FROM operating_club c JOIN club_member_setting m ON m.club_id=c.id AND m.player_id='member'
+                JOIN club_member_setting s ON s.club_id=c.id AND s.player_id='second'
+                JOIN service_profile p ON p.id=s.player_id WHERE c.id='partner'
+                """)){
+                assertTrue(rows.next());
+                assertEquals(1600,rows.getInt(1));assertEquals(75,rows.getInt(2));
+                assertEquals(75,rows.getInt(3));assertEquals(1500,rows.getInt(4));assertEquals(1750,rows.getInt(5));
+            }
+            try(var stmt=db.createStatement();var rows=stmt.executeQuery(
+                "SELECT commission_bps FROM service_profile WHERE id IN ('ordinary','third') ORDER BY id")){
+                assertTrue(rows.next());assertEquals(0,rows.getInt(1));
+                assertTrue(rows.next());assertEquals(200,rows.getInt(1));
+            }
+            assertThrows(java.sql.SQLException.class,()->sql(db,"UPDATE operating_club SET referral_bps=1501 WHERE id='official'"));
+        }
+    }
+
     @Test void v45KeepsExistingOrdersAndReplacesTheOldDefaultRateConstraint() throws Exception {
         String url="jdbc:h2:mem:independent_rates_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE";
         try(Connection db=DriverManager.getConnection(url,"sa","")){
@@ -105,6 +154,7 @@ class ClubFundingScopeTest {
                 assertTrue(rows.next());assertEquals("official",rows.getString(1));assertEquals(0,rows.getInt(2));
                 assertTrue(rows.next());assertEquals("partner",rows.getString(1));assertEquals(500,rows.getInt(2));
             }
+            Flyway.configure().dataSource(dataSource).load().migrate();
             var config=new Configuration(new Environment("self-funding",new JdbcTransactionFactory(),dataSource));
             config.setMapUnderscoreToCamelCase(true);
             config.addMapper(OrderMapper.class);config.addMapper(LedgerMapper.class);config.addMapper(WalletMapper.class);
@@ -199,6 +249,7 @@ class ClubFundingScopeTest {
                 VALUES('official-income','official-order','member','real',8000,4)
                 """);
             Flyway.configure().dataSource(dataSource).target("41").load().migrate();
+            Flyway.configure().dataSource(dataSource).load().migrate();
             var config=new Configuration(new Environment("club-funding",new JdbcTransactionFactory(),dataSource));
             config.setMapUnderscoreToCamelCase(true);
             config.addMapper(OrderMapper.class);config.addMapper(LedgerMapper.class);config.addMapper(WalletMapper.class);

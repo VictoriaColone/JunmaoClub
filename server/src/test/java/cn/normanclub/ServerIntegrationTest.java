@@ -105,8 +105,13 @@ class ServerIntegrationTest {
     User qualified(String type){User u=user();var application=catalog.apply(u.actor,map("clubId","000001","clubName","君茂电竞","memberNickname","成员"+u.phone,"memberPhone",u.phone,"serviceType",type,"gameIds",List.of("delta"),"introduction","这是独立考核测试申请，有丰富的协作经验。"));String id=(String)application.get("id");catalog.review(operator,id,map("status","assessment","note","资料核验通过，安排考核"));catalog.review(operator,id,map("status","approved","score",88,"note","专项考核记录核实通过"));catalog.updateProfile(operator,u.actor.playerId(),map("available",true));return u;}
     Actor webActor(Actor a){return new Actor(a.id(),a.name(),a.role(),a.playerId(),a.tokenHash(),a.audience(),false);}
     Order create(User u,String type,int amount){
+        return create(u,type,amount,null);
+    }
+    Order create(User u,String type,int amount,String referrerId){
         Product item=new Product();item.id="fixture-"+unique();item.sellerType="club";item.sellerName="诺曼部落";item.gameId="delta";item.serviceType=type;item.title="测试商品";item.description="集成测试专用定价商品";item.price=type.equals("escort")?amount:6800;item.task=type.equals("escort")?"100w纯带出":"";item.active=true;item.createdAt=clock.millis();profiles.insertProduct(item);
-        return orderDb.order((String)orders.create(webActor(u.actor),map("productId",item.id,"gameId","delta","serviceType",type,"region","国服","contactPhone","13800000000","quantity",1,"note","集成测试服务需求"),unique()).get("id"));
+        var body=map("productId",item.id,"gameId","delta","serviceType",type,"region","国服","contactPhone","13800000000","quantity",1,"note","集成测试服务需求");
+        if(referrerId!=null)body.put("referrerId",referrerId);
+        return orderDb.order((String)orders.create(webActor(u.actor),body,unique()).get("id"));
     }
     Payment paid(User u,Order order){String id=(String)payments.create(u.actor,order.id,map("channel","test"),unique()).get("id");payments.prepare(id);Payment p=ledgerDb.payment(id);payments.acceptVerified(new PaymentGateway.VerifiedPayment("test",p.id,"txn-"+p.id,"test-merchant",p.amount,"CNY","event-"+p.id));return ledgerDb.payment(id);}
     String staffAccount(String role){
@@ -937,7 +942,7 @@ class ServerIntegrationTest {
             Map<String,Object> body=map("productId","club-"+type+"-delta","gameId","delta","serviceType",type,"region","国服","contactPhone","13800000000","quantity",hours,"copies",copies,"taskPrice",1);
             String key=unique();var created=orders.create(webActor(buyer.actor),body,key);String id=(String)created.get("id");assertEquals(id,orders.create(webActor(buyer.actor),body,key).get("id"));
             Map<String,Object> changed=new HashMap<>(body);changed.put("copies",4);assertEquals(409,assertThrows(ApiException.class,()->orders.create(webActor(buyer.actor),changed,key)).status);
-            Order order=orderDb.order(id);assertEquals(copies,order.copies);assertEquals(order.unitPrice*hours*copies,order.amount);assertEquals((int)((long)order.amount*8/10),order.earnings);
+            Order order=orderDb.order(id);assertEquals(copies,order.copies);assertEquals(order.unitPrice*hours*copies,order.amount);assertEquals((int)((long)order.amount*85/100),order.earnings);
             paid(buyer,order);assertEquals(1,orders.list(member.actor,Map.of("scope","hall")).stream().filter(o->o.get("id").equals(id)).count());
             orders.act(member.actor,id,"accept",Map.of());orders.act(member.actor,id,"start",Map.of());
             orders.act(member.actor,id,"finish",Map.of());orders.act(buyer.actor,id,"confirm",Map.of());assertEquals(order.earnings,ledgerDb.income(id,member.actor.playerId()).amount);
@@ -1036,11 +1041,11 @@ class ServerIntegrationTest {
     }
     @Test void collaborationSplitsPenniesOnceAndDoesNotClaimTransfersWerePaid(){
         User buyer=user(),lead=qualified("escort"),assistant=qualified("escort");Order o=create(buyer,"escort",104);paid(buyer,o);orders.act(lead.actor,o.id,"accept",Map.of());orders.act(lead.actor,o.id,"add-assistant",map("playerId",assistant.actor.playerId()));orders.act(lead.actor,o.id,"start",Map.of());assertThrows(ApiException.class,()->orders.act(lead.actor,o.id,"remove-assistant",map("playerId",assistant.actor.playerId())));orders.act(lead.actor,o.id,"finish",map("taskCompleted",true));orders.act(buyer.actor,o.id,"confirm",Map.of());orders.act(buyer.actor,o.id,"confirm",Map.of());
-        Income a=ledgerDb.income(o.id,lead.actor.playerId()),b=ledgerDb.income(o.id,assistant.actor.playerId());assertEquals(82,a.amount+b.amount);assertTrue(Math.abs(a.amount-b.amount)<=1);assertEquals("credited",a.status);assertNull(a.paidAt);assertNull(orderDb.busy(lead.actor.playerId()));assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM income_entry WHERE order_id=?",Integer.class,o.id));assertEquals(0L,ledger.wallet(lead.actor).get("settled"));
+        Income a=ledgerDb.income(o.id,lead.actor.playerId()),b=ledgerDb.income(o.id,assistant.actor.playerId());assertEquals(88,a.amount+b.amount);assertTrue(Math.abs(a.amount-b.amount)<=1);assertEquals("credited",a.status);assertNull(a.paidAt);assertNull(orderDb.busy(lead.actor.playerId()));assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM income_entry WHERE order_id=?",Integer.class,o.id));assertEquals(0L,ledger.wallet(lead.actor).get("settled"));
     }
     @Test void partialRefundRemainsFrozenUntilVerifiedChannelResult(){
         User buyer=user(),lead=qualified("escort");Order o=create(buyer,"escort",101);paid(buyer,o);orders.act(lead.actor,o.id,"accept",Map.of());orders.act(lead.actor,o.id,"start",Map.of());orders.act(lead.actor,o.id,"finish",map("taskCompleted",true,"note","等待用户验收"));orders.act(buyer.actor,o.id,"refund",map("amount",50,"reason","申请退还未达成的部分"));assertThrows(ApiException.class,()->orders.act(buyer.actor,o.id,"confirm",Map.of()));
-        orders.act(operator,o.id,"review-refund",map("approve",true,"note","核实后批准部分退款"));assertEquals("processing",orderDb.order(o.id).refundStatus);assertNull(ledgerDb.income(o.id,lead.actor.playerId()));payments.processRefund(orderDb.order(o.id).refundId);orders.act(buyer.actor,o.id,"confirm",Map.of());assertEquals(40,ledgerDb.income(o.id,lead.actor.playerId()).amount);assertThrows(ApiException.class,()->orders.act(buyer.actor,o.id,"refund",map("amount",1,"reason","再次申请退款测试")));
+        orders.act(operator,o.id,"review-refund",map("approve",true,"note","核实后批准部分退款"));assertEquals("processing",orderDb.order(o.id).refundStatus);assertNull(ledgerDb.income(o.id,lead.actor.playerId()));payments.processRefund(orderDb.order(o.id).refundId);orders.act(buyer.actor,o.id,"confirm",Map.of());assertEquals(43,ledgerDb.income(o.id,lead.actor.playerId()).amount);assertThrows(ApiException.class,()->orders.act(buyer.actor,o.id,"refund",map("amount",1,"reason","再次申请退款测试")));
     }
     @Test void automaticConfirmationAtDeadlineCompetesWithManualAndCreditsEachAllocationOnce()throws Exception{
         User buyer=user(),lead=qualified("escort"),assistant=qualified("escort");
@@ -1068,7 +1073,7 @@ class ServerIntegrationTest {
         }
         var completed=orderDb.order(order.id);
         assertEquals(due,completed.finishedAt);
-        assertEquals(40,ledgerDb.income(order.id,lead.actor.playerId()).amount);
+        assertEquals(42,ledgerDb.income(order.id,lead.actor.playerId()).amount);
         var zero=ledgerDb.income(order.id,assistant.actor.playerId());
         assertEquals(0,zero.amount);
         assertEquals("paid",zero.status);
@@ -1106,7 +1111,7 @@ class ServerIntegrationTest {
         assertEquals("pending",jdbc.queryForObject("SELECT state FROM background_task WHERE id=?",String.class,job.id));
         runner.execute(job);
         assertEquals("completed",orderDb.order(order.id).status);
-        assertEquals(4640,ledgerDb.income(order.id,lead.actor.playerId()).amount);
+        assertEquals(4930,ledgerDb.income(order.id,lead.actor.playerId()).amount);
         assertTrue(orderDb.events(order.id).stream().anyMatch(e->"超时自动确认完成".equals(e.label)));
     }
     @Test void automaticConfirmationDoesNotGuessMissingSubmissionTimeAndRecoversRejectedRefund(){
@@ -1129,7 +1134,7 @@ class ServerIntegrationTest {
         orders.act(operator,order.id,"review-refund",map("approve",false,"note","退款未通过"));
         assertTrue(orders.autoConfirm(order.id));
         assertEquals("completed",orderDb.order(order.id).status);
-        assertEquals(80,ledgerDb.income(order.id,lead.actor.playerId()).amount);
+        assertEquals(85,ledgerDb.income(order.id,lead.actor.playerId()).amount);
     }
     @Test void hourlyCompletionRequiresLeadAndBuyerButNoElapsedServiceTime() {
         User member=qualified("hourly"),buyer=user();
@@ -1260,15 +1265,15 @@ class ServerIntegrationTest {
         orders.act(member.actor,order.id,"start",Map.of());
         orders.act(member.actor,order.id,"finish",map("taskCompleted",true,"note","小程序订单已履约"));
         orders.act(buyer.actor,order.id,"confirm",Map.of());
-        assertEquals(80,ledgerDb.income(order.id,member.actor.playerId()).amount);
+        assertEquals(85,ledgerDb.income(order.id,member.actor.playerId()).amount);
         var credited=wallets.summary(member.actor);
-        assertEquals(80L,credited.get("virtualPending"));
+        assertEquals(85L,credited.get("virtualPending"));
         assertEquals(0L,credited.get("balance"));
         assertEquals(0L,credited.get("pending"));
         assertEquals("virtual_pending",memberSettlement(member.actor).get("fundMode"));
         clock.advance(172_800_000L);
         var wallet=wallets.summary(member.actor);
-        assertEquals(80L,wallet.get("virtualPending"));
+        assertEquals(85L,wallet.get("virtualPending"));
         assertEquals(0L,wallet.get("available"));
         assertEquals(0L,wallet.get("simulation"));
 
@@ -1374,7 +1379,7 @@ class ServerIntegrationTest {
     }
     @Test void sqlInjectionUnknownFieldsAndOtherUsersOrdersAreRejected()throws Exception{
         User owner=user(),other=user();Order o=create(owner,"escort",100);assertEquals(403,request("GET","/v1/orders/"+o.id,null,bearer(other)).statusCode());String query=java.net.URLEncoder.encode("' OR 1=1 --",java.nio.charset.StandardCharsets.UTF_8);var result=request("GET","/v1/orders?query="+query,null,bearer(other));assertEquals(200,result.statusCode());assertEquals(0,data(result).size());
-        Map<String,Object> body=map("gameId","delta","serviceType","escort","region","国服","contactPhone","13800000000","quantity",1,"task","测试任务","taskPrice",100,"commissionBps",0);Map<String,String> headers=new HashMap<>(bearer(owner));headers.put("Idempotency-Key",unique());assertEquals(400,request("POST","/v1/orders",body,headers).statusCode());assertEquals(2000,orderDb.order(o.id).commissionBps);assertEquals(401,request("POST","/v1/auth/staff/login",map("username","' OR 1=1 --","password","anything"),Map.of()).statusCode());
+        Map<String,Object> body=map("gameId","delta","serviceType","escort","region","国服","contactPhone","13800000000","quantity",1,"task","测试任务","taskPrice",100,"commissionBps",0);Map<String,String> headers=new HashMap<>(bearer(owner));headers.put("Idempotency-Key",unique());assertEquals(400,request("POST","/v1/orders",body,headers).statusCode());assertEquals(1500,orderDb.order(o.id).commissionBps);assertEquals(401,request("POST","/v1/auth/staff/login",map("username","' OR 1=1 --","password","anything"),Map.of()).statusCode());
     }
     @Test void csrfOriginLimitsAndSpoofedIpCannotBypassBan()throws Exception{
         assertEquals(403,request("POST","/v1/auth/sms/send",map("phone",phone()),Map.of("Origin","https://attacker.example")).statusCode());
@@ -2215,8 +2220,10 @@ class ServerIntegrationTest {
         assertEquals(2400,data(request("GET",defaults,null,clubHeaders)).path("defaultCommissionBps").asInt());
         assertEquals(200,request("PATCH",defaults,map("defaultCommissionBps",2700),clubHeaders).statusCode());
         assertEquals(2700,data(request("GET",defaults,null,clubHeaders)).path("defaultCommissionBps").asInt());
+        assertEquals(200,data(request("GET",defaults,null,clubHeaders)).path("referralBps").asInt());
+        assertEquals(409,request("PATCH",defaults,map("defaultCommissionBps",100,"referralBps",101),clubHeaders).statusCode());
         for (int rate : List.of(400,9500,0))
-            assertEquals(200,request("PATCH",defaults,map("defaultCommissionBps",rate),clubHeaders).statusCode());
+            assertEquals(200,request("PATCH",defaults,map("defaultCommissionBps",rate,"referralBps",Math.min(rate,200)),clubHeaders).statusCode());
         assertEquals(409,request("PATCH",defaults,map("defaultCommissionBps",9501),clubHeaders).statusCode());
         assertEquals(0,data(request("GET",defaults,null,clubHeaders)).path("defaultCommissionBps").asInt());
         assertEquals(403,request("PATCH","/v1/admin/clubs/"+clubId,map("selfOperated",true),clubHeaders).statusCode());
@@ -2791,7 +2798,7 @@ class ServerIntegrationTest {
         assertEquals(1,catalog.profiles(manager,null).size());
         assertEquals(1,catalog.escorts(null,"delta","escort",null,id).size());
         assertThrows(ApiException.class,()->catalog.updateProfile(manager,other.actor.playerId(),map("available",false)));
-        assertEquals(2000,profiles.certificate(player,"official","escort","delta").commissionBps);
+        assertEquals(1500,profiles.certificate(player,"official","escort","delta").commissionBps);
         assertEquals(1600,profiles.certificate(player,id,"escort","delta").commissionBps);
         var buyer=user();
         var directoryPath="/v1/catalog/escorts?gameId=delta&serviceType=escort&following=true";
@@ -2806,6 +2813,9 @@ class ServerIntegrationTest {
         var input=map("productId",item.id,"serviceType","escort","gameId","delta","region","国服","quantity",1,"contactPhone",buyer.phone);
         var invite=new HashMap<>(input);invite.put("playerId",other.actor.playerId());
         assertThrows(ApiException.class,()->orders.create(webActor(buyer.actor),invite,unique()));
+        var outside=new HashMap<>(input);
+        outside.put("referrerId",other.actor.playerId());
+        assertEquals(409,assertThrows(ApiException.class,()->orders.create(webActor(buyer.actor),outside,unique())).status);
         String oid=(String)orders.create(webActor(buyer.actor),input,unique()).get("id");
         assertEquals(id,orderDb.order(oid).clubId);
         paid(buyer,orderDb.order(oid));
@@ -2852,12 +2862,124 @@ class ServerIntegrationTest {
         assertEquals(((Number)before.get("todayOrders")).longValue()+1,((Number)after.get("todayOrders")).longValue());
         assertFalse(((List<?>)after.get("recentOrders")).isEmpty());assertEquals(7,((List<?>)after.get("revenueTrend")).size());
     }
+    @Test void referralSettingsEnforceBothLimitsAndSnapshotBuyerMembership(){
+        User member=qualified("hourly"),ordinary=user();
+        String pid=member.actor.playerId();
+        assertEquals(409,assertThrows(ApiException.class,()->create(ordinary,"escort",10000,ordinary.actor.playerId())).status);
+        assertEquals(409,assertThrows(ApiException.class,()->create(ordinary,"escort",10000,"not-a-player")).status);
+        var original=clubs.defaultCommission(operator);
+        assertEquals(Map.of("defaultCommissionBps",1500,"referralBps",200),original);
+        catalog.updateProfile(operator,pid,map("commissionBps",300,"available",false));
+        assertEquals(409,assertThrows(ApiException.class,()->clubs.updateDefaultCommission(operator,
+            map("defaultCommissionBps",1500,"referralBps",301))).status);
+        assertEquals(original,clubs.defaultCommission(operator));
+        assertEquals(409,assertThrows(ApiException.class,()->catalog.updateProfile(operator,pid,map("commissionBps",199))).status);
+        try{
+            clubs.updateDefaultCommission(operator,map("defaultCommissionBps",1400,"referralBps",125));
+            // A qualified buyer may recommend themself even for a different service.
+            var order=create(member,"escort",10000,pid);
+            assertEquals(1400,order.commissionBps);
+            assertEquals(125,order.referralBps);
+            assertEquals(pid,orders.get(member.actor,order.id).get("referrerId"));
+            assertFalse(orders.get(member.actor,order.id).containsKey("referralBps"));
+            clubs.updateDefaultCommission(operator,new HashMap<>(original));
+            var lead=qualified("escort");
+            paid(member,order);
+            completeReferral(member,lead,order.id);
+            assertEquals(125,ledgerDb.income(order.id,pid).amount);
+        }finally{
+            clubs.updateDefaultCommission(operator,new HashMap<>(original));
+        }
+    }
+
+    private void completeReferral(User buyer,User lead,String id){
+        orders.act(lead.actor,id,"accept",Map.of());
+        orders.act(lead.actor,id,"start",Map.of());
+        orders.act(lead.actor,id,"finish",map("taskCompleted",true));
+        assertNull(ledgerDb.income(id,orderDb.order(id).referrerId));
+        orders.act(buyer.actor,id,"confirm",Map.of());
+        orders.act(buyer.actor,id,"confirm",Map.of());
+    }
+
+    @Test void separateReferralIsBookedOnceHasNoOrderAccessAndReversesOnPartialRefund(){
+        allowImmediateWithdrawals(operator);
+        User buyer=user(),lead=qualified("escort"),referrer=qualified("hourly");
+        String pid=referrer.actor.playerId();
+        Order o=create(buyer,"escort",10000,pid);
+        var payment=paid(buyer,o);
+        jdbc.update("UPDATE payment_attempt SET channel='wechat' WHERE id=?",payment.id);
+        completeReferral(buyer,lead,o.id);
+        var saved=orderDb.order(o.id);
+        assertEquals(1,orderDb.members(o.id).size());
+        assertEquals(2,walletDb.orderIncome(o.id).size());
+        assertEquals(409,assertThrows(ApiException.class,()->orders.act(referrer.actor,o.id,"accept",Map.of())).status);
+        assertEquals(403,assertThrows(ApiException.class,()->orders.get(referrer.actor,o.id)).status);
+        assertFalse(orders.get(lead.actor,o.id).containsKey("referrerId"));
+        assertEquals(200,orders.get(operator,o.id).get("referralAmount"));
+        assertEquals(8500,available(lead));
+        assertEquals(200,available(referrer));
+        assertEquals("referral",walletDb.entries(pid).getFirst().referralKind);
+        assertEquals(8700,saved.earnings);
+        assertEquals(1300,jdbc.queryForObject("SELECT "+RevenueSql.CLUB_PROFIT+" FROM club_order o WHERE o.id=?",Integer.class,o.id));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM club_order o WHERE o.id=? AND "+RevenueSql.MEMBER_BOOKED,Integer.class,o.id));
+        orders.act(buyer.actor,o.id,"refund",map("amount",2501,"reason","核实部分服务退款"));
+        assertEquals(0,available(referrer));
+        orders.act(operator,o.id,"review-refund",map("approve",true,"note","核实部分退款通过"));
+        jdbc.update("UPDATE payment_attempt SET channel='test' WHERE id=?",payment.id);
+        assertTrue(payments.processRefund(orderDb.order(o.id).refundId));
+        assertEquals(149,available(referrer));
+        assertEquals(6374,available(lead));
+        assertEquals(6523,orderDb.order(o.id).earnings);
+        assertEquals(149,ledgerDb.income(o.id,pid).amount);
+    }
+
+    @Test void servingReferrerHasOneIncomeAndNoRemainingRewardAfterFullRefund(){
+        User buyer=user(),lead=qualified("escort");
+        var pid=lead.actor.playerId();
+        Order o=create(buyer,"escort",10000,pid);
+        paid(buyer,o);
+        completeReferral(buyer,lead,o.id);
+        var saved=orderDb.order(o.id);
+        assertEquals(1,walletDb.orderIncome(o.id).size());
+        assertEquals("combined",walletDb.entries(pid).getFirst().referralKind);
+        assertEquals(saved.referralIncomeId,orderDb.members(o.id).getFirst().settlementId);
+        assertEquals(8700,ledgerDb.income(o.id,pid).amount);
+        orders.act(buyer.actor,o.id,"refund",map("amount",o.amount,"reason","服务全部退款"));
+        orders.act(operator,o.id,"review-refund",map("approve",true,"note","核实退款"));
+        assertTrue(payments.processRefund(orderDb.order(o.id).refundId));
+        assertEquals(0,orderDb.order(o.id).referralAmount);
+        assertEquals(0,walletDb.orderIncome(o.id).getFirst().amount);
+        assertEquals(0,ledgerDb.income(o.id,pid).amount);
+    }
+
+    @Test void virtualReconciliationIncludesAnIndependentReferrer(){
+        enableVirtualReconciliationFixture();
+        User buyer=user(),lead=qualified("escort"),referrer=qualified("hourly");
+        var order=create(buyer,"escort",10000,referrer.actor.playerId());
+        Payment payment=insertVirtualAttempt(order,"unknown");
+        jdbc.update("INSERT INTO wechat_virtual_payment_context(payment_id,app_id,offer_id,openid_cipher) VALUES(?,?,?,?)",
+            payment.id,"wx0000000000000001","virtual-offer-fixture",crypto.encrypt("virtual-reconciliation-test-openid"));
+        payments.acceptVerified(virtualAuthorization(payment));
+        completeReferral(buyer,lead,order.id);
+        var saved=orderDb.order(order.id);
+        assertEquals(8700,walletDb.pendingVirtualSettlementOrders().stream()
+            .filter(row->order.id.equals(row.orderId)).findFirst().orElseThrow().memberAmount);
+        String proof="proof_"+unique(),source=tiedCash(saved,10000,proof);
+        verifySettledCash(source,proof,9900,saved.paidAt);
+        assertTrue(wallets.reconcileVirtualIncome(order.id));
+        assertTrue(wallets.reconcileVirtualIncome(order.id));
+        assertEquals(8700,walletDb.virtualReceiptBySource(source).allocated);
+        assertEquals(8500,available(lead));
+        assertEquals(200,available(referrer));
+    }
+
     @Test void memberCommissionIsAdminOnlyAndDoesNotControlProductPricing()throws Exception{
-        User member=qualified("escort");String pid=member.actor.playerId();assertEquals(2000,profiles.profile(pid).commissionBps);
+        User member=qualified("escort");String pid=member.actor.playerId();assertEquals(1500,profiles.profile(pid).commissionBps);
         for(Object value:List.of(-1,10001,12.5,"2000",true))assertThrows(ApiException.class,()->catalog.updateProfile(operator,pid,map("commissionBps",value)));
         assertEquals(403,request("PATCH","/v1/admin/players/"+pid,map("commissionBps",0),bearer(member)).statusCode());
         assertThrows(ApiException.class,()->catalog.updateProfile(operator,pid,map("price",100)));
-        for(int rate:List.of(0,10000,1234))assertEquals(rate,catalog.updateProfile(operator,pid,map("commissionBps",rate)).get("commissionBps"));
+        assertEquals(409,assertThrows(ApiException.class,()->catalog.updateProfile(operator,pid,map("commissionBps",199))).status);
+        for(int rate:List.of(200,10000,1234))assertEquals(rate,catalog.updateProfile(operator,pid,map("commissionBps",rate)).get("commissionBps"));
         assertEquals(12800,profiles.product("club-escort-delta").price);
     }
     @Test void memberCommissionSnapshotsDriveOffersCollaborationRefundAndLedger(){
@@ -2883,7 +3005,7 @@ class ServerIntegrationTest {
     @Test void legacyOrderCommissionAndAllocationsDoNotChangeAfterMemberRatesAreAdjusted(){
         User buyer=user(),lead=qualified("escort"),assistant=qualified("escort");Order o=create(buyer,"escort",10000);
         jdbc.update("UPDATE club_order SET member_commission=FALSE,commission_bps=2500,earnings=7500 WHERE id=?",o.id);paid(buyer,o);
-        catalog.updateProfile(operator,lead.actor.playerId(),map("commissionBps",0));catalog.updateProfile(operator,assistant.actor.playerId(),map("commissionBps",10000));
+        catalog.updateProfile(operator,lead.actor.playerId(),map("commissionBps",200));catalog.updateProfile(operator,assistant.actor.playerId(),map("commissionBps",10000));
         orders.act(lead.actor,o.id,"accept",Map.of());orders.act(lead.actor,o.id,"add-assistant",map("playerId",assistant.actor.playerId()));assertEquals(7500,orderDb.order(o.id).earnings);assertNull(orderDb.members(o.id).getFirst().commissionBps);
         orders.act(lead.actor,o.id,"start",Map.of());orders.act(lead.actor,o.id,"finish",map("taskCompleted",true,"note","旧订单沿用历史规则"));orders.act(buyer.actor,o.id,"confirm",Map.of());
         assertEquals(3750,ledgerDb.income(o.id,lead.actor.playerId()).amount);assertEquals(3750,ledgerDb.income(o.id,assistant.actor.playerId()).amount);
@@ -2902,12 +3024,18 @@ class ServerIntegrationTest {
         if(manager==operator&&priorOfficialSettings==null)priorOfficialSettings=clubs.withdrawalSettings(operator);
         clubs.updateWithdrawalSettings(manager,map("withdrawalDays",List.of(1,2,3,4,5,6,7),"freezeDays",0));
     }
+    // These withdrawal and channel proof fixtures use fixed 80% service amounts.
+    private User walletMemberAtTwentyPercent(){
+        User member=qualified("escort");
+        catalog.updateProfile(operator,member.actor.playerId(),map("commissionBps",2000));
+        return member;
+    }
     WalletFixture completedWallet(boolean real,int amount){
         allowImmediateWithdrawals(operator);
         return completedWalletWithCurrentPolicy(real,amount);
     }
     WalletFixture completedWalletWithCurrentPolicy(boolean real,int amount){
-        User buyer=user(),member=qualified("escort");Order o=create(buyer,"escort",amount);Payment p=paid(buyer,o);
+        User buyer=user(),member=walletMemberAtTwentyPercent();Order o=create(buyer,"escort",amount);Payment p=paid(buyer,o);
         // Isolated test database fixture only; no external payment request.
         if(real)jdbc.update("UPDATE payment_attempt SET channel='wechat' WHERE id=?",p.id);
         orders.act(member.actor,o.id,"accept",Map.of());orders.act(member.actor,o.id,"start",Map.of());orders.act(member.actor,o.id,"finish",map("taskCompleted",true,"note","钱包集成测试完成服务"));orders.act(buyer.actor,o.id,"confirm",Map.of());
@@ -2926,7 +3054,7 @@ class ServerIntegrationTest {
     @CsvSource({"wechat_h5,false", "wechat_native,true"})
     void verifiedWebWechatIncomeIsAvailableOnConfirmationWithZeroHold(String channel,boolean automatic) throws Exception {
         allowImmediateWithdrawals(operator);
-        User buyer=user(),member=qualified("escort");
+        User buyer=user(),member=walletMemberAtTwentyPercent();
         Order order=create(buyer,"escort",10000);
         var webLogin=auth.passwordLogin(member.phone(),PASSWORD,"192.0.2.42",false);
         var headers=Map.of("Cookie","norman-user-session="+webLogin.token(),"X-Session-Audience","user");
@@ -3052,7 +3180,7 @@ class ServerIntegrationTest {
         long start=clock.millis();
         try {
             enableVirtualReconciliationFixture();
-            var member=qualified("escort");
+            var member=walletMemberAtTwentyPercent();
             clubs.updateWithdrawalSettings(operator,map("withdrawalDays",List.of(1,2,3,4,5,6,7),"freezeDays",2));
             var order=completedVirtualSettlementOrder(user(),List.of(member),500,Duration.ofMinutes(15));
             String proof="fixture-recharge-"+unique();
@@ -3232,7 +3360,7 @@ class ServerIntegrationTest {
         jdbc.update("UPDATE payment_attempt SET channel='wechat' WHERE id=?",partial.payment.id);
 
         enableVirtualReconciliationFixture();
-        var virtual=qualified("escort");
+        var virtual=walletMemberAtTwentyPercent();
         completedVirtualSettlementOrder(user(),List.of(virtual),500);
         completedWallet(false,9000);
 
@@ -3425,7 +3553,7 @@ class ServerIntegrationTest {
 
     @Test void automaticVirtualReconciliationReleasesOnlyFullyBackedEarnedShares() throws Exception{
         enableVirtualReconciliationFixture();
-        User buyer=user(),lead=qualified("escort"),assistant=qualified("escort");
+        User buyer=user(),lead=walletMemberAtTwentyPercent(),assistant=walletMemberAtTwentyPercent();
         Order order=completedVirtualSettlementOrder(buyer,List.of(lead,assistant),10000);
         String base="/v1/admin/wallet/virtual-settlement";
         var finance=request("POST","/v1/auth/staff/login",map("username",staffAccount("finance"),"password",PASSWORD),Map.of());
@@ -3474,8 +3602,10 @@ class ServerIntegrationTest {
         enableVirtualReconciliationFixture();
         User member=qualified("escort");
         String pid=member.actor.playerId();
-        catalog.updateProfile(operator,pid,map("commissionBps",0));
+        // A pre-referral legacy order with no club commission.
+        jdbc.update("UPDATE service_profile SET commission_bps=0 WHERE id=?",pid);
         Order order=completedVirtualSettlementOrder(user(),List.of(member),10000);
+        catalog.updateProfile(operator,pid,map("commissionBps",1500));
         var income=ledgerDb.income(order.id,pid);
         assertEquals(10000,income.amount);
         jdbc.update("UPDATE club_order SET independent_commission=FALSE,earnings=9900 WHERE id=?",order.id);
@@ -3572,7 +3702,7 @@ class ServerIntegrationTest {
 
     @Test void virtualPayoutSimulationCompletesAutomaticallyAfterConfirmedSettlement() throws Exception {
         enableVirtualReconciliationFixture();
-        User member=qualified("escort");
+        User member=walletMemberAtTwentyPercent();
         Order order=completedVirtualSettlementOrder(user(),List.of(member),500,Duration.ofMinutes(15));
         bind(member);
         assertTrue(order.finishedAt>order.paidAt);
@@ -3634,7 +3764,7 @@ class ServerIntegrationTest {
 
     @Test void concurrentVirtualReconciliationCannotAllocateTheSameReceiptMoneyTwice() throws Exception{
         enableVirtualReconciliationFixture();
-        User buyer=user(),first=qualified("escort"),second=qualified("escort");
+        User buyer=user(),first=walletMemberAtTwentyPercent(),second=walletMemberAtTwentyPercent();
         Order a=completedVirtualSettlementOrder(buyer,List.of(first),10000),b=completedVirtualSettlementOrder(buyer,List.of(second),10000);
         String reference="verified_"+unique();
         String source=standaloneCash(a,100,"virtual-reconciliation-test-openid",reference);
@@ -3653,7 +3783,7 @@ class ServerIntegrationTest {
 
     @Test void historicalCashRequiresFreshNetProofAndCannotBypassKnownLocalRefunds(){
         enableVirtualReconciliationFixture();
-        User buyer=user(),member=qualified("escort");
+        User buyer=user(),member=walletMemberAtTwentyPercent();
         Order order=completedVirtualSettlementOrder(buyer,List.of(member),500);
         String source="C"+unique().substring(1),reference="historic_"+unique();
         String refunded=standaloneCash(order,10,"virtual-reconciliation-test-openid","refunded_"+unique());

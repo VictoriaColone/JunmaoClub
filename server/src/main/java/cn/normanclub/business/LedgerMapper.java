@@ -32,10 +32,10 @@ public interface LedgerMapper {
     List<Income> paidSharesForOrders(@Param("ids") List<String> ids);
     @Select("<script>SELECT * FROM income_entry <if test='player!=null'>WHERE player_id=#{player}</if> ORDER BY created_at DESC LIMIT 1000</script>") List<Income> incomes(String player);
     @Select("""
-        SELECT i.*,o.club_id,w.fund_mode FROM income_entry i JOIN club_order o ON o.id=i.order_id LEFT JOIN wallet_income w ON w.income_id=i.id
+        SELECT i.*,o.club_id,CASE WHEN o.referral_income_id=i.id THEN o.referral_amount ELSE 0 END referral_amount,w.fund_mode FROM income_entry i JOIN club_order o ON o.id=i.order_id LEFT JOIN wallet_income w ON w.income_id=i.id
         WHERE i.player_id=#{player} ORDER BY i.created_at DESC LIMIT 1000
         """) List<Income> memberIncomes(String player);
-    @Select("SELECT i.*,o.club_id FROM income_entry i JOIN club_order o ON o.id=i.order_id WHERE o.club_id=#{clubId} ORDER BY i.created_at DESC LIMIT 1000")
+    @Select("SELECT i.*,o.club_id,CASE WHEN o.referral_income_id=i.id THEN o.referral_amount ELSE 0 END referral_amount FROM income_entry i JOIN club_order o ON o.id=i.order_id WHERE o.club_id=#{clubId} ORDER BY i.created_at DESC LIMIT 1000")
     List<Income> clubIncomes(String clubId);
     @Select("SELECT COALESCE(SUM(amount-paid),0) FROM wallet_income WHERE fund_mode='real' AND club_id=#{clubId}") long realPending(String clubId);
     @Select("<script>SELECT COALESCE(SUM(amount),0) AS total,COALESCE(SUM(CASE WHEN status='paid' THEN amount ELSE 0 END),0) AS paid FROM income_entry <if test='player!=null'>WHERE player_id=#{player}</if></script>") WalletTotals totals(String player);

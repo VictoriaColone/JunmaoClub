@@ -61,11 +61,18 @@ for(const page of [entry,'pages/catalog/escort']){
   assert.ok(source.includes('onShareAppMessage')&&source.includes('onShareTimeline'),page+' 缺少朋友或朋友圈分享入口');
 }
 assert.ok(existsSync(path.join(root,'static/junmao.png')),'缺少分享封面');
-for(const name of ['ClientPage','CatalogPager','ClubCatalog','HomeDirectory']){
+for(const name of ['CatalogPager','ClubCatalog','HomeDirectory']){
   const markup=readFileSync(path.join(root,'components',name+'.wxml'),'utf8');
   assert.ok(!markup.includes('open-type="share"'),'首页只保留微信菜单分享');
 }
 const client=readFileSync(path.join(root,'components/ClientPage.wxml'),'utf8');
+// ClientPage also hosts order and product details. Only their conditional nav action shares.
+const shareButtons=client.match(/<button\b[^>]*open-type="share"[^>]*>/g)??[];
+assert.equal(shareButtons.length,1,'只允许保留一个详情分享按钮');
+assert.match(shareButtons[0],/wx:elif=.*aria-label="分享商品"/);
+assert.ok(client.indexOf(shareButtons[0])>client.indexOf('aria-label="刷新订单"'),'首页不应展示独立分享按钮');
+assert.match(readFileSync(path.join(root,'pages/flow/index.js'),'utf8'),/onShareAppMessage.*sharePath/);
+assert.equal(client.match(/<checkout-member-picker\b/g)?.length,2,'商品详情需要独立选择指定成员和介绍人');
 assert.doesNotMatch(client,/catalog-account/,'首页不应展示独立登录按钮');
 const clubPage=readFileSync(path.join(root,'pages/catalog/club.wxml'),'utf8');
 assert.match(clubPage,/slide-dots/);

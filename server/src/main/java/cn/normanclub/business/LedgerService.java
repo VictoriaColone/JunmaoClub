@@ -17,10 +17,13 @@ public class LedgerService {
     public void credit(Order o){
         if(!"completed".equals(o.status)||o.paidAt==null||Set.of("pending","processing").contains(o.refundStatus))return;
         List<Member> members=orders.members(o.id);List<Member> newlyCredited=new ArrayList<>();require(!members.isEmpty(),409,"订单协作名单缺失");
-        for(int n=0;n<members.size();n++){
-            Member m=members.get(n);Income i=db.income(o.id,m.playerId);
-            if(i==null){i=new Income();i.id=Crypto.id("INC_");i.orderId=o.id;i.playerId=m.playerId;i.playerName=m.name;i.amount=CommissionAmounts.share(o,members,n);i.status=i.amount==0?"paid":"credited";i.createdAt=clock.millis();if(i.amount==0)i.paidAt=clock.millis();db.insertIncome(i);newlyCredited.add(m);audit.record("系统","自动记账",o.id,m.name+" · 净报酬 "+i.amount+(i.amount==0?" 分；无需转账":" 分；收入进入钱包结算流程"));}
-            orders.linkIncome(o.id,m.playerId,i.id);if(o.settlementId==null)o.settlementId=i.id;
+        if(o.memberCommission)CommissionAmounts.updateTotals(o,members);
+        for(Member m:CommissionAmounts.payees(o,members)){
+            Income i=db.income(o.id,m.playerId);
+            if(i==null){i=new Income();i.id=Crypto.id("INC_");i.orderId=o.id;i.playerId=m.playerId;i.playerName=m.name;i.amount=m.earnings;i.status=i.amount==0?"paid":"credited";i.createdAt=clock.millis();if(i.amount==0)i.paidAt=clock.millis();db.insertIncome(i);newlyCredited.add(m);audit.record("系统","自动记账",o.id,m.name+" · 净报酬 "+i.amount+(i.amount==0?" 分；无需转账":" 分；收入进入钱包结算流程"));}
+            if(m.playerId.equals(o.referrerId)&&o.referralAmount>0)o.referralIncomeId=i.id;
+            if(members.stream().anyMatch(member->member.playerId.equals(m.playerId)))orders.linkIncome(o.id,m.playerId,i.id);
+            if(o.settlementId==null)o.settlementId=i.id;
         }
         wallets.credit(o,newlyCredited);
     }

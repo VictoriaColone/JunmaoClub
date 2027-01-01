@@ -19,7 +19,7 @@ public interface WalletMapper {
     class Income {public String incomeId,orderId,playerId,fundMode,clubId="official";public long amount,frozen,paid,releaseAt;public boolean blocked;}
     class Withdrawal {public String id,userId,playerId,playerName,requestKey,channel,status,holderCipher,numberCipher,bankName,lastFour,reviewNote,paymentReference,paymentNote,clubName;public String clubId="official";public long amount,createdAt,updatedAt;public Long paidAt;}
     class Allocation {public String incomeId;public long amount;}
-    class Entry {public String id,playerId,fundMode,kind,referenceId,clubName;public String clubId="official";public long amount,createdAt;}
+    class Entry {public String id,playerId,fundMode,kind,referenceId,clubName,referralKind;public String clubId="official";public long amount,createdAt;}
     class PlatformFunds {public String source; public long amount,orderNet,memberCost,profit,clubReceivable,clubUnsettled,clubSettled,unpricedCount;}
     class MemberFundTotals {public long balance,withdrawing,withdrawn,totalCount;}
     class SourceFunds {public String source;public long balance,withdrawing,withdrawn;}
@@ -122,7 +122,15 @@ public interface WalletMapper {
     @Insert("INSERT INTO withdrawal_allocation(withdrawal_id,income_id,amount) VALUES(#{withdrawal},#{income},#{amount})") void allocate(String withdrawal,String income,long amount);
     @Select("SELECT income_id,amount FROM withdrawal_allocation WHERE withdrawal_id=#{id} ORDER BY income_id") List<Allocation> allocations(String id);
     @Insert("INSERT INTO wallet_entry(id,player_id,club_id,fund_mode,kind,reference_id,amount,created_at) VALUES(#{id},#{playerId},#{clubId},#{fundMode},#{kind},#{referenceId},#{amount},#{createdAt})") void entry(Entry e);
-    @Select("SELECT e.*,c.name club_name FROM wallet_entry e JOIN operating_club c ON c.id=e.club_id WHERE e.player_id=#{id} ORDER BY e.created_at DESC,e.id DESC LIMIT 100") List<Entry> entries(String id);
+    @Select("""
+        SELECT e.*, c.name club_name, CASE WHEN o.referral_income_id=i.id THEN
+          CASE WHEN EXISTS(SELECT 1 FROM order_member m WHERE m.order_id=o.id AND m.player_id=e.player_id)
+               THEN 'combined' ELSE 'referral' END END AS referral_kind
+        FROM wallet_entry e JOIN operating_club c ON c.id=e.club_id
+        LEFT JOIN income_entry i ON e.kind='credit' AND i.id=e.reference_id AND i.player_id=e.player_id
+        LEFT JOIN club_order o ON o.id=i.order_id AND o.club_id=e.club_id
+        WHERE e.player_id=#{id} ORDER BY e.created_at DESC,e.id DESC LIMIT 100
+        """) List<Entry> entries(String id);
     @Update("UPDATE income_entry SET amount=#{amount},status=#{status},paid_at=#{paidAt} WHERE id=#{id}") void syncIncome(String id,int amount,String status,Long paidAt);
 
     @Select("SELECT " + RevenueSql.SOURCE + " AS source, SUM(o.amount) amount, SUM(" + RevenueSql.NET + ") order_net,"
@@ -271,9 +279,10 @@ public interface WalletMapper {
           AND (EXISTS(SELECT 1 FROM wallet_income z WHERE z.order_id=o.id AND z.amount>0 AND z.fund_mode='virtual_pending') OR
         """ + PENDING_PARTNER_ALLOCATION + """
                )
-        GROUP BY o.id,o.amount,o.finished_at
+        GROUP BY o.id,o.amount,o.finished_at,o.referral_amount,o.referral_income_id,o.referrer_id
         HAVING SUM(CASE WHEN w.fund_mode IN ('virtual_pending','real') AND w.blocked=FALSE THEN 1 ELSE 0 END)=COUNT(*)
-           AND COUNT(*)=(SELECT COUNT(*) FROM order_member m WHERE m.order_id=o.id)
+           AND COUNT(*)=
+        """ + RevenueSql.PAYEE_COUNT + """
         ORDER BY o.finished_at,o.id LIMIT 200
         """) List<PendingSettlementOrder> pendingVirtualSettlementOrders();
     @Select("""

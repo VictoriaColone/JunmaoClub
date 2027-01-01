@@ -47,14 +47,27 @@ public final class RevenueSql {
     public static final String CLUB_PROFIT = "("+CLUB_RECEIVABLE+")-o.earnings";
     public static final String POSITIVE_PARTNER_REWARD = "(o.self_operated=FALSE AND ("+CLUB_PROFIT+")>0)";
 
-    // Each member's linked real/virtual wallet income must already be booked.
+    public static final String PAYEE_COUNT = """
+        ((SELECT COUNT(*) FROM order_member m WHERE m.order_id=o.id)
+          +CASE WHEN (o.referral_amount>0 OR o.referral_income_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM order_member r WHERE r.order_id=o.id AND r.player_id=o.referrer_id)
+            THEN 1 ELSE 0 END)
+        """;
+
+    // Every serving member and, where applicable, the referrer must be booked.
     public static final String MEMBER_BOOKED = """
         (EXISTS (SELECT 1 FROM order_member m WHERE m.order_id=o.id)
          AND NOT EXISTS (SELECT 1 FROM order_member m
            LEFT JOIN income_entry i ON i.id=m.settlement_id AND i.order_id=m.order_id AND i.player_id=m.player_id
            LEFT JOIN wallet_income w ON w.income_id=i.id AND w.order_id=m.order_id AND w.player_id=m.player_id
            WHERE m.order_id=o.id AND (w.income_id IS NULL OR w.amount<>i.amount OR w.fund_mode='simulation' OR w.club_id<>o.club_id))
-         AND (SELECT COUNT(*) FROM wallet_income w WHERE w.order_id=o.id)=(SELECT COUNT(*) FROM order_member m WHERE m.order_id=o.id)
+         AND ((o.referral_amount=0 AND o.referral_income_id IS NULL) OR EXISTS (
+           SELECT 1 FROM income_entry ri JOIN wallet_income rw ON rw.income_id=ri.id
+           WHERE ri.id=o.referral_income_id AND ri.order_id=o.id AND ri.player_id=o.referrer_id
+             AND rw.order_id=o.id AND rw.player_id=o.referrer_id AND rw.club_id=o.club_id
+             AND rw.fund_mode<>'simulation' AND rw.amount=ri.amount AND ri.amount>=o.referral_amount))
+         AND (SELECT COUNT(*) FROM wallet_income w WHERE w.order_id=o.id)=
+        """ + PAYEE_COUNT + """
          AND (SELECT COALESCE(SUM(w.amount),0) FROM wallet_income w WHERE w.order_id=o.id)=o.earnings)
         """;
 

@@ -890,18 +890,22 @@
     },
     "/v1/admin/club-default-commission": {
       "get": {
-        "summary": "本店管理员读取默认成员抽佣",
+        "summary": "本店管理员读取默认抽佣和推荐返点",
         "security": [{ "StaffCookie": [] }],
-        "responses": { "200": { "description": "返回 defaultCommissionBps" }, "403": { "description": "权限不足" } }
+        "responses": { "200": { "description": "返回 defaultCommissionBps 和 referralBps，单位均为整数基点" }, "403": { "description": "权限不足" } }
       },
       "patch": {
-        "summary": "本店管理员调整新成员默认抽佣",
+        "summary": "本店管理员调整新成员默认抽佣和推荐返点",
+        "description": "单位为整数基点。新成员默认抽佣 1500，推荐返点初始 200。推荐返点不能超过默认抽佣和任一已入驻陪玩的单独抽佣。只传默认抽佣时保留当前返点。已有订单的返点快照不变。",
         "security": [{ "StaffCookie": [] }],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["defaultCommissionBps"], "properties": { "defaultCommissionBps": { "type": "integer", "minimum": 0, "maximum": 10000 } } } } }
+          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["defaultCommissionBps"], "properties": {
+            "defaultCommissionBps": { "type": "integer", "minimum": 0, "maximum": 10000 },
+            "referralBps": { "type": "integer", "minimum": 0, "maximum": 10000 }
+          } } } }
         },
-        "responses": { "200": { "description": "默认抽佣更新成功" }, "403": { "description": "权限不足" }, "409": { "description": "俱乐部默认抽佣与平台抽佣合计超过 100%" } }
+        "responses": { "200": { "description": "返回保存后的 defaultCommissionBps 和 referralBps" }, "403": { "description": "权限不足" }, "409": { "description": "返点超过默认抽佣或成员抽佣，或默认抽佣与平台抽佣合计超过 100%" } }
       }
     },
     "/v1/admin/club-withdrawal-settings": {
@@ -3532,6 +3536,7 @@
     "/v1/player/wallet": {
       "get": {
         "summary": "本人报酬／记账记录",
+        "description": "settlements[].amount 含该人获得的推荐返点，referralAmount 返回其中的返点金额（分）。单独担任介绍人不增加服务订单。",
         "responses": {
           "200": {
             "description": "成功",
@@ -3899,7 +3904,7 @@
             }
           }
         ],
-        "description": "待确认订单提供 autoConfirmAt，即本次服务提交完成后 1 小时的 Unix 毫秒时间戳。售后审核或退款处理中暂停自动确认。independentCommission=true 时，平台与俱乐部各自按扣除已确认退款后的订单金额抽佣。平台比例在下单时锁定，俱乐部比例在参与人加入时写入 team[].commissionBps。待接订单 earnings 为当前成员预估，入队后 earnings 为团队报酬合计，team[].earnings 为各人报酬，单位为分。旧订单按原快照计算。"
+        "description": "待确认订单提供 autoConfirmAt，即本次服务提交完成后 1 小时的 Unix 毫秒时间戳。售后审核或退款处理中暂停自动确认。independentCommission=true 时，平台与俱乐部各自按扣除已确认退款后的订单金额抽佣。平台比例在下单时锁定，俱乐部比例在参与人加入时写入 team[].commissionBps。待接订单 earnings 为当前成员预估，入队后 earnings 为陪玩报酬合计，包含结算时计入的推荐返点。team[].earnings 仅为各人的服务报酬，单位为分。旧订单按原快照计算。"
       },
       "post": {
         "summary": "创建幂等订单",
@@ -4043,7 +4048,7 @@
                   },
                   "productId": {
                     "type": "string",
-                    "description": "平台在售商品 ID。指定招募必传。公开招募的旧客户端未提供时，按游戏和类型选取平台商品。"
+                    "description": "平台在售商品 ID。指定招募或选择介绍人时必传。公开招募的旧客户端未提供时，按游戏和类型选取平台商品。"
                   },
                   "task": {
                     "type": "string",
@@ -4078,6 +4083,12 @@
                     "maxLength": 64,
                     "description": "选填微信号（H5 与小程序一致）。未传入该字段时，服务端默认使用用户资料中的默认微信号；订单联系快照加密保存。"
                   },
+                  "referrerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 48,
+                    "description": "选填。介绍人必须是商品所属俱乐部审核通过的陪玩，允许选已入驻该店的本人或接单陪玩。与指定成员相互独立，省略时无返点。"
+                  },
                   "playerId": {
                     "type": "string",
                     "description": "可选的指定护航者 ID。须同时携带 productId，指定人必须在商品所属俱乐部具备对应游戏及服务资格、当前可接单且不是下单人。"
@@ -4095,6 +4106,7 @@
                   "contactPhone"
                 ],
                 "dependentRequired": {
+                  "referrerId": ["productId"],
                   "playerId": [
                     "productId"
                   ]
@@ -4109,7 +4121,7 @@
     "/v1/orders/{id}": {
       "get": {
         "summary": "订单详情",
-        "description": "待确认订单提供 autoConfirmAt。到达该时间且无进行中的售后时，服务端自动确认并记账。",
+        "description": "待确认订单提供 autoConfirmAt。到达该时间且无进行中的售后时，服务端自动确认并记账。有介绍人的订单仅向下单人和有权的后台返回 referrerId 和 referrerName。后台另可查看 referralBps 和 referralAmount（分）。推荐关系不授予订单访问或履约权限。",
         "responses": {
           "200": {
             "description": "成功",
@@ -8398,7 +8410,7 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 10000,
-                    "description": "俱乐部对该成员的抽佣比例，单位为基点。2000 表示 20%，与平台比例合计不得超过 100%。"
+                    "description": "俱乐部对该成员的抽佣比例，单位为基点。1500 表示 15%，不得低于该店推荐返点，与平台比例合计不得超过 100%。"
                   }
                 },
                 "required": []
@@ -8411,7 +8423,7 @@
             "StaffCookie": []
           }
         ],
-        "description": "仅管理员。available=false 表示平台禁止新接单，成员无法自行恢复，已有订单继续履约。平台商品价格由商品目录确定。commissionBps 为 0～10000 整数基点，默认 2000（20%）；成员接单或加入协作时锁定比例，修改不影响已锁定订单。"
+        "description": "仅管理员。available=false 表示平台禁止新接单，成员无法自行恢复，已有订单继续履约。平台商品价格由商品目录确定。commissionBps 为 0～10000 整数基点，新成员沿用俱乐部默认抽佣（初始 15%），单独设置不能低于推荐返点。成员接单或加入协作时锁定比例，修改不影响已锁定订单。"
       }
     },
     "/v1/admin/applications/{id}/review": {
@@ -9767,7 +9779,7 @@
     "/v1/wallet": {
       "get": {
         "summary": "本人钱包：真实余额与模拟收入分离",
-        "description": "钱包汇总并返回各订单所属俱乐部的 clubs 余额明细。成员报酬独立于平台对俱乐部的人工结算，订单确认完成后按当时的俱乐部设置计算解冻时间。H5 须核实实付，金币订单须核验覆盖成员报酬的渠道到账。售后暂停或提现冻结的收入不可提取。只能在所选俱乐部的开放日申请提现已解冻的报酬。银行卡脱敏。提现及流水附俱乐部标识，金额为整数分。流水 kind=channel_fee 表示已单独入账的渠道手续费，金额为负，referenceId 指向该笔成员收入。virtual_release 表示金币收入通过渠道对账，不缩短冻结期，不重复计入收入。",
+        "description": "钱包汇总并返回各订单所属俱乐部的 clubs 余额明细。成员报酬独立于平台对俱乐部的人工结算，订单确认完成后按当时的俱乐部设置计算解冻时间。H5 须核实实付，金币订单须核验覆盖成员报酬的渠道到账。售后暂停或提现冻结的收入不可提取。只能在所选俱乐部的开放日申请提现已解冻的报酬。银行卡脱敏。流水的 referralKind 为 referral 表示单独返点，为 combined 表示服务报酬与返点合并。提现及流水附俱乐部标识，金额为整数分。流水 kind=channel_fee 表示已单独入账的渠道手续费，金额为负，referenceId 指向该笔成员收入。virtual_release 表示金币收入通过渠道对账，不缩短冻结期，不重复计入收入。",
         "responses": {
           "200": {
             "description": "成功",
@@ -11646,7 +11658,7 @@
     "/v1/catalog/escorts": {
       "get": {
         "summary": "按考核游戏和服务类型查询公开护航者",
-        "description": "单个俱乐部的达人列表（不指定服务类型且未限定收藏）包含本人。全站列表和按服务类型筛选的招募候选人排除本人。性别筛选仅匹配公开为男或女的成员。",
+        "description": "单个俱乐部的大神列表（不指定服务类型且未限定收藏）包含该店已入驻的本人。介绍人选择器使用该列表，按商品所属俱乐部校验 memberships，不要求同游戏、同类型或当前接单。全站列表和按服务类型筛选的招募候选人排除本人。性别筛选仅匹配公开为男或女的成员。",
         "responses": {
           "200": {
             "description": "成功",
@@ -12804,7 +12816,7 @@
             "maxLength": 72,
             "description": "包含字母和数字，最多 72 字节。仅用于新主理人登录。"
           },
-          "defaultCommissionBps": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "本店新成员默认的俱乐部抽佣比例，单位为基点，与平台比例合计不超过 100%" },
+          "defaultCommissionBps": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 1500, "description": "本店新成员默认的俱乐部抽佣比例，单位为基点，与平台比例合计不超过 100%" },
           "bankName": { "type": ["string", "null"] },
           "bankHolder": { "type": ["string", "null"] },
           "bankCard": { "type": ["string", "null"], "writeOnly": true },

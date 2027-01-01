@@ -23,7 +23,7 @@ public class ClubController {
     private final PlatformSwitchService switches;
     public ClubController(MemberEnrollmentService enrollment,CatalogService catalog,OrderService orders,LedgerService ledger,ClubConfig config,PlatformSwitchService switches){this.switches=switches;this.enrollment=enrollment;this.catalog=catalog;this.orders=orders;this.ledger=ledger;this.config=config;}
     @GetMapping("/club") ApiResponse<?> club(HttpServletRequest r){
-        Map<String,Object> payload=map("name",ClubBrand.NAME,"commissionBps",2000,"unpaidTimeoutMinutes",10,"announcement","一起出发。下单前请确认游戏区服、任务目标或服务时长。");
+        Map<String,Object> payload=map("name",ClubBrand.NAME,"commissionBps",1500,"unpaidTimeoutMinutes",10,"announcement","一起出发。下单前请确认游戏区服、任务目标或服务时长。");
         if ("mini-program".equals(r.getHeader("X-Client-Type"))) {
             payload.put("miniIosOrderingEnabled", switches.miniIosOrderingEnabled());
         }

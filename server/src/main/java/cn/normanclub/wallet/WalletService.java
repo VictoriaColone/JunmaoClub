@@ -367,8 +367,10 @@ public class WalletService {
         if(!needsVirtualAllocation(order,outstanding))return true;
         var context=originalVirtualContext(order);
         require(scope.equals(settlementVerifier.payerScope(context.appId,context.offerId,context.openidCipher)),409,"订单付款来源已变更");
-        List<Member> members=orders.members(id);
-        require(!members.isEmpty(),409,"订单缺少有效成员收入");
+        var team=orders.members(id);
+        require(!team.isEmpty(),409,"订单缺少有效成员收入");
+        require(order.referralAmount==CommissionAmounts.referral(order),409,"订单推荐返点与约定比例不一致");
+        List<Member> members=CommissionAmounts.payees(order,team);
         for(String playerId:members.stream().map(m->m.playerId).sorted().toList()){
             require(profiles.lockProfile(playerId)!=null,409,"订单成员档案不存在");
         }
@@ -508,7 +510,8 @@ public class WalletService {
             require(wallet!=null&&income!=null&&wallet.incomeId.equals(member.settlementId)&&wallet.incomeId.equals(income.id)
                 &&order.clubId.equals(wallet.clubId)&&!wallet.blocked
                 &&("real".equals(wallet.fundMode)||("virtual_pending".equals(wallet.fundMode)&&wallet.frozen==0&&wallet.paid==0))
-                &&wallet.amount==income.amount&&wallet.amount==CommissionAmounts.share(order,members,index),
+                &&wallet.amount==income.amount&&wallet.amount==member.earnings
+                &&(order.referralAmount==0||!member.playerId.equals(order.referrerId)||wallet.incomeId.equals(order.referralIncomeId)),
                 409,"订单成员收入与微信金币账务状态不一致");
             amount+=wallet.amount;
         }
@@ -534,9 +537,9 @@ public class WalletService {
     public boolean refundable(Order o){var incomes=db.orderIncome(o.id);incomes.stream().map(i->i.playerId).distinct().sorted().forEach(profiles::lockProfile);return !incomes.isEmpty()&&db.orderIncome(o.id).stream().allMatch(i->i.paid==0&&i.frozen==0);}
     public void refundState(Order o,OrderMapper orders){
         var income=db.orderIncome(o.id);income.stream().map(i->i.playerId).distinct().sorted().forEach(profiles::lockProfile);
-        var members=orders.members(o.id);
+        var members=CommissionAmounts.payees(o,orders.members(o.id));
         for(var i:db.orderIncome(o.id)){require(o.clubId.equals(i.clubId),409,"订单成员收入归属不一致");i.blocked=Set.of("pending","processing").contains(o.refundStatus);
-            if("refunded".equals(o.refundStatus)){require(i.paid==0&&i.frozen==0,409,"存在已提现资金，须先核对退款冲账");int index=0;while(index<members.size()&&!members.get(index).playerId.equals(i.playerId))index++;require(index<members.size(),409,"订单成员缺失");long amount=CommissionAmounts.share(o,members,index);long delta=amount-i.amount;i.amount=amount;db.syncIncome(i.incomeId,(int)amount,amount==0?"paid":"credited",amount==0?clock.millis():null);if(delta!=0)entry(i.playerId,o.clubId,i.fundMode,"refund",i.incomeId,delta);}
+            if("refunded".equals(o.refundStatus)){require(i.paid==0&&i.frozen==0,409,"存在已提现资金，须先核对退款冲账");int index=0;while(index<members.size()&&!members.get(index).playerId.equals(i.playerId))index++;require(index<members.size(),409,"订单成员缺失");long amount=members.get(index).earnings;long delta=amount-i.amount;i.amount=amount;db.syncIncome(i.incomeId,(int)amount,amount==0?"paid":"credited",amount==0?clock.millis():null);if(delta!=0)entry(i.playerId,o.clubId,i.fundMode,"refund",i.incomeId,delta);}
             db.updateIncome(i);
         }
     }

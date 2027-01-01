@@ -6,6 +6,7 @@ export interface ClubFlow {
   id?:string;
   assistants?:boolean;
   playerId?:string;
+  referrerId?:string;
   wechatLogin?:CheckoutLoginResult;
 }
 
@@ -13,9 +14,17 @@ export function isRecruitmentFlow(flow:ClubFlow|null|undefined) {
   return flow?.kind==='checkout'||flow?.kind==='recruit-entry';
 }
 
-export function recruitmentUrl(productId:string,memberId?:string,requiresLogin=false) {
+export function recruitmentUrl(productId:string,memberId?:string,requiresLogin=false,referrerId?:string) {
   const query='?kind='+(requiresLogin?'recruit-entry':'checkout')+'&id='+encodeURIComponent(productId);
-  return '/pages/flow/index'+query+(memberId?'&playerId='+encodeURIComponent(memberId):'');
+  return '/pages/flow/index'+query+(memberId?'&playerId='+encodeURIComponent(memberId):'')
+    +(referrerId?'&referrerId='+encodeURIComponent(referrerId):'');
+}
+
+// Rebuild a public product path from an allowlist. Never forward the order or contact details.
+export function sharedProductPath(productId?:string,referrerId?:string) {
+  if(!productId||!/^[A-Za-z0-9_-]{1,48}$/.test(productId))return null;
+  if(referrerId!==undefined&&!/^[A-Za-z0-9_-]{1,48}$/.test(referrerId))return null;
+  return recruitmentUrl(productId,undefined,true,referrerId);
 }
 
 export function readClubFlow(options:Record<string,string|undefined>|undefined):ClubFlow|null {
@@ -30,6 +39,11 @@ export function readClubFlow(options:Record<string,string|undefined>|undefined):
         const playerId=options.playerId;
         if(!playerId || !/^[A-Za-z0-9_-]{1,48}$/.test(playerId))return null;
         flow.playerId=playerId;
+      }
+      if(options && 'referrerId' in options){
+        const referrerId=options.referrerId;
+        if(!referrerId || !/^[A-Za-z0-9_-]{1,48}$/.test(referrerId))return null;
+        flow.referrerId=referrerId;
       }
       const result=options?.wechatLogin;
       if(result==='success'||result==='unbound'||result==='error')flow.wechatLogin=result;

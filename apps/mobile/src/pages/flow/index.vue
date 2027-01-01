@@ -33,7 +33,11 @@ onLoad(async options=>{
   flow.value=target;
   if(!flow.value)uni.reLaunch({url:'/pages/index/index'});
 });
-onShareAppMessage(sharePage);
+onShareAppMessage(()=>{
+  const card=sharePage();
+  const path=clientPage.value?.sharePath;
+  return path?{...card,path}:card;
+});
 </script>
 
 <template>

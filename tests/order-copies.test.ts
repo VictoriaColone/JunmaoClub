@@ -16,7 +16,7 @@ for(const type of ['hourly','escort'] as ServiceType[])for(const privateOrder of
   const product=(await f.buyer.products()).find(p=>p.gameId==='valorant'&&p.serviceType===type)!;
   const order=await f.buyer.createOrder({contactPhone:'13800000000',productId:product.id,serviceType:type,gameId:'valorant',region:'国服 · 华东',quantity,copies});
   assert.equal(f.server.read().orders.length,1);assert.equal(order.copies,copies);assert.equal(order.quantity,quantity);
-  assert.equal(order.amount,product.price*quantity*copies);assert.equal(order.earnings,Math.floor(order.amount*.8));
+  assert.equal(order.amount,product.price*quantity*copies);assert.equal(order.earnings,Math.floor(order.amount*.85));
   assert.equal(orderUnits(order),type==='hourly'?'6小时':`${product.title} ×3`);
   await f.buyer.act(order.id,'pay');
   if(privateOrder)retainLegacyInvitation(f.storage,order.id,f.member.session!.playerId!);
@@ -54,5 +54,5 @@ test('多份护航的部分退款按整单重算收入，副手分账之和保�
   const order=await f.buyer.createOrder({contactPhone:'13800000000',productId:product.id,gameId:'valorant',serviceType:'escort',region:'国服 · 华东',quantity:1,copies:3});assert.equal(order.amount,303);
   await f.buyer.act(order.id,'pay');await f.member.act(order.id,'accept');await f.member.act(order.id,'add-assistant',{playerId:'p7'});
   await f.buyer.act(order.id,'refund',{amount:17,reason:'部分任务协商退款'});const revised=await finance.act(order.id,'review-refund',{approve:true,note:'按总订单金额退还部分款项'});
-  assert.equal(revised.earnings,228);assert.equal(revised.team.reduce((sum,m)=>sum+participantEarnings(revised,m.playerId),0),228);
+  assert.equal(revised.earnings,242);assert.equal(revised.team.reduce((sum,m)=>sum+participantEarnings(revised,m.playerId),0),242);
 });

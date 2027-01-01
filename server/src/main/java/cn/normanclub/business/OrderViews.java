@@ -28,14 +28,14 @@ public class OrderViews {
         return batch.stream().map(o->{
             List<Member> team=teams.getOrDefault(o.id,List.of());
             Set<String> paid=paidByOrder.getOrDefault(o.id,Set.of());
-            boolean fullyPaid=team.stream().allMatch(m->paid.contains(m.playerId));
+            boolean fullyPaid=team.stream().allMatch(m->paid.contains(m.playerId))&&(o.referralIncomeId==null||paid.contains(o.referrerId));
             return render(o,actor,team,timelines.getOrDefault(o.id,List.of()),fullyPaid,offerOnly,receiver==null?null:rates.getOrDefault(o.clubId,receiver.commissionBps));
         }).toList();
     }
 
     public Map<String,Object> view(Order o,Actor actor){
         List<Member> team=orders.members(o.id);
-        boolean fullyPaid=o.settlementId!=null&&team.stream().allMatch(m->{
+        boolean fullyPaid=o.settlementId!=null&&CommissionAmounts.payees(o,team).stream().allMatch(m->{
             Income income=ledger.income(o.id,m.playerId);
             return income!=null&&"paid".equals(income.status);
         });
@@ -54,6 +54,14 @@ public class OrderViews {
         result.values().removeIf(Objects::isNull);
         result.remove("contactPhoneEnc");result.remove("contactWechatEnc");result.remove("gameAccountEnc");
         for (int i=0;i<team.size();i++) team.get(i).earnings=CommissionAmounts.share(o,team,i);
+        if(o.referrerId!=null&&!offerOnly&&actor!=null&&(actor.staff()||o.bossId.equals(actor.id()))){
+            result.put("referrerId",o.referrerId);
+            result.put("referrerName",o.referrerName);
+            if(actor.staff()){
+                result.put("referralBps",o.referralBps);
+                result.put("referralAmount",o.referralAmount);
+            }
+        }
         result.put("team",team);result.put("timeline",timeline);
         if("confirming".equals(o.status))timeline.stream().filter(e->OrderMapper.COMPLETION_SUBMITTED_EVENT.equals(e.label))
             .mapToLong(e->e.at).max().ifPresent(submitted->result.put("autoConfirmAt",submitted+OrderService.AUTO_CONFIRM_DELAY_MS));
@@ -74,5 +82,5 @@ public class OrderViews {
         return actor!=null&&o.memberCommission&&o.playerId==null&&!actor.staff()&&!o.bossId.equals(actor.id())&&actor.playerId()!=null;
     }
 
-    public static Map<String,Object> income(Income i){return Rows.map("id",i.id,"clubId",i.clubId,"playerId",i.playerId,"playerName",i.playerName,"orderIds",List.of(i.orderId),"amount",i.amount,"status",i.status,"createdAt",i.createdAt,"paidAt",i.paidAt);}
+    public static Map<String,Object> income(Income i){return Rows.map("id",i.id,"clubId",i.clubId,"playerId",i.playerId,"playerName",i.playerName,"orderIds",List.of(i.orderId),"amount",i.amount,"referralAmount",i.referralAmount,"status",i.status,"createdAt",i.createdAt,"paidAt",i.paidAt);}
 }

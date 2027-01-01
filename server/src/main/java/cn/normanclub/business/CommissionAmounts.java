@@ -1,5 +1,6 @@
 package cn.normanclub.business;
 
+import java.util.ArrayList;
 import java.util.List;
 import cn.normanclub.business.Rows.*;
 
@@ -13,6 +14,8 @@ public final class CommissionAmounts {
     }
 
     public static boolean accepts(Order order, int club) {
+        // A later rate reduction must not spend a previously promised referral twice.
+        if (club < order.referralBps) return false;
         // Some historical orders predate the platform snapshot.
         if (order.platformBps == null) return !order.independentCommission;
         return order.independentCommission ? compatible(order.platformBps, club) : club >= order.platformBps;
@@ -59,6 +62,47 @@ public final class CommissionAmounts {
         // Only explicitly booked, order-specific fee adjustments reduce a member's income.
         // A full refund leaves no income or fee to distribute.
         return Math.max(0,net-member.channelFee);
+    }
+
+    /** One order-level reward, funded by the club. Never split it across the service team. */
+    public static int referral(Order order) {
+        if (order.referrerId == null || !"completed".equals(order.status)) return 0;
+        return fee(revenue(order), order.referralBps);
+    }
+
+    public static void updateTotals(Order order,List<Member> members) {
+        order.referralAmount = referral(order);
+        order.earnings = Math.addExact(total(order,members), order.referralAmount);
+    }
+
+    /** Wallet payees are distinct from service membership and confer no order permissions.
+     *  One income per (order, player). Keep the original payee on refunds down to zero. */
+    public static List<Member> payees(Order order,List<Member> team) {
+        int reward = referral(order);
+        var payees = new ArrayList<Member>();
+        boolean included = false;
+        for (int n=0; n<team.size(); n++) {
+            Member member = team.get(n);
+            Member payee = new Member();
+            payee.playerId = member.playerId;
+            payee.name = member.name;
+            payee.settlementId = member.settlementId;
+            payee.earnings = share(order,team,n);
+            if (member.playerId.equals(order.referrerId)) {
+                included = true;
+                payee.earnings += reward;
+            }
+            payees.add(payee);
+        }
+        if (!included && (reward>0 || order.referralIncomeId!=null)) {
+            Member referral = new Member();
+            referral.playerId = order.referrerId;
+            referral.name = order.referrerName;
+            referral.settlementId = order.referralIncomeId;
+            referral.earnings = reward;
+            payees.add(referral);
+        }
+        return payees;
     }
 
     public static int total(Order order,List<Member> members){

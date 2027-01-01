@@ -6,7 +6,7 @@ public final class Rows {
     private Rows() { }
     public static class Profile {
         public String id,userId,name,subtitle,gameIds,tags,color,avatar,bio,gender;
-        public double rating; public int completed,price;public int commissionBps=2000;public boolean available,approved;public long createdAt;
+        public double rating; public int completed,price;public int commissionBps=1500;public boolean available,approved;public long createdAt;
     }
     public static class Qualification { public boolean available; public int commissionBps; public String clubName; public String clubId="official"; public String playerId,serviceType,gameId;public long grantedAt; }
     public static class Application { public String clubName; public String clubId="official";
@@ -25,6 +25,8 @@ public final class Rows {
         @com.fasterxml.jackson.annotation.JsonIgnore public Integer platformBps;
         @com.fasterxml.jackson.annotation.JsonIgnore public boolean selfOperated=true;
         public boolean independentCommission;
+        @com.fasterxml.jackson.annotation.JsonIgnore public String referrerId,referrerName,referralIncomeId;
+        @com.fasterxml.jackson.annotation.JsonIgnore public int referralBps,referralAmount;
         public String clubName="君茂电竞"; public String clubId="official";
         public String id,productId,productTitle,bossId,bossName,gameId,gameName,region,serviceType,task;
         public String preferredPlayerId,preferredPlayerName,playerId,playerName,status,refundStatus,refundId,refundReason,refundReviewNote,note,paymentId,settlementId;
@@ -40,7 +42,7 @@ public final class Rows {
     }
     public static class Event { public String id,orderId,actor,label,note;public long at; }
     public static class Audit { public String id,actor,action,target,detail;public long at; }
-    public static class Income { public String id,orderId,clubId,playerId,playerName,status,fundMode;public int amount;public long createdAt;public Long paidAt; }
+    public static class Income { public String id,orderId,clubId,playerId,playerName,status,fundMode;public int amount,referralAmount;public long createdAt;public Long paidAt; }
     public static class ClubSettlement { public String orderId,clubId,batchId,paymentReference,settledBy;public int amount;public long settledAt; }
     public static class ClubSettlementBatch {
         public String id,clubId,cutoffDate,requestId,requestHash,paymentReference,settledBy;

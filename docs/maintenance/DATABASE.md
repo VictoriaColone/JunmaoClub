@@ -5,13 +5,20 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.1.18**，V53 广告预约已部署，未冻结新产品快照 |
-| 结构版本 | 本地与生产均为 **Flyway V53** |
+| 结构版本 | 当前源码 **Flyway V54**，生产迁移见下方记录 |
 | 核对日期 / 初始源码基线 | 2027-01-01，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
 
 ## 2027-01-01 · 1.1.18 开发记录
+
+### V54 俱乐部推荐返点与订单介绍人
+
+- [V54__club_referral_reward.sql](../../server/src/main/resources/db/migration/V54__club_referral_reward.sql) 将 `operating_club.default_commission_bps`、`service_profile.commission_bps` 和 `club_member_setting.commission_bps` 的默认值及原 2000 基点改为 1500。按本次授权，仅君茂电竞已入驻的 0% 陪玩一次性调至 2%。其他自定义比例、历史订单和履约成员的比例及收入快照保留。
+- `operating_club.referral_bps` 默认 200 基点。迁移按各店默认抽佣与现有最低成员抽佣取上限，允许 0。数据库约束为 0 至默认抽佣，服务端同时校验成员抽佣。新俱乐部初始返点不超过申请时的默认抽佣。
+- `club_order.referrer_id`、`referrer_name` 和 `referral_bps` 保存可选陪玩身份及比例快照，`referral_amount` 为当前返点金额（分），`referral_income_id` 关联原有收入记录。历史单无介绍人、无返点。介绍人不加入 `order_member`。同人服务与推荐共用一条 `income_entry` 和一条 `wallet_income`，独立介绍人单独入账。按实际收款人数和总金额核对结算。全额退款保留收入关联、返点归零。
+- 先核验官方俱乐部 0% 陪玩范围、V1 至 V53 校验值，再备份 RDS 和现用服务包。服务切换时执行 V54，确认约束和佣金分布后再切换后台、H5 和小程序。已有推荐订单时回退须保留对应记账与退款能力，不能直接删字段。已在本地用 V53 历史订单测试迁移。
 
 ### V53 首页广告位与预约（已迁移至生产）
 
@@ -1123,7 +1130,7 @@ V45 新单成员总报酬 = 各成员按份额扣除俱乐部抽佣、平台分�
 | `team/timeline` | order_member / order_event，不是club_order里的JSON字段 |
 | `settlementStatus` | 聚合成员收入状态；不是club_order的持久化列 |
 | 游戏目录/区服 | CatalogService.GAMES代码常量；没有game、region表 |
-| 默认20%、10分钟、名称公告 | ClubController当前返回固定规则；没有club_settings表 |
+| 初始抽佣 15%、10 分钟、名称公告 | ClubController 返回公共初始值，本店新成员实际抽佣以 operating_club 为准；没有club_settings表 |
 | 公共池 | `PublicOrderPool` 进程缓存或可选 Redis ID 索引，订单以 `club_order` 为准 |
 | 随机分配 | 官方卡片文案；付款后入公共池，不是数据库随机选人功能 |
 | 电话明文、登录原始token、验证码 | 不在库中明文保存；文档也不保存真实值 |

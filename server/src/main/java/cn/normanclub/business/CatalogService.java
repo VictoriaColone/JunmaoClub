@@ -362,6 +362,15 @@ public class CatalogService {
         return image.escortJpeg;
     }
 
+    /** Referrals use the active club roster, independent of game and accepting new work. */
+    public Profile lockReferrer(String playerId,String clubId) {
+        Profile referrer=db.lockProfile(Inputs.identifier(playerId));
+        require(referrer!=null&&referrer.approved&&db.activeAccount(referrer.userId)>0
+                &&db.qualifications(playerId).stream().anyMatch(q->clubId.equals(q.clubId)),
+                409,"介绍人不在当前商品所属俱乐部，请重新选择");
+        return referrer;
+    }
+
     /** Order and payment take this lock after locking the selected product. */
     public Profile lockInvitee(String playerId,String buyerId,String type,String game,String club){
         Profile player=db.lockProfile(Inputs.identifier(playerId));
@@ -630,6 +639,7 @@ public class CatalogService {
         boolean available=in.has("available")?in.bool("available"):certs.getFirst().available;
         int bps=in.has("commissionBps")?in.integer("commissionBps",0,10000):certs.getFirst().commissionBps;
         if(in.has("commissionBps")){
+            require(bps>=club.referralBps,409,"成员抽佣不能低于本俱乐部的推荐返点");
             require(club.platformBps==null||CommissionAmounts.compatible(club.platformBps,bps),409,"该成员的俱乐部抽佣与平台抽佣合计不能超过 100%");
         }
         if(in.has("approved")){
