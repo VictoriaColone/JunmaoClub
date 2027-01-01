@@ -7,7 +7,11 @@ export const catalogKey=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,48
 
 export function bannerSrc(base:string,club:string,id:string,part:'cover'|'activity'){
   if(!catalogKey(club)||!catalogKey(id))return '';
-  const url=apiRequestUrl(currentMiniApiBase(base),'/v1/catalog/clubs/'+club+'/banners/'+id+'/'+part);
+  return catalogImageSrc(base,'/v1/catalog/clubs/'+club+'/banners/'+id+'/'+part);
+}
+
+export function catalogImageSrc(base:string,path:string){
+  const url=apiRequestUrl(currentMiniApiBase(base),path);
   // #ifdef H5
   if(url.startsWith('/')&&typeof location!=='undefined')return new URL(url,location.origin).href;
   // #endif

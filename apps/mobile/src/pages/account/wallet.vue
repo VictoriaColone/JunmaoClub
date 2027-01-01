@@ -279,7 +279,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
   <view class="account-subpage" :style="pageStyle">
     <view class="account-subpage-nav" :style="headerStyle">
       <button hover-class="club-pressed" class="account-subpage-back" aria-label="返回我的" @tap="back">
-        <UniIcons type="arrow-left" :size="22" color="#e9ebf1"/>
+        <UniIcons type="arrow-left" :size="22" color="var(--club-text)"/>
       </button>
       <view class="account-subpage-title">我的钱包</view>
     </view>
@@ -292,7 +292,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
               <text>{{wallet.clubs?'合计余额':'余额'}}</text>
               <button hover-class="club-pressed" class="wallet-details-btn" role="button" tabindex="0"
                 aria-label="查看余额明细" :disabled="busy||editingQr" @tap="openDetails">
-                <text>查看明细</text><UniIcons type="arrow-right" :size="13" color="#c4cbb6"/>
+                <text>查看明细</text><UniIcons type="arrow-right" :size="13" color="var(--club-muted)"/>
               </button>
             </view>
             <view class="wallet-balance-foot">
@@ -315,34 +315,34 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
         </view>
         <view v-if="wallet||isWeixinMiniProgram" class="account-subpage-group wallet-actions">
           <button v-if="wallet" hover-class="club-pressed" class="wallet-bank" @tap="openBank">
-            <view class="wallet-bank-icon"><UniIcons type="wallet" :size="21" color="#bdb5f5"/></view>
+            <view class="wallet-bank-icon"><UniIcons type="wallet" :size="21" color="var(--club-primary)"/></view>
             <view class="wallet-bank-copy"><text>银行卡</text><text class="account-subpage-note">{{bankHint}}</text></view>
-            <UniIcons type="arrow-right" :size="16" color="#9299aa"/>
+            <UniIcons type="arrow-right" :size="16" color="var(--club-muted)"/>
           </button>
           <button v-if="wallet" hover-class="club-pressed" class="wallet-bank" @tap="openWithdraw">
-            <view class="wallet-bank-icon wallet-income-icon"><UniIcons type="paperplane" :size="20" color="#d0e6a4"/></view>
+            <view class="wallet-bank-icon wallet-income-icon"><UniIcons type="paperplane" :size="20" color="var(--club-primary)"/></view>
             <view class="wallet-bank-copy"><text>余额提现</text><text class="account-subpage-note">选择俱乐部，提现至本人银行卡</text></view>
-            <UniIcons type="arrow-right" :size="16" color="#9299aa"/>
+            <UniIcons type="arrow-right" :size="16" color="var(--club-muted)"/>
           </button>
           <PayeeQrField v-if="wallet" :key="identity.session?.userId"
             :configured="!!wallet.wechatQrConfigured" :busy="savingQr||busy||loading||!!sheet"
             @processing="qrProcessing=$event" @change="updateQr"/>
           <button v-if="wallet&&wallet.wechatQrConfigured" hover-class="club-pressed" class="wallet-bank" @tap="openWechatWithdraw">
-            <view class="wallet-bank-icon wallet-wechat-icon"><UniIcons type="weixin" :size="20" color="#72e2a0"/></view>
+            <view class="wallet-bank-icon wallet-wechat-icon"><UniIcons type="weixin" :size="20" color="var(--club-success)"/></view>
             <view class="wallet-bank-copy"><text>提现到微信</text><text class="account-subpage-note">由所选俱乐部财务转账至已登记收款码</text></view>
-            <UniIcons type="arrow-right" :size="16" color="#9299aa"/>
+            <UniIcons type="arrow-right" :size="16" color="var(--club-muted)"/>
           </button>
           <!-- #ifdef MP-WEIXIN -->
           <button hover-class="club-pressed" class="wallet-bank" @tap="openRecharge">
-            <view class="wallet-bank-icon wallet-coin-icon"><UniIcons type="plusempty" :size="20" color="#f1cb83"/></view>
+            <view class="wallet-bank-icon wallet-coin-icon"><UniIcons type="plusempty" :size="20" color="var(--club-warning)"/></view>
             <view class="wallet-bank-copy"><text>金币充值</text><text class="account-subpage-note">1 元兑换 1 金币</text></view>
-            <UniIcons type="arrow-right" :size="16" color="#9299aa"/>
+            <UniIcons type="arrow-right" :size="16" color="var(--club-muted)"/>
           </button>
           <!-- #endif -->
         </view>
         <view v-if="wallet" class="account-subpage-group history-links">
-          <button class="wallet-link" hover-class="club-pressed" @tap="openHistory('withdrawals')">提现记录<UniIcons type="arrow-right" :size="16" color="#9299aa"/></button>
-          <button class="wallet-link" hover-class="club-pressed" @tap="openHistory('entries')">收支明细<UniIcons type="arrow-right" :size="16" color="#9299aa"/></button>
+          <button class="wallet-link" hover-class="club-pressed" @tap="openHistory('withdrawals')">提现记录<UniIcons type="arrow-right" :size="16" color="var(--club-muted)"/></button>
+          <button class="wallet-link" hover-class="club-pressed" @tap="openHistory('entries')">收支明细<UniIcons type="arrow-right" :size="16" color="var(--club-muted)"/></button>
         </view>
         <!-- #ifdef H5 -->
         <view v-if="loading&&!wallet" class="account-subpage-feedback" role="status">正在查询钱包资格…</view>
@@ -384,7 +384,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
                       @focus="holdTip=true"
                       @blur="holdTip=false"
                     >
-                      <UniIcons type="help" :size="16" color="#9299aa"/>
+                      <UniIcons type="help" :size="16" color="var(--club-muted)"/>
                     </view>
                     <view v-if="holdTip" class="pending-bubble" role="tooltip">
                       <view class="pending-bubble-arrow"/>
@@ -449,7 +449,7 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
                     <text class="account-subpage-note">{{club.rule}}</text>
                     <text v-if="club.reason" class="withdraw-reason">{{club.reason}}</text>
                   </view>
-                  <UniIcons v-if="withdrawClubId===club.clubId" type="checkmarkempty" :size="19" color="#d0e6a4"/>
+                  <UniIcons v-if="withdrawClubId===club.clubId" type="checkmarkempty" :size="19" color="var(--club-primary)"/>
                 </button>
               </view>
               <view class="form-label">提现金额（元）</view>
@@ -480,24 +480,25 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
     </view>
   </view>
 </template>
-<style lang="scss">@import '../../styles/mobile.scss';</style>
+<style lang="scss">@use "../../styles/mobile";</style>
 <style scoped lang="scss">
 @use "../../styles/account-layout";
+@use "../../styles/materials";
 
 .wallet-balances { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.wallet-balance { min-width: 0; padding: 14px 16px; border: 1px solid #627642; border-radius: var(--club-radius); background: linear-gradient(135deg, #2a3424, var(--club-surface)); }
-.wallet-balance-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; color: #dce1d3; font-size: 14px; font-weight: 600; }
-.wallet-details-btn { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 2px; margin: -4px -2px -4px 0; color: #c4cbb6; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.wallet-balance { min-width: 0; padding: 18px 16px; border-radius: var(--club-radius); background:var(--club-surface); }
+.wallet-balance-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; color: var(--club-text); font-size: 14px; font-weight: 600; }
+.wallet-details-btn { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 2px; margin: -8px -2px -8px 0; color: var(--club-secondary); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .wallet-balance-foot { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
-.wallet-number { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 0 0 2px; color: var(--club-primary); font-size: clamp(25px, 6vw, 36px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wallet-number { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 0 0 2px; color: var(--club-primary); font-size: clamp(28px, 7vw, 36px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .wallet-number text { min-width: 0; }
 .wallet-number .wallet-unit { font-size: 13px; font-weight: 500; }
-.wallet-balance-stats { display: flex; align-items: flex-end; gap: 14px; margin-left: auto; padding-bottom: 3px; }
-.wallet-stat { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; line-height: 1.25; }
-.wallet-stat-label { color: #bcc3b1; font-size: 11px; font-weight: 400; }
-.wallet-stat-val { color: #e4e9db; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wallet-balance-stats { display: flex; flex-wrap: wrap; max-width: 100%; align-items: flex-end; gap: 14px; margin-left: auto; padding-bottom: 3px; }
+.wallet-stat { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; line-height: 1.25; }
+.wallet-stat-label { color: var(--club-secondary); font-size: 12px; font-weight: 400; }
+.wallet-stat-val { color: var(--club-text); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .wallet-stat-val.wallet-stat-available { color: var(--club-primary); }
-.wallet-balance-note { color: #bcc3b1; font-size: 11px; line-height: 1.5; margin-top: 4px; }
+.wallet-balance-note { color: var(--club-secondary); font-size: 12px; line-height: 1.5; margin-top: 4px; }
 .wallet-details-summary { padding: 2px 0 12px; }
 .wallet-details-available { color: var(--club-primary); font-weight: 600; }
 .wallet-breakdown-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; color: var(--club-text); }
@@ -513,14 +514,17 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
 .wallet-club-detail { margin-top:4px; flex-wrap:wrap; font-variant-numeric:tabular-nums; }
 .pending-label { position: relative; display: inline-flex; align-items: center; gap: 4px; }
 .pending-help { display: inline-flex; align-items: center; justify-content: center; padding: 6px; margin: -6px -4px; user-select: none; -webkit-user-select: none; cursor: pointer; }
-.pending-bubble { position: absolute; left: -6px; top: calc(100% + 10px); z-index: 30; width: max-content; max-width: calc(100vw - 64px); padding: 8px 12px; border: 1px solid #48543a; border-radius: 10px; background: #232a20; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); color: #eef2e6; font-size: 12px; line-height: 1.5; pointer-events: none; }
-.pending-bubble-arrow { position: absolute; left: 53px; top: -5px; width: 9px; height: 9px; border-left: 1px solid #48543a; border-top: 1px solid #48543a; background: #232a20; transform: rotate(45deg); }
+.pending-bubble { position: absolute; left: -6px; top: calc(100% + 10px); z-index: 30; width: max-content; max-width: calc(100vw - 64px); padding: 8px 12px; border: 1px solid var(--club-border); border-radius: 10px; background: var(--club-surface); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12); color: var(--club-text); font-size: 12px; line-height: 1.5; pointer-events: none; }
+.pending-bubble-arrow { position: absolute; left: 53px; top: -5px; width: 9px; height: 9px; border-left: 1px solid var(--club-border); border-top: 1px solid var(--club-border); background: var(--club-surface); transform: rotate(45deg); }
 /* #ifdef MP-WEIXIN */
-.wallet-balances-member { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.wallet-coins { border-color: #6c5636; background: linear-gradient(135deg, #392f22, var(--club-surface)); }
-.wallet-coins .wallet-number { margin-top: 8px; color: #f4d493; }
-.wallet-coins .wallet-balance-note { color: #c8bda9; }
-.wallet-bank-icon.wallet-coin-icon { background: #433723; }
+@media (min-width: 390px) {
+  .wallet-balances-member { grid-template-columns: minmax(0,1.22fr) minmax(0,1fr); }
+  .wallet-balances-member .wallet-balance { padding: 16px 12px; }
+}
+.wallet-coins { border-color: var(--club-border); background:var(--club-surface); }
+.wallet-coins .wallet-number { margin-top: 8px; color: var(--club-warning); }
+.wallet-coins .wallet-balance-note { color: var(--club-secondary); }
+.wallet-bank-icon.wallet-coin-icon { background: var(--club-warning-bg); }
 /* #endif */
 .wallet-actions,.history-links { margin-top: 14px; }
 .wallet-bank+.wallet-bank { border-top: 1px solid var(--club-border); }
@@ -528,30 +532,30 @@ onHide(()=>{alive=false;clearTimeout(timer);close();});onUnmounted(()=>{alive=fa
 .wallet-link { display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;text-align:left;color:var(--club-text);font-size:14px; }
 .wallet-link+.wallet-link { border-top:1px solid var(--club-border); }
 .wallet-bank { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; text-align: left; }
-.wallet-bank-icon { display: flex; flex: 0 0 36px; align-items: center; justify-content: center; height: 36px; border-radius: 9px; background: var(--club-purple-bg); }
-.wallet-bank-icon.wallet-income-icon { background: #313c27; }
-.wallet-bank-icon.wallet-wechat-icon { background: #1e382b; }
+.wallet-bank-icon { display: flex; flex: 0 0 36px; align-items: center; justify-content: center; height: 36px; border-radius: 50%; background: var(--club-wash); }
+.wallet-bank-icon.wallet-income-icon { background: var(--club-tint); }
+.wallet-bank-icon.wallet-wechat-icon { background: var(--club-success-bg); }
 .wallet-bank-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; color: var(--club-text); font-size: 13px; overflow-wrap: anywhere; }
-.wallet-simulation { margin-top: 14px; padding: 12px 14px; border-radius: var(--club-radius-sm); background: var(--club-purple-bg); color: var(--club-purple); }
+.wallet-simulation { margin-top: 14px; padding: 12px 14px; border-radius: var(--club-radius-sm); background: var(--club-wash); color: var(--club-link); }
 .wallet-simulation > text { display: block; margin-top: 3px; }
 .wallet-reconciliation { margin-top: 14px; }
-.wallet-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; display: flex; justify-content: center; align-items: flex-end; background: #0009; }
+.wallet-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; display: flex; justify-content: center; align-items: flex-end; background: rgba(9,30,26,.42); }
 .wallet-backdrop { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-.wallet-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 480px; height: min(590px, 88vh); height: min(590px, 88dvh); max-height: 90vh; overflow: hidden; border: 1px solid var(--club-border); border-radius: 20px 20px 0 0; background: var(--club-surface); }
+.wallet-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-width: var(--club-column); height: min(590px, 88vh); height: min(590px, 88dvh); max-height: 90vh; overflow: hidden; border-radius: 28px 28px 0 0; background: var(--club-surface); }
 .wallet-sheet-handle { flex: 0 0 4px; width: 30px; margin: 7px auto 1px; border-radius: 999px; background: var(--club-border); }
-.wallet-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 16px 6px; border-bottom: 1px solid var(--club-border); }
-.wallet-close { min-width: 44px; min-height: 44px; color: var(--club-secondary); font-size: 25px; line-height: 1; }
+.wallet-sheet-head { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 16px 6px; border-bottom: 1px solid var(--club-border); }
+.wallet-close { @include materials.round-control; min-width: 44px; min-height: 44px; color: var(--club-secondary); font-size: 25px; line-height: 1; }
 .wallet-form { flex: 1; min-height: 0; height: 0; }
 .wallet-fields { padding: 16px; }
 .withdraw-club-options { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
 .withdraw-reason { color:var(--club-warning); font-size:12px; line-height:1.5; }
 .withdraw-club-option { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:52px; padding:8px 12px; text-align:left; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); color:var(--club-text); }
-.withdraw-club-option.selected { border-color:var(--club-primary); background:var(--club-green-bg); }
+.withdraw-club-option.selected { border-color:var(--club-primary); background:var(--club-tint); }
 .withdraw-club-copy { min-width:0; display:flex; flex-direction:column; gap:3px; font-size:14px; overflow-wrap:anywhere; }
 .withdraw-club-option[disabled] { color:var(--club-secondary); background:var(--club-raised); opacity:1; }
 .wallet-consent { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--club-border); }
 .wallet-consent .account-subpage-consent { align-items: center; min-height: 48px; margin-top: 4px; font-size: 14px; color: var(--club-text); }
-.wallet-sheet-actions { flex: none; padding: 12px 16px calc(12px + var(--club-safe-bottom, env(safe-area-inset-bottom, 0px))); border-top: 1px solid var(--club-border); }
+.wallet-sheet-actions { @include materials.action-bar; }
 .wallet-sheet-actions > .primary { margin-top: 0; }
 .wallet-sheet-actions > .primary[disabled] { background: var(--club-raised); color: var(--club-secondary); opacity: 1; }
 .wallet-submit-error { max-height: 3.4em; margin-bottom: 8px; overflow: auto; }

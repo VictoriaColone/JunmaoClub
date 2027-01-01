@@ -7,7 +7,7 @@ import {backToParent} from '../services/navigation';
 import {isIosMini,orderNeedsSupport,reservationOnly,showOrderSupport} from '../services/order-platform';
 import { computed, onMounted, onUnmounted, nextTick, provide, ref, watch } from 'vue';
 import {socialLoginKey} from '../services/club-page';
-import {getPlatformLayout,isWeixinMiniProgram} from '../services/platform';
+import {accountHeaderStyle,getPlatformLayout,isWeixinMiniProgram} from '../services/platform';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import CheckoutQuantity from './CheckoutQuantity.vue';
 import { acceptanceMode, accountServiceAvailable, api, useIdentity, httpMode, type ClubWorkspace } from '../store';
@@ -74,13 +74,16 @@ function listenWebViewport(add:boolean){
   // #endif
 }
 const viewportStyle=computed(()=>platformLayout.value?{height:platformLayout.value.windowHeight+'px','--club-viewport-height':platformLayout.value.windowHeight+'px'}:webViewport.value?{height:webViewport.value.height+'px',width:webViewport.value.width+'px',top:webViewport.value.top+'px',left:webViewport.value.left+'px','--club-viewport-height':webViewport.value.height+'px'}:{});
-const appStyle=computed(()=>platformLayout.value?{'--club-safe-bottom':platformLayout.value.safeBottom+'px'}:{});
-const topbarStyle=computed(()=>platformLayout.value?{height:platformLayout.value.navHeight+'px',paddingTop:platformLayout.value.topPadding+'px',paddingRight:platformLayout.value.rightPadding+'px',paddingBottom:'8px'}:{});
+const topbarStyle=computed(()=>accountHeaderStyle(platformLayout.value));
 const homeNavStyle=computed(()=>{
   const layout=platformLayout.value;
   if(!layout)return {};
   return {height:Math.max(layout.navHeight,layout.status+44)+'px',paddingTop:layout.status+'px',paddingRight:layout.rightPadding+'px'};
 });
+const appStyle=computed(()=>platformLayout.value?{
+  '--club-safe-bottom':platformLayout.value.safeBottom+'px',
+  '--catalog-nav-height':homeNavStyle.value.height,
+}:{});
 const tab=ref<'home'|'me'>('home'),statusFilter=ref('all');
 const catalogFeed=ref<HomeTab>('recommended'),filters=ref(homeFilters());
 const activeIndex=computed(()=>homeIndex(catalogFeed.value));
@@ -708,7 +711,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
       <template v-if="!identity.session&&!guestHome&&!guestHelpFlow">
         <view v-if="personalView||flow" class="club-nav" :style="topbarStyle">
           <button hover-class="club-pressed" class="club-nav-control" aria-label="返回上一页" @tap="leaveScreen">
-            <uni-icons type="arrow-left" :size="21" color="#eef0f6"/>
+            <uni-icons type="arrow-left" :size="21" color="var(--club-text)"/>
           </button>
           <view class="club-nav-title">{{pageTitle}}</view>
           <view class="club-nav-spacer"/>
@@ -729,12 +732,12 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
         </view>
         <view v-else-if="personalView||flow" class="club-nav" :style="topbarStyle">
           <button hover-class="club-pressed" class="club-nav-control" aria-label="返回上一页" @tap="leaveScreen">
-            <uni-icons type="arrow-left" :size="21" color="#eef0f6"/>
+            <uni-icons type="arrow-left" :size="21" color="var(--club-text)"/>
           </button>
           <view class="club-nav-title">{{pageTitle}}</view>
           <button v-if="personalView" hover-class="club-pressed" class="club-nav-control club-refresh" role="button" tabindex="0"
             aria-label="刷新订单" :aria-busy="refreshing" :disabled="refreshing" @tap="load(true)">
-            <uni-icons type="refresh" :size="20" color="#a2aaba"/>
+            <uni-icons type="refresh" :size="20" color="var(--club-muted)"/>
           </button>
           <view v-else class="club-nav-spacer"/>
         </view>
@@ -749,7 +752,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
         </view>
         <scroll-view v-else :key="activeMobileView" class="page-scroll club-scroll" scroll-y :scroll-top="contentScrollTop" :show-scrollbar="false"
           :refresher-enabled="!!pullSection" :refresher-triggered="pullRefreshing"
-          refresher-background="#191d26" refresher-default-style="white" @refresherrefresh="refreshSection" @scroll="trackContentScroll">
+          refresher-background="#f1f5f4" refresher-default-style="black" @refresherrefresh="refreshSection" @scroll="trackContentScroll">
           <view v-if="error" class="error-box">{{error}}<button hover-class="club-pressed" @tap="load()">重新加载</button></view>
           <view v-if="loading" class="loading"><view class="loading-ring"/>正在加载…</view>
           <view v-else-if="flow" class="club-flow" :class="'club-flow-'+(sheet||flow.kind)">
@@ -811,7 +814,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
             </view>
             <view v-else-if="sheet==='pay'&&selectedOrder" class="flow-section">
               <view class="flow-card flow-payment-card">
-                <view class="pay-icon"><uni-icons type="weixin" :size="37" color="#72e2a0"/></view>
+                <view class="pay-icon"><uni-icons type="weixin" :size="37" color="var(--club-success)"/></view>
                 <text class="flow-meta">{{selectedOrder.gameName}} · {{serviceLabels[selectedOrder.serviceType]}}</text>
                 <!-- #ifdef MP-WEIXIN -->
                 <view class="pay-amount">{{miniOrderAmount(selectedOrder.amount)}}</view>
@@ -933,7 +936,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
                 </template>
               </view>
             </view>
-            <view v-else-if="sheet==='assistants'&&selectedOrder" class="sheet-content flow-section"><view class="sheet-sub">仅展示已通过该游戏护航考核、平台已开启接单的成员。开始服务后锁定名单。</view><view class="assistant-search"><uni-icons type="search" :size="18" color="#999faf"/><input v-model="assistantSearch" aria-label="搜索副手" placeholder="搜索成员昵称、标签" placeholder-class="field-placeholder" :maxlength="60"/><button hover-class="club-pressed" v-if="assistantSearch" class="text-button" aria-label="清空搜索" @tap="assistantSearch=''"><uni-icons type="clear" :size="16" color="#999faf"/></button></view><view class="assistant-count">{{assistantCandidates.length}} 位可添加成员</view><view class="assistant-list"><view v-for="p in assistantCandidates" :key="p.id" class="assistant-row"><view class="assistant-avatar" :style="{background:p.color+'25',color:p.color}">{{p.name.slice(0,1)}}</view><view class="assistant-info"><text @longpress.stop="copyText(p.name)">{{p.name}}</text><text>{{p.tags.join(' · ')||p.subtitle}}</text></view><button hover-class="club-pressed" class="secondary small" :disabled="busy" :aria-label="'添加副手'+p.name" @tap="action('add-assistant',selectedOrder,{playerId:p.id})">添加</button></view></view><view v-if="!assistantCandidates.length" class="empty">{{assistantSearch?'没有找到匹配成员':'暂无可添加成员'}}</view></view>
+            <view v-else-if="sheet==='assistants'&&selectedOrder" class="sheet-content flow-section"><view class="sheet-sub">仅展示已通过该游戏护航考核、平台已开启接单的成员。开始服务后锁定名单。</view><view class="assistant-search"><uni-icons type="search" :size="18" color="var(--club-muted)"/><input v-model="assistantSearch" aria-label="搜索副手" placeholder="搜索成员昵称、标签" placeholder-class="field-placeholder" :maxlength="60"/><button hover-class="club-pressed" v-if="assistantSearch" class="text-button" aria-label="清空搜索" @tap="assistantSearch=''"><uni-icons type="clear" :size="16" color="var(--club-muted)"/></button></view><view class="assistant-count">{{assistantCandidates.length}} 位可添加成员</view><view class="assistant-list"><view v-for="p in assistantCandidates" :key="p.id" class="assistant-row"><view class="assistant-avatar">{{p.name.slice(0,1)}}</view><view class="assistant-info"><text @longpress.stop="copyText(p.name)">{{p.name}}</text><text>{{p.tags.join(' · ')||p.subtitle}}</text></view><button hover-class="club-pressed" class="secondary small" :disabled="busy" :aria-label="'添加副手'+p.name" @tap="action('add-assistant',selectedOrder,{playerId:p.id})">添加</button></view></view><view v-if="!assistantCandidates.length" class="empty">{{assistantSearch?'没有找到匹配成员':'暂无可添加成员'}}</view></view>
             <view v-else-if="sheet==='refund'&&selectedOrder" class="sheet-content flow-section">
               <view class="sheet-sub">俱乐部会核实服务记录并处理你的申请。</view>
               <template v-if="refundMode==='coins'">
@@ -962,7 +965,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
             <view v-else-if="sheet==='help'" class="sheet-content flow-section">
               <view class="sheet-sub">订单咨询、问题反馈与售后服务均通过小程序在线客服受理。</view>
               <view class="help-card">
-                <uni-icons type="headphones" :size="35" color="#d9fd88"/>
+                <uni-icons type="headphones" :size="35" color="var(--club-primary)"/>
                 <view>
                   <view>{{MINI_PROGRAM_NAME}} · 小程序在线客服</view>
                   <!-- #ifdef MP-WEIXIN -->
@@ -1001,7 +1004,7 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
             <!-- #endif -->
 
           </view>
-          <view v-else class="club-page-content" :class="{'club-page-standalone':personalView}">
+          <view v-else class="club-page-content" :class="{'club-page-standalone':personalView,'tab-content':!personalView}">
           <ClubOrderList v-if="personalView&&identity.session" :orders="displayOrders" :filters="orderFilters" :status="statusFilter"
             :worker="workerView" :income-by-id="orderIncomeById" :owner-id="identity.session.userId" :player-id="me?.id" :busy="busy" :now="now"
             :payment-label="nativeCheckout?'查看支付':'去付款'" :native-checkout="nativeCheckout"
@@ -1023,26 +1026,25 @@ onUnmounted(()=>{listenWebViewport(false);hidePage();clearTimeout(toastTimer);})
           <view class="total-price"><text>合计</text>{{orderAmount(checkoutTotal)}}</view>
           <button hover-class="club-pressed" class="primary" :disabled="busy||selectedProduct.checkoutEnabled===false" @tap="createOrder">{{selectedProduct.checkoutEnabled===false?'暂不可下单':busy?'提交中…':'提交招募'}}</button>
         </view>
-        <view v-if="!personalView&&!flow" class="club-bottom-nav">
+        <view v-if="!personalView&&!flow" class="club-bottom-nav" role="group" aria-label="主导航">
+          <view class="dock-selection" :class="{personal:tab==='me'}" aria-hidden="true"/>
           <button v-for="item in tabs" :key="item.id" hover-class="club-pressed" :class="{active:tab===item.id}"
             role="button" tabindex="0" :aria-label="item.label" :aria-pressed="tab===item.id" @tap="navigate(item.id)">
-            <image v-if="item.id==='home'&&tab==='home'" class="club-home-logo" :src="junmaoIcon" mode="aspectFill" aria-hidden="true"/>
-            <template v-else>
-              <view class="nav-icon">
-                <uni-icons :type="item.icon" :color="tab===item.id?'#d9fd88':'#9299aa'" :size="23"/>
-                <view v-if="item.id==='me'&&activeCount" class="nav-badge" :aria-label="activeCount+'个进行中订单'">{{activeCount>99?'99+':activeCount}}</view>
-              </view>
-              <text>{{item.label}}</text>
-            </template>
+            <view class="nav-icon">
+              <image v-if="item.id==='home'&&tab==='home'" class="club-home-logo" :src="junmaoIcon" mode="aspectFill" aria-hidden="true"/>
+              <uni-icons v-else :type="item.icon" color="currentColor" :size="23"/>
+            </view>
+            <text>{{item.label}}</text>
+            <view v-if="item.id==='me'&&activeCount" class="nav-badge" :aria-label="activeCount+'个进行中订单'">{{activeCount>99?'99+':activeCount}}</view>
           </button>
         </view>
       </template>
-      <view v-if="toast" class="toast" role="status"><uni-icons type="info" color="#d9fd88" :size="18"/>{{toast}}</view>
+      <view v-if="toast" class="toast" role="status"><uni-icons type="info" color="var(--club-primary)" :size="18"/>{{toast}}</view>
     </view>
   </view>
 </template>
 
 <style lang="scss">
 @use "../styles/club-layout";
-@import "../styles/mobile.scss";
+@use "../styles/mobile";
 </style>

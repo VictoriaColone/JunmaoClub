@@ -378,13 +378,43 @@ public class CatalogService {
                 .filter(this::publishable).map(this::displayProduct).toList();
     }
     private boolean publishable(Product p){
-        return ServiceText.allowed(p.title) && ServiceText.allowed(p.description);
+        return ServiceText.allowed(p.title) && ServiceText.allowed(p.description) && ServiceText.allowed(p.playCategory);
+    }
+
+    @Transactional(readOnly=true)
+    public byte[] productCover(Actor staff,String id,String version){
+        if(staff!=null)staff.roles("admin","viewer");
+        var cover=db.productCover(Inputs.identifier(id),version,staff==null?null:staff.clubId());
+        require(cover!=null && cover.jpeg!=null,404,"商品封面不存在");
+        if(staff==null)require(ServiceText.allowed(cover.title) && ServiceText.allowed(cover.description)
+                && ServiceText.allowed(cover.playCategory),404,"商品封面不存在");
+        return cover.jpeg;
+    }
+
+    private static String category(String value){
+        String name=value==null?"":value.strip();
+        require(!name.isEmpty() && name.length()<=16 && !"全部".equals(name)
+                && name.chars().noneMatch(Character::isISOControl),400,"请填写 1 至 16 字的玩法类目，不能使用“全部”");
+        ServiceText.check(name);
+        return name;
+    }
+
+    private static long sortValue(Product row,String sort){
+        return switch(sort){
+            case "priceAsc","priceDesc" -> row.price;
+            case "heatAsc","heatDesc" -> row.heat;
+            default -> row.createdAt;
+        };
     }
 
     private static final int PAGE_SIZE=10;
     @Transactional(readOnly=true)
-    public Map<String,Object> productPage(Actor visitor,String game,String type,String query,String club,boolean following,String cursor){
-        type(type);
+    public Map<String,Object> productPage(Actor visitor,String game,String type,String query,String club,boolean following,
+            String cursor,String playCategory,String sort){
+        if(type!=null)type(type);
+        if(playCategory!=null)playCategory=category(playCategory);
+        require(Set.of("recommended","priceAsc","priceDesc","heatAsc","heatDesc").contains(sort),400,"商品排序方式无效");
+        boolean recommended="recommended".equals(sort);
         if(game!=null)requireGame(game);
         var clubs=directoryClubs(club);
         var user=follower(visitor,following);
@@ -393,34 +423,39 @@ public class CatalogService {
         var matchingGames=allGames().stream().filter(g->g.get("name").toString().toLowerCase(Locale.ROOT).contains(term))
                 .map(g->g.get("id").toString()).toList();
         var layout=rankings.layout("products");
-        var pins=layout.ids();
-        long time=0;
+        List<String> pins=recommended?layout.ids():List.of();
+        // Categories belong to the whole game, including products beyond page one.
+        List<String> categories=cursor==null && clubs!=null && clubs.size()==1 && !following
+                ? db.playCategories(clubs.getFirst(),game).stream().filter(ServiceText::allowed).toList() : null;
+        long afterValue=0;
         String id=null;
         if(cursor!=null){
             require(cursor.matches("[0-9]{1,18}:[a-zA-Z0-9_-]{1,48}:[0-9]{1,10}"),400,"商品分页标识无效");
             String[] parts=cursor.split(":");
             require(layout.revision()==Long.parseLong(parts[2]),409,"商品列表已更新，请下拉刷新");
-            time=Long.parseLong(parts[0]);
+            afterValue=Long.parseLong(parts[0]);
             id=parts[1];
         }
         var items=new ArrayList<Product>();
         // Look ahead for a visible product. Historical copy rejected by the content
         // check must not truncate a page or cause a false end of the catalog.
         while(true){
-            var batch=db.productPage(type,game,clubs,user,search,matchingGames,time,id,PAGE_SIZE+1,pins);
+            var batch=db.productPage(type,game,clubs,user,search,matchingGames,afterValue,id,PAGE_SIZE+1,pins,
+                    playCategory,sort,sort.endsWith("Asc"));
             for(var product:batch){
                 if(!publishable(product))continue;
                 if(items.size()==PAGE_SIZE){
                     // Pins precede natural rows in the first query. With at most five pins
                     // on a ten-item page, the last item is always a natural cursor anchor.
                     var last=items.getLast();
-                    return map("items",cursor==null?layout.arrange(items,p->p.id):items,
-                            "nextCursor",last.createdAt+":"+last.id+":"+layout.revision());
+                    return map("items",cursor==null&&recommended?layout.arrange(items,p->p.id):items,
+                            "playCategories",categories,"nextCursor",sortValue(last,sort)+":"+last.id+":"+layout.revision());
                 }
                 items.add(displayProduct(product));
             }
-            if(batch.size()<=PAGE_SIZE)return map("items",cursor==null?layout.arrange(items,p->p.id):items);
-            time=batch.getLast().createdAt;
+            if(batch.size()<=PAGE_SIZE)return map("items",cursor==null&&recommended?layout.arrange(items,p->p.id):items,
+                    "playCategories",categories);
+            afterValue=sortValue(batch.getLast(),sort);
             id=batch.getLast().id;
         }
     }
@@ -429,6 +464,7 @@ public class CatalogService {
         product.checkoutEnabled=Boolean.TRUE.equals(db.checkoutEnabled(product.clubId));
         if(official) product.sellerName="君茂电竞";
         product.task="";
+        product.coverUrl=product.coverKey==null?null:"/v1/catalog/products/"+product.id+"/cover?v="+product.coverKey;
         if(official) product.title=ClubBrand.catalogTitle(product.title);
         return product;
     }
@@ -438,12 +474,16 @@ public class CatalogService {
     }
     @Transactional public Product createProduct(Actor actor, Map<String,Object> body) {
         actor.roles("admin");
-        Inputs in = new Inputs(body,"gameId","serviceType","title","description","price","requestId");
+        Inputs in = new Inputs(body,"gameId","serviceType","title","description","price","requestId","playCategory","cover");
         Product product = new Product();
         product.gameId = in.text("gameId",1,24);
         requireGame(product.gameId);
         product.serviceType = type(in.text("serviceType",1,12));
         product.title = in.text("title",1,40);
+        product.playCategory = category(in.optional("playCategory",16));
+        String cover=in.optional("cover",62_000);
+        byte[] jpeg=cover.isEmpty()?null:BannerImage.decodeProduct(cover);
+        product.coverKey=jpeg==null?null:Crypto.sha256(cover);
         product.description = in.optional("description",200);
         ServiceText.check(product.title, product.description);
         product.price = in.integer("price",100,100000);
@@ -463,16 +503,19 @@ public class CatalogService {
             Product existing = requestId.isEmpty() ? null : db.lockProduct(product.id);
             require(existing != null && existing.gameId.equals(product.gameId) && existing.serviceType.equals(product.serviceType)
                 && existing.title.equals(product.title) && existing.description.equals(product.description)
+                && existing.playCategory.equals(product.playCategory)
+                && Objects.equals(existing.coverKey,product.coverKey)
                 && existing.price == product.price && existing.clubId.equals(actor.clubId()),
                 409,"该保存请求已处理，请刷新商品列表");
             return displayProduct(existing);
         }
+        if(jpeg!=null)db.insertCover(product.id,jpeg);
         audit.record(actor.name(),"新增俱乐部商品",product.id,product.title);
         return displayProduct(product);
     }
     @Transactional public Product updateProduct(Actor actor,String id,Map<String,Object> body) {
         actor.roles("admin");
-        Inputs in = new Inputs(body,"title","description","price","active");
+        Inputs in = new Inputs(body,"title","description","price","active","playCategory","cover");
         require(!body.isEmpty(),400,"请提供需要更新的商品信息");
         Product product = db.lockProduct(Inputs.identifier(id));
         require(product != null,404,"俱乐部商品不存在");
@@ -498,7 +541,23 @@ public class CatalogService {
             if (active != product.active) changes.add(active ? "上架" : "下架");
             product.active = active;
         }
-        if (in.has("title") || in.has("description") || product.active) ServiceText.check(product.title, product.description);
+        if(in.has("playCategory")){
+            String name=category(in.optional("playCategory",16));
+            if(!name.equals(product.playCategory))changes.add("玩法类目");
+            product.playCategory=name;
+        }
+        if(in.has("cover")){
+            String cover=in.text("cover",0,62_000);
+            String key=cover.isEmpty()?null:Crypto.sha256(cover);
+            if(!Objects.equals(key,product.coverKey)){
+                byte[] jpeg=cover.isEmpty()?null:BannerImage.decodeProduct(cover);
+                db.deleteCover(product.id);
+                if(jpeg!=null)db.insertCover(product.id,jpeg);
+                product.coverKey=key;
+                changes.add("商品封面");
+            }
+        }
+        if (in.has("title") || in.has("description") || product.active) ServiceText.check(product.title, product.description,product.playCategory);
         if (!changes.isEmpty()) {
             db.updateProduct(product);
             audit.record(actor.name(),"更新俱乐部商品",product.id,String.join("、",changes));

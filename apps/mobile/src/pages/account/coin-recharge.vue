@@ -251,7 +251,7 @@ onUnload(() => { active = false; });
   <view class="account-subpage coin-page" :style="pageStyle">
     <view class="account-subpage-nav" :style="headerStyle">
       <button class="account-subpage-back" hover-class="club-pressed" aria-label="返回钱包" @tap="back">
-        <UniIcons type="arrow-left" size="22" color="#e9edf6" />
+        <UniIcons type="arrow-left" size="22" color="var(--club-text)" />
       </button>
       <view class="account-subpage-title" role="heading" aria-level="1">金币充值</view>
     </view>
@@ -325,7 +325,7 @@ onUnload(() => { active = false; });
 </template>
 
 <style lang="scss">
-@import '../../styles/mobile.scss';
+@use "../../styles/mobile";
 </style>
 <style scoped lang="scss">
 @use "../../styles/account-layout";
@@ -336,7 +336,7 @@ onUnload(() => { active = false; });
 .coin-balance-amount { min-width: 0; }
 .coin-balance-actions { display: flex; flex: none; align-items: flex-end; flex-direction: column; }
 .coin-refresh { align-self: flex-end; min-width: 64px; padding-right: 0; text-align: right; }
-.coin-value { color: var(--club-primary); font-size: 32px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; }
+.coin-value { color: var(--club-warning); font-size: 32px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-balance-amount .coin-value { overflow-wrap: anywhere; }
 .coin-value text, .coin-rate { font-size: 13px; font-weight: 500; }
 .coin-rate { color: var(--club-secondary); line-height: 20px; }
@@ -344,16 +344,16 @@ onUnload(() => { active = false; });
 .coin-form { display: grid; gap: 12px; }
 .coin-form .primary { margin-top: 4px; }
 .coin-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.coin-preset, .coin-input { min-height: 48px; border: 1px solid var(--club-border); border-radius: 10px; }
-.coin-preset { display: flex; align-items: center; justify-content: center; margin: 0; color: inherit; font-size: 14px; }
+.coin-preset, .coin-input { min-height: 48px; border: 1px solid var(--club-border); border-radius: var(--club-radius-sm); }
+.coin-preset { min-height: 54px; background: var(--club-bg); display: flex; align-items: center; justify-content: center; margin: 0; color: inherit; font-size: 14px; }
 .coin-preset::after { border: 0; }
-.coin-preset-label { display: flex; align-items: baseline; justify-content: center; gap: 4px; line-height: 1.3; }
+.coin-preset-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px; line-height: 1.3; }
 .coin-preset-value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.coin-preset.selected { color: var(--club-primary); border-color: var(--club-primary); background: rgba(217, 253, 136, .07); }
+.coin-preset.selected { color: var(--club-primary); border-color: var(--club-primary); background: var(--club-tint); }
 .coin-preset[disabled] { color: var(--club-secondary); background: transparent; opacity: 1; }
-.coin-preset.selected[disabled] { color: var(--club-primary); background: rgba(217, 253, 136, .07); }
+.coin-preset.selected[disabled] { color: var(--club-primary); background: var(--club-tint); }
 .coin-input { display: flex; align-items: center; padding: 0 12px; gap: 8px; }
-.coin-input input { flex: 1 1 0; min-width: 0; min-height: 44px; }
+.coin-input input { font-size: 16px; flex: 1 1 0; min-width: 0; min-height: 44px; }
 .coin-history .account-subpage-row { margin-right: 0; margin-left: 0; }
 .coin-status { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
 .coin-link { display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 0 8px; color: var(--club-primary); font-size: 13px; line-height: 1.4; }

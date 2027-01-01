@@ -115,6 +115,7 @@ const scopes = [
 
 <style scoped lang="scss">
 @use "../styles/press-feedback";
+@use "../styles/materials";
 
 .club-hall {
   color: var(--club-text);
@@ -130,14 +131,11 @@ const scopes = [
 }
 .workbench-heading {
   margin-bottom: 12px;
-  padding: 14px 15px;
-  border: 1px solid #44365f;
-  border-radius: 15px;
-  background: linear-gradient(120deg, #252034, #1b1e2b);
+  padding: 10px 0;
 }
 .workbench-title {
-  font-size: 23px;
-  font-weight: 750;
+  font-size: 26px;
+  font-weight: 700;
   line-height: 1.25;
 }
 .workbench-status {
@@ -147,14 +145,14 @@ const scopes = [
   gap: 6px;
   padding: 4px 8px;
   border-radius: 12px;
-  background: var(--club-purple-bg);
-  color: var(--club-purple);
-  font-size: 11px;
+  background: var(--club-wash);
+  color: var(--club-link);
+  font-size: 12px;
   line-height: 1.4;
 }
 .workbench-status.receiving {
-  background: var(--club-green-bg);
-  color: var(--club-primary);
+  background: var(--club-success-bg);
+  color: var(--club-success);
 }
 .workbench-status-dot {
   width: 6px;
@@ -163,27 +161,22 @@ const scopes = [
   background: currentColor;
 }
 .workbench-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
-  margin-bottom: 14px;
+  @include materials.track;
+  display: flex;
+  border-radius: var(--club-radius);
+  margin-bottom: 22px;
 }
 .workbench-option {
+  flex: 1;
   min-width: 0;
   min-height: 58px;
-  margin: 0;
-  padding: 8px 4px;
-  border: 1px solid var(--club-border);
-  border-radius: var(--club-radius);
-  background: var(--club-surface);
-  color: var(--club-text);
-  line-height: 1.35;
+  padding: 8px 2px;
+  border-radius: 18px;
+  color: var(--club-secondary);
+  line-height: 1.4;
 }
-.workbench-option.active {
-  border-color: var(--club-primary);
-  background: var(--club-green-bg);
-  color: var(--club-primary);
-}
+.workbench-option.active { @include materials.selected; }
+
 .workbench-option-title,
 .workbench-option-detail {
   display: block;
@@ -193,42 +186,45 @@ const scopes = [
   font-weight: 700;
 }
 .workbench-option-detail {
+  overflow-wrap: anywhere;
   margin-top: 3px;
   color: var(--club-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .workbench-notice {
   margin-bottom: 15px;
   padding: 9px 11px;
-  border: 1px solid #47385c;
+  border: 1px solid var(--club-border);
   border-radius: var(--club-radius-sm);
-  background: var(--club-purple-bg);
-  color: var(--club-purple);
-  font-size: 12px;
+  background: var(--club-wash);
+  color: var(--club-link);
+  font-size: 13px;
   line-height: 1.5;
 }
 .workbench-list-heading {
   margin-bottom: 9px;
 }
 .workbench-list-title {
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 700;
 }
 .workbench-meta {
   color: var(--club-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
 }
 .workbench-list {
   display: grid;
-  gap: 11px;
+  gap: 0;
+  border-radius: var(--club-radius);
+  background: var(--club-surface);
 }
 .workbench-card {
   min-width: 0;
-  padding: 15px;
-  border: 1px solid var(--club-border);
-  border-radius: var(--club-radius);
-  background: var(--club-surface);
+  padding: 18px 16px;
+}
+.workbench-card + .workbench-card {
+  border-top: 1px solid var(--club-border);
 }
 .workbench-card-heading {
   align-items: flex-start;
@@ -245,26 +241,26 @@ const scopes = [
 .workbench-badge {
   flex: none;
   padding: 3px 6px;
-  border-radius: 5px;
-  background: var(--club-green-bg);
+  border-radius: 9px;
+  background: var(--club-tint);
   color: var(--club-primary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.45;
 }
 .workbench-badge.invitation {
-  background: var(--club-purple-bg);
-  color: var(--club-purple);
+  background: var(--club-wash);
+  color: var(--club-link);
 }
 .workbench-row {
   display: flex;
   align-items: flex-start;
   gap: 7px;
   margin: 4px 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
 }
 .workbench-label {
-  flex: 0 0 37px;
+  flex: 0 0 43px;
   color: var(--club-secondary);
 }
 .workbench-value {
@@ -287,9 +283,10 @@ const scopes = [
   min-width: 0;
 }
 .workbench-amount {
+  overflow-wrap: anywhere;
   color: var(--club-primary);
-  font-size: 23px;
-  font-weight: 750;
+  font-size: 26px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
@@ -305,9 +302,9 @@ const scopes = [
   min-height: 44px;
   margin: 0 0 0 auto;
   padding: 8px 14px;
-  border-radius: var(--club-radius-sm);
+  border-radius: var(--club-pill);
   background: var(--club-primary);
-  color: var(--club-bg);
+  color: #fff;
   font-size: 13px;
   font-weight: 750;
   line-height: 1.4;

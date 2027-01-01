@@ -5,6 +5,7 @@ import valorant from '../static/games/valorant.png';
 import lol from '../static/games/lol.png';
 import { cachedGameIconDataUrl, gameIconUrl, requestGameIconDataUrl, resolveGameIconUrl } from '../services/game-icons';
 
+defineOptions({ options: { styleIsolation: 'apply-shared' } });
 const props = withDefaults(defineProps<{ gameId: string; iconUrl?: string; size?: number }>(), { size: 24 });
 const icons: Record<string, string> = { delta, valorant, lol };
 const source = computed(() => resolveGameIconUrl(props.iconUrl) || gameIconUrl(props.gameId) || icons[props.gameId] || '');
@@ -47,12 +48,15 @@ async function recover() {
 <template>
   <view class="game-icon" :style="{ width: size + 'px', height: size + 'px' }" aria-hidden="true">
     <image v-if="image && !failed" class="game-icon-image" :src="image" mode="aspectFit" @error="recover" />
-    <text v-else class="game-icon-fallback">✦</text>
+    <view v-else class="game-icon-fallback"><view class="d-pad"/><view class="pad-buttons"/></view>
   </view>
 </template>
 
 <style scoped>
 .game-icon{display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .game-icon-image{display:block;width:100%;height:100%}
-.game-icon-fallback{color:#a4a8b7;font-size:16px}
+.game-icon-fallback{display:flex;align-items:center;justify-content:space-evenly;width:96%;height:68%;border:1.5px solid currentColor;border-radius:35%;color:var(--club-secondary)}
+.d-pad,.pad-buttons{position:relative;width:30%;height:2px;background:currentColor;border-radius:2px}
+.d-pad::after{content:"";position:absolute;inset:0;transform:rotate(90deg);background:currentColor}
+.pad-buttons{border-left:2px solid currentColor;border-right:2px solid currentColor;background:none;transform:rotate(-35deg)}
 </style>

@@ -23,6 +23,15 @@ function mockText(input:unknown,max:number){
   check(!value.includes('\u0000')&&value.length<=max,'文字长度不正确');
   return value;
 }
+function playCategory(input:unknown){
+  const value=mockText(input,16);
+  check(value&&value!=='全部'&&!/[\u0000-\u001f\u007f]/.test(value),'请填写有效的玩法类目');
+  return value;
+}
+function mockCover(value:unknown){
+  check(typeof value==='string'&&(!value||value.length<=61463&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(value)),'商品封面无效');
+  return value;
+}
 function busyPlayer(db:Database,id:string){
   return db.orders.some(o=>orderMembers(o).some(member=>member.playerId===id)&&['accepted','serving','confirming'].includes(o.status));
 }
@@ -78,6 +87,10 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
         db.products=db.products.map(product=>{
           const current=currentClubProduct(product);
           if(current!==product)changed=true;
+          if(!current.playCategory){
+            current.playCategory=current.serviceType==='hourly'?'时长组队':'任务护航';
+            changed=true;
+          }
           return current;
         });
         for(const official of createClubProducts())if(!db.products.some(p=>p.id===official.id)){db.products.push(official);changed=true;}
@@ -237,17 +250,37 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
     }
     if(route==='/v1/catalog/products'&&method==='GET'){
       const type=q.get('serviceType'),game=q.get('gameId'),term=q.get('query')??'';
-      check(type==='hourly'||type==='escort','请选择组队或护航类型');
+      check(type==null||type==='hourly'||type==='escort','请选择组队或护航类型');
+      const sort=q.get('sort')||'recommended',category=q.get('playCategory');
+      check(['recommended','priceAsc','priceDesc','heatAsc','heatDesc'].includes(sort),'商品排序方式无效');
+      if(category!=null)playCategory(category);
       check(!game||db.games.some(entry=>entry.id===game),'请选择有效游戏');
       check(term.length<=100,'搜索内容过长');
       const cursor=q.get('cursor');
       check(!cursor||/^[0-9]{1,18}:[a-zA-Z0-9_-]{1,48}:0$/.test(cursor),'商品分页标识无效');
-      const [time,last]=cursor?.split(':')??[];
-      const results=catalogProducts(db.products!.filter(isClubProduct).map(currentClubProduct),db.games,game||'all',type,term,directoryScope())
-        .filter(p=>!cursor||p.createdAt<Number(time)||p.createdAt===Number(time)&&p.id>last)
-        .sort((a,b)=>b.createdAt-a.createdAt||(a.id<b.id?-1:a.id>b.id?1:0));
+      const [value,last]=cursor?.split(':')??[];
+      const scope=directoryScope();
+      const counts=new Map<string,number>();
+      for(const o of db.orders){
+        if(!o.productId||o.paidAt==null||o.status==='unpaid'||o.status==='cancelled'||
+          (o.refundStatus==='refunded'&&(o.refundAmount??o.amount)>=o.amount))continue;
+        const key=(o.clubId||'official')+':'+o.productId;
+        counts.set(key,(counts.get(key)??0)+(o.copies??1));
+      }
+      const products=db.products!.filter(isClubProduct).map(currentClubProduct).map(p=>({
+        ...p,heat:counts.get((p.clubId||'official')+':'+p.id)??0,
+      }));
+      const playCategories=!cursor&&scope?.length===1
+        ? [...new Set(catalogProducts(products,db.games,game||'all',null,'',scope).map(p=>p.playCategory).filter(Boolean))].sort()
+        : undefined;
+      const key=(p:Product)=>sort.startsWith('price')?p.price:sort.startsWith('heat')?p.heat??0:p.createdAt;
+      const direction=sort.endsWith('Asc')?1:-1;
+      const results=catalogProducts(products,db.games,game||'all',type??null,term,scope)
+        .filter(p=>!category||p.playCategory===category)
+        .filter(p=>!cursor||direction*(key(p)-Number(value))>0||key(p)===Number(value)&&p.id>last)
+        .sort((a,b)=>direction*(key(a)-key(b))||(a.id<b.id?-1:a.id>b.id?1:0));
       const items=results.slice(0,10),tail=items[items.length-1];
-      return {code:0,message:'ok',data:{items,...(results.length>10?{nextCursor:tail.createdAt+':'+tail.id+':0'}:{})},requestId:id('req-')};
+      return {code:0,message:'ok',data:{items,playCategories,...(results.length>10?{nextCursor:key(tail)+':'+tail.id+':0'}:{})},requestId:id('req-')};
     }
     const avatarDb=db.profileAvatars??(db.profileAvatars={});
     const defaultWechatDb=db.defaultWechats??(db.defaultWechats={});
@@ -623,10 +656,16 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       can(s,'admin','viewer');
       data=db.products!.filter(isClubProduct).sort((a,b)=>b.createdAt-a.createdAt||a.id.localeCompare(b.id));
     }
+    else if(/^\/v1\/admin\/products\/[\w-]+\/cover$/.test(route)&&method==='GET'){
+      can(s,'admin','viewer');
+      const product=db.products!.find(p=>p.id===route.split('/')[4]&&isClubProduct(p));
+      check(product?.coverUrl,'商品封面不存在',404);
+      data=product.coverUrl;
+    }
     else if(route==='/v1/admin/products'&&method==='POST'){
       can(s,'admin');
       check(body&&typeof body==='object'&&!Array.isArray(body),'商品资料格式不正确');
-      check(Object.keys(body).every(k=>['gameId','serviceType','title','description','price','requestId'].includes(k)),'含有不支持的参数');
+      check(Object.keys(body).every(k=>['gameId','serviceType','title','description','price','requestId','playCategory','cover'].includes(k)),'含有不支持的参数');
       const {gameId,serviceType,price}=body;
       check(db.games.some(game=>game.id===gameId),'请选择有效游戏');
       check(serviceType==='hourly'||serviceType==='escort','请选择组队或护航类型');
@@ -637,15 +676,17 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       const requestId=mockText(body.requestId??'',80);
       check(title,'请填写商品名称');
       check(!requestId||/^[A-Za-z0-9_-]{8,80}$/.test(requestId),'商品保存请求号无效');
+      const category=playCategory(body.playCategory),coverUrl=mockCover(body.cover??'');
       const productId=requestId?`product_${s.userId}_${requestId}`:id('product_');
       const existing=db.products!.find(item=>item.id===productId);
       if(existing){
         check(existing.gameId===gameId&&existing.serviceType===serviceType&&existing.title===title
+          &&existing.playCategory===category&&existing.coverUrl===coverUrl
           &&existing.description===description&&existing.price===price&&existing.task===task,'该保存请求已处理，请刷新商品列表',409);
         data=existing;
       }else{
         const product:Product={id:productId,userId:null,playerId:null,sellerType:'club',sellerName:'君茂电竞',clubId:'official',
-          gameId,serviceType,title,description,price,task,active:false,createdAt:clock()};
+          gameId,serviceType,title,description,price,task,coverUrl,playCategory:category,active:false,createdAt:clock()};
         db.products!.push(product);
         audit(db,s,'新增官方商品',product.id,product.title);
         save(db);
@@ -658,8 +699,12 @@ export function createMockServer(storage: StorageAdapter,clock=()=>Date.now()) {
       check(product,'官方商品不存在',404);
       check(body&&typeof body==='object'&&!Array.isArray(body),'商品资料格式不正确');
       const fields=Object.keys(body);
-      check(fields.length>0&&fields.every(k=>['title','description','price','active'].includes(k)),'请提供支持的商品字段');
+      check(fields.length>0&&fields.every(k=>['title','description','price','active','playCategory','cover'].includes(k)),'请提供支持的商品字段');
       const next={...product},changes:string[]=[];
+      if('playCategory' in body)next.playCategory=playCategory(body.playCategory);
+      if('cover' in body)next.coverUrl=mockCover(body.cover);
+      if(next.playCategory!==product.playCategory)changes.push('玩法类目');
+      if(next.coverUrl!==product.coverUrl)changes.push('商品封面');
       for(const key of ['title','description'] as const){
         if(!(key in body))continue;
         const value=mockText(body[key],key==='title'?40:200);

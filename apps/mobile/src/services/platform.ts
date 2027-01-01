@@ -17,5 +17,5 @@ export function accountPageStyle(layout:PlatformLayout){
   return layout?{height:layout.windowHeight+'px','--club-safe-bottom':layout.safeBottom+'px'}:{};
 }
 export function accountHeaderStyle(layout:PlatformLayout){
-  return layout?{height:layout.navHeight+'px',paddingTop:layout.topPadding+'px',paddingRight:layout.rightPadding+'px'}:{};
+  return layout?{height:Math.max(layout.navHeight,layout.status+48)+'px',paddingTop:layout.status+'px',paddingRight:layout.rightPadding+'px'}:{};
 }

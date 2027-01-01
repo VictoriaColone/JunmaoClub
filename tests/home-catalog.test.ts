@@ -28,7 +28,7 @@ const touch=(clientX:number,clientY:number)=>({touches:[{clientX,clientY}],chang
 const release=(clientX:number,clientY:number)=>({touches:[],changedTouches:[{clientX,clientY}]});
 
 test('首页三个栏目按显示顺序切换，滑到两端不循环，标题栏每次只切一页',()=>{
-  assert.deepEqual(homeTabs.map(tab=>tab.label),['招募','推荐','大神']);
+  assert.deepEqual(homeTabs.map(tab=>tab.label),['精选','推荐','大神']);
   assert.deepEqual(homeTabs.map(tab=>homeIndex(tab.id)),[0,1,2]);
   assert.deepEqual(homeTabs.map(tab=>isProductFeed(tab.id)),[true,false,false]);
   let feed:HomeTab='recommended';
@@ -57,11 +57,11 @@ test('标题栏轻触、纵向滚动、斜滑、多指、取消、刷新或中�
   current=null;swipe.start(touch(220,100));current='recommended';swipe.end(release(40,100));
 });
 
-test('收藏移至个人页，首页仅保存招募筛选，切换账号后重置',()=>{
+test('收藏移至个人页，首页仅保存精选筛选，切换账号后重置',()=>{
   const filters=homeFilters();
   filters.recommended.clubIds.push('official');
   assert.deepEqual(Object.keys(filters),['recommended']);
-  assert.equal(filters.recommended.gameId,'all');
+  assert.equal(filters.recommended.gameId,'delta');
   assert.deepEqual(homeFilters().recommended.clubIds,[]);
 });
 
@@ -163,6 +163,32 @@ test('账号收藏跨会话共享，可重复设置，游客、后台及其他�
   assert.deepEqual((await other.clubFollows()).clubIds,[]);
   await second.setClubFollow(user.userId,club.id,false);
   assert.deepEqual((await first.clubFollows()).clubIds,[]);
+});
+
+test('精选商品混排两类服务，按全量玩法和有效订单份数筛选排序',async()=>{
+  const storage=new MemoryStorage();
+  const db=createMockServer(storage).read();
+  db.products=Array.from({length:12},(_,i)=>({...base,id:'featured-'+i,price:(i+1)*100,
+    serviceType:i%2?'escort':'hourly',playCategory:i===11?'技术区':'娱乐区',description:'混排测试',heat:9999}));
+  const order={...db.orders[0],clubId:'official',productId:'featured-11',paidAt:1,amount:200,
+    quantity:1,copies:97,status:'completed' as const,refundStatus:'none' as const};
+  db.orders=[order,{...order,id:'partial',copies:3,refundStatus:'refunded',refundAmount:100},
+    {...order,id:'full',refundStatus:'refunded',refundAmount:200},
+    {...order,id:'cancelled',status:'cancelled'},{...order,id:'unpaid',paidAt:undefined,status:'unpaid'},
+    {...order,id:'other',clubId:'forest'}];
+  storage.setItem(STORAGE_KEY,JSON.stringify(db));
+  const client=new ClubApi(createMockTransport(storage,0));
+  const input={clubId:'official',gameId:'delta',query:'混排测试',sort:'priceAsc' as const};
+  const first=await client.productPage(input);
+  assert.ok(first.playCategories?.includes('技术区'));
+  assert.equal(new Set(first.items.map(p=>p.serviceType)).size,2);
+  const last=await client.productPage(input,first.nextCursor);
+  assert.deepEqual(last.items.map(p=>p.price),[1100,1200]);
+  assert.deepEqual(last.items.map(p=>p.heat),[0,100]);
+  const byHeat=await client.productPage({...input,sort:'heatDesc'});
+  assert.equal(byHeat.items[0].id,'featured-11');
+  const filtered=await client.productPage({...input,playCategory:'技术区'});
+  assert.deepEqual(filtered.items.map(p=>p.id),['featured-11']);
 });
 
 test('首页按游标读取商品，查询条件和收藏状态随每一页传递',async()=>{

@@ -64,7 +64,7 @@ async function remove(){
 </script>
 <template>
   <view class="qr-field">
-    <view class="qr-icon"><UniIcons type="scan" :size="20" color="#72e2a0"/></view>
+    <view class="qr-icon"><UniIcons type="scan" :size="20" color="var(--club-success)"/></view>
     <text class="qr-title">微信收款码</text>
     <button role="button" tabindex="0" class="qr-pick" hover-class="club-pressed" :disabled="busy||encoding" @tap="choose"
       :aria-label="configured?'更换收款码':'上传收款码'">{{encoding?'处理中':configured?'更换':'上传'}}</button>
@@ -76,11 +76,11 @@ async function remove(){
 </template>
 <style scoped>
 .qr-field{display:flex;align-items:center;gap:8px;min-height:64px;padding:8px 16px;border-top:1px solid var(--club-border);border-bottom:1px solid var(--club-border);white-space:nowrap}
-.qr-icon{display:flex;flex:0 0 36px;align-items:center;justify-content:center;height:36px;margin-right:2px;border-radius:9px;background:#1e382b}
+.qr-icon{display:flex;flex:0 0 36px;align-items:center;justify-content:center;height:36px;margin-right:2px;border-radius:50%;background:var(--club-success-bg)}
 .qr-field .qr-title{margin-right:auto;font-size:13px;font-weight:500}
 .qr-field button{display:inline-flex;justify-content:center;align-items:center;min-width:44px;min-height:44px;margin:0;padding:0 6px;font-size:14px;line-height:1.35;font-weight:500;background:transparent}
-.qr-field .qr-pick{color:var(--club-purple,#c3b6ff)}
-.qr-field .qr-remove{color:var(--club-secondary,#aeb3c3)}
+.qr-field .qr-pick{color:var(--club-link)}
+.qr-field .qr-remove{color:var(--club-secondary)}
 .qr-field button::after{border:0}
 .qr-canvas{position:fixed;left:-640px;top:0;width:560px;height:560px;pointer-events:none}
 </style>

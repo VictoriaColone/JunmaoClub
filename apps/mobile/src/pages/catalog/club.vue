@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue';
 import {onHide,onLoad,onResize,onShow,onUnload} from '@dcloudio/uni-app';
-import {type ClubBanner,type Game,type Product,type ServiceType} from '@stellar/core';
+import {type ClubBanner,type Game,type Product} from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
 import HomeDirectory from '../../components/HomeDirectory.vue';
 import ClubCatalog from '../../components/ClubCatalog.vue';
@@ -23,17 +23,23 @@ import {accountServiceAvailable,api,useIdentity} from '../../store';
 useButtonKeys('.club-profile .club-control');
 const identity=useIdentity(),recruitment=useRecruitmentEntry();
 const layout=ref(getPlatformLayout()),id=ref('');
+const pageStyle=computed(()=>{
+  const metrics=layout.value;
+  if(!metrics)return {};
+  const navHeight=parseFloat(accountHeaderStyle(metrics).height!);
+  return {...accountPageStyle(metrics),'--catalog-usable-height':(metrics.windowHeight-navHeight-metrics.safeBottom-26)+'px'};
+});
 const directory=provideCatalogClubs();
 const {clubs,followed,saving,directoryFailed,status,follow}=directory;
 const club=computed(()=>clubs.value?.find(c=>c.id===id.value));
 const lockedIds=computed(()=>[id.value]);
 const saved=computed(()=>followed.value.includes(id.value));
 const initials=computed(()=>Array.from(club.value?.name||'').slice(0,2).join(''));
-const views=[{id:'members',name:'达人'},{id:'services',name:'服务'}] as const;
+const views=[{id:'services',name:'服务'},{id:'members',name:'大神'}] as const;
 const genders=[{id:'all',name:'全部性别'},{id:'male',name:'男'},{id:'female',name:'女'}] as const;
-const tab=ref<'members'|'services'>('members');
+const tab=ref<'members'|'services'>('services');
 const gender=ref<'all'|'male'|'female'>('all');
-const game=ref('all'),games=ref<Game[]>([]),type=ref<ServiceType>('hourly');
+const game=ref('all'),games=ref<Game[]>([]);
 const members=ref<InstanceType<typeof HomeDirectory>>(),catalog=ref<InstanceType<typeof ClubCatalog>>();
 const loading=ref(true),error=ref(''),pulling=ref(false),hidden=ref(isIosMini()),visible=ref(false);
 type Slide=ClubBanner & {src:string;failed:boolean};
@@ -46,11 +52,6 @@ onLoad(query=>{
   paused.value=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // #endif
 });
-function chooseService(){
-  const options=club.value?.offers?.filter(item=>game.value==='all'||item.gameId===game.value);
-  if(options?.length&&!options.some(o=>o.serviceType===type.value))type.value=options[0].serviceType;
-}
-watch([club,game],chooseService);
 watch([tab,game,gender],()=>stopVoice());
 async function loadCover(item:Slide){
   item.failed=false;
@@ -81,6 +82,7 @@ async function load(refresh=false){
     ]);
     if(ticket!==revision)return;
     games.value=list;
+    if(game.value!=='all'&&!list.some(g=>g.id===game.value))game.value='all';
     registerGames(list);
     hidden.value=reservationOnly(settings);
     showBanners(promos);
@@ -121,7 +123,7 @@ async function book(product:Product){
 </script>
 
 <template>
-  <view class="account-subpage club-profile" :style="accountPageStyle(layout)">
+  <view class="account-subpage club-profile" :style="pageStyle">
     <view class="account-subpage-nav" :style="accountHeaderStyle(layout)">
       <button class="account-subpage-back club-control" hover-class="club-pressed" role="button" tabindex="0" aria-label="返回上一页" @tap="backToParent()">
         <UniIcons type="arrow-left" :size="22" color="currentColor"/>
@@ -129,7 +131,7 @@ async function book(product:Product){
       <view class="account-subpage-title">俱乐部主页</view>
     </view>
     <scroll-view class="account-subpage-scroll" scroll-y :show-scrollbar="false" :lower-threshold="275"
-      refresher-enabled :refresher-triggered="pulling" refresher-background="#191d26" refresher-default-style="white"
+      refresher-enabled :refresher-triggered="pulling" refresher-background="#f1f5f4" refresher-default-style="black"
       @refresherrefresh="refresh" @scrolltolower="more">
       <view v-if="error||directoryFailed||invalid" class="club-state" role="alert">
         {{error||(directoryFailed?'加载俱乐部失败':'俱乐部不存在或暂停营业')}}
@@ -169,34 +171,44 @@ async function book(product:Product){
           </button>
         </view>
         <view class="club-facts">
-          <text>达人 <text class="number">{{club.memberCount??0}}</text></text>
+          <text>大神 <text class="number">{{club.memberCount??0}}</text></text>
           <view class="divider"/>
           <text>收藏 <text class="number">{{club.favoriteCount??0}}</text></text>
         </view>
-        <view class="club-switch" role="group" aria-label="俱乐部内容">
-          <button v-for="view in views" :key="view.id" class="club-control tab" :class="{current:tab===view.id}"
-            role="button" tabindex="0" :aria-pressed="tab===view.id" hover-class="club-pressed" @tap="tab=view.id">{{view.name}}</button>
-          <view v-if="tab==='members'" class="gender" role="group" aria-label="按性别筛选">
-            <button v-for="option in genders" :key="option.id" class="club-control gender-choice" role="button" tabindex="0"
-              :class="[{chosen:gender===option.id},'filter-'+option.id]" :aria-label="option.name" :aria-pressed="gender===option.id"
-              hover-class="club-pressed" @tap="gender=option.id">
-              <view class="gender-icon" :class="option.id" aria-hidden="true"/>
-            </button>
+        <view :class="{'member-browser':tab==='members'}">
+          <view class="club-filters" :class="{'member-filters':tab==='members'}">
+            <view class="club-switch" role="group" aria-label="俱乐部内容">
+              <button v-for="view in views" :key="view.id" class="club-control tab" :class="{current:tab===view.id}"
+                role="button" tabindex="0" :aria-pressed="tab===view.id" hover-class="club-pressed" @tap="tab=view.id">{{view.name}}</button>
+              <view v-if="tab==='members'" class="gender" role="group" aria-label="按性别筛选">
+                <button v-for="option in genders" :key="option.id" class="club-control gender-choice" role="button" tabindex="0"
+                  :class="[{chosen:gender===option.id},'filter-'+option.id]" :aria-label="option.name" :aria-pressed="gender===option.id"
+                  hover-class="club-pressed" @tap="gender=option.id">
+                  <view class="gender-icon" :class="option.id" aria-hidden="true"/>
+                </button>
+              </view>
+            </view>
+            <scroll-view v-if="tab==='members'||!hidden" class="game-strip" scroll-x :show-scrollbar="false">
+              <view class="game-row" role="group" aria-label="选择游戏">
+                <button class="club-control game" :class="{active:game==='all'}" hover-class="club-pressed" role="button" tabindex="0"
+                  :aria-pressed="game==='all'" @tap="game='all'">
+                  <view class="game-art"><view class="game-all" aria-hidden="true"><view/><view/><view/><view/></view></view>
+                  <text>全部游戏</text>
+                </button>
+                <button v-for="g in games" :key="g.id" class="club-control game" :class="{active:game===g.id}" hover-class="club-pressed" role="button"
+                  tabindex="0" :aria-pressed="game===g.id" @tap="game=g.id">
+                  <view class="game-art"><GameIcon :game-id="g.id" :icon-url="g.iconUrl" :size="32"/></view>
+                  <text>{{g.name}}</text>
+                </button>
+              </view>
+            </scroll-view>
           </view>
+          <HomeDirectory v-if="tab==='members'" ref="members" tab="members" :club-id="club.id" :games="games" :reservation-only="hidden"
+            :gender="gender==='all'?undefined:gender" :game-id="game==='all'?undefined:game"/>
+          <ReservationNotice v-else-if="hidden"/>
+          <ClubCatalog v-else ref="catalog" feed="club" :club-ids="lockedIds" :games="games" :game-id="game"
+            search="" @reset="game='all'" @book="book"/>
         </view>
-        <scroll-view v-if="tab==='members'||!hidden" class="game-strip" scroll-x :show-scrollbar="false">
-          <view class="game-row" role="group" aria-label="选择游戏">
-            <button class="club-control game" :class="{active:game==='all'}" hover-class="club-pressed" role="button" tabindex="0"
-              :aria-pressed="game==='all'" @tap="game='all'">全部游戏</button>
-            <button v-for="g in games" :key="g.id" class="club-control game" :class="{active:game===g.id}" hover-class="club-pressed" role="button"
-              tabindex="0" :aria-pressed="game===g.id" @tap="game=g.id"><GameIcon :game-id="g.id" :icon-url="g.iconUrl" :size="17"/>{{g.name}}</button>
-          </view>
-        </scroll-view>
-        <HomeDirectory v-if="tab==='members'" ref="members" tab="members" :club-id="club.id" :games="games" :reservation-only="hidden"
-          :gender="gender==='all'?undefined:gender" :game-id="game==='all'?undefined:game"/>
-        <ReservationNotice v-else-if="hidden"/>
-        <ClubCatalog v-else ref="catalog" feed="club" :club-ids="lockedIds" :games="games" :game-id="game" :service-type="type"
-          search="" @service="type=$event" @reset="game='all'" @book="book"/>
       </view>
     </scroll-view>
   </view>
@@ -204,13 +216,20 @@ async function book(product:Product){
 
 <style scoped lang="scss">
 @use "../../styles/account-layout";
+@use "../../styles/materials";
 @use "../../styles/favorite-mark";
-.club-content {padding:14px 16px calc(36px + var(--club-safe-bottom,env(safe-area-inset-bottom,0px)));background:linear-gradient(160deg,rgba(176,150,255,.095),transparent 320px);}
+.club-profile {
+  --catalog-usable-height:calc(100vh - 86px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  --catalog-usable-height:calc(100dvh - 86px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+}
+.club-content {padding-top:14px;}
+.member-browser {min-height:var(--catalog-usable-height);}
 .club-control {display:flex;align-items:center;justify-content:center;gap:5px;margin:0;padding:0;min-height:44px;min-width:44px;color:var(--club-text);background:transparent;border:0;font-size:14px;line-height:1.3;}
+.club-control.account-subpage-back {@include materials.round-control;}
 .club-control:focus-visible {outline:2px solid var(--club-primary);outline-offset:-2px;}
 .club-state {padding:66px 20px;color:var(--club-secondary);text-align:center;font-size:14px;}
 .club-state .club-control {margin:8px auto;color:var(--club-primary);}
-.promos {position:relative;overflow:hidden;margin-bottom:18px;border-radius:14px;background:var(--club-surface);}
+.promos {position:relative;overflow:hidden;margin-bottom:18px;border-radius:var(--club-radius);background:var(--club-surface);}
 .carousel {width:100%;height:clamp(72px,22.8vw,112px);}
 .slide,.poster {display:block;width:100%;height:100%;border-radius:0;}
 .banner-retry {color:var(--club-secondary);font-size:13px;}
@@ -220,36 +239,45 @@ async function book(product:Product){
 @media(prefers-reduced-motion:reduce){.dot{transition:none;}}
 .club-header,.club-switch,.club-no,.club-facts,.gender,.game-row {display:flex;align-items:center;}
 .club-header {gap:12px;padding-top:4px;}
-.emblem {display:flex;align-items:center;justify-content:center;flex:0 0 58px;height:58px;border-radius:16px;border:1px solid var(--club-border);background:linear-gradient(145deg,#493c69,#242334);overflow:hidden;color:#decfff;font-size:21px;font-weight:700;}
+.emblem {display:flex;align-items:center;justify-content:center;flex:0 0 62px;height:62px;border-radius:19px;background:var(--club-tint);overflow:hidden;color:var(--club-primary);font-size:21px;font-weight:700;}
 .club-copy {min-width:0;flex:1;}
-.club-name {font-size:20px;font-weight:750;line-height:1.35;overflow-wrap:anywhere;}
+.club-name {font-size:22px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;}
 .club-no {margin-top:6px;gap:8px;font-size:12px;color:var(--club-secondary);letter-spacing:.3px;}
-.official {padding:1px 6px;font-size:11px;color:var(--club-primary);background:var(--club-green-bg);border-radius:5px;}
-.favorite {flex:none;width:44px;height:44px;margin-right:-7px;}
+.official {padding:1px 6px;font-size:11px;color:var(--club-primary);background:var(--club-tint);border-radius:5px;}
+.favorite {flex:none;width:44px;height:44px;border-radius:50%;background:var(--club-surface);box-shadow:var(--club-elevation);}
 .favorite .favorite-mark {width:21px;height:21px;}
 .club-facts {padding:15px 0 16px;gap:16px;color:var(--club-secondary);font-size:13px;}
 .number {margin-left:4px;color:var(--club-text);font-size:16px;font-weight:650;}
 .divider {width:1px;height:12px;background:var(--club-border);}
-.club-switch {gap:16px;border-top:1px solid var(--club-border);padding-top:6px;}
-.tab {position:relative;min-height:48px;font-size:17px;color:var(--club-secondary);font-weight:600;}
-.tab.current {font-size:19px;color:var(--club-text);font-weight:750;}
-.tab.current::before {content:'';position:absolute;bottom:1px;width:21px;height:3px;background:var(--club-primary);border-radius:3px;}
+.club-filters {padding-bottom:15px;}
+.member-filters {
+  position:sticky;top:0;z-index:5;background:var(--club-bg);
+  margin-inline:calc(-1 * var(--club-gutter));padding-inline:var(--club-gutter);
+}
+.club-switch {gap:4px;border-top:1px solid var(--club-border);padding:14px 0 4px;flex-wrap:wrap;}
+.tab {padding:0 12px;font-size:15px;color:var(--club-secondary);font-weight:600;border-radius:var(--club-pill);}
+.tab.current {@include materials.selected;}
 .gender {margin-left:auto;gap:1px;}
 .gender-choice {position:relative;width:44px;height:44px;}
-.gender-choice.chosen::before {content:'';position:absolute;width:32px;height:32px;border-radius:11px;background:var(--club-green-bg);}
+.gender-choice.chosen::before {content:'';position:absolute;width:32px;height:32px;border-radius:var(--club-pill);background:var(--club-tint);}
 .gender-icon {width:20px;height:20px;background:center / contain no-repeat;position:relative;}
 @mixin filter-icon($color,$path) {
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23#{$color}' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E#{$path}%3C/svg%3E");
 }
 $group:"%3Ccircle cx='9' cy='8' r='3.5'/%3E%3Cpath d='M2.5 19.5a6.5 5.3 0 0 1 13 0M15 4.8a3.5 3.5 0 0 1 0 6.5M17.6 14.8q4 1 4 4.7'/%3E";
-.gender-icon.all {@include filter-icon("b4bac8",$group);}
-.chosen .gender-icon.all {@include filter-icon("d9fd88",$group);}
-.gender-icon.male {@include filter-icon("88caff","%3Ccircle cx='9.6' cy='14.4' r='6.4'/%3E%3Cpath d='M14.2 9.8 21 3m-6 0h6v6'/%3E");}
-.gender-icon.female {@include filter-icon("ff9bb5","%3Ccircle cx='12' cy='8.6' r='6.1'/%3E%3Cpath d='M12 15v7M8.4 18.6h7.2'/%3E");}
+.gender-icon.all {@include filter-icon("465c56",$group);}
+.chosen .gender-icon.all {@include filter-icon("00675d",$group);}
+.gender-icon.male {@include filter-icon("245664","%3Ccircle cx='9.6' cy='14.4' r='6.4'/%3E%3Cpath d='M14.2 9.8 21 3m-6 0h6v6'/%3E");}
+.gender-icon.female {@include filter-icon("a32149","%3Ccircle cx='12' cy='8.6' r='6.1'/%3E%3Cpath d='M12 15v7M8.4 18.6h7.2'/%3E");}
 .gender-choice.chosen.filter-male::before {background:#83bcff21;}
 .gender-choice.chosen.filter-female::before {background:#ff96af21;}
-.game-strip {display:block;width:100%;margin:14px 0 20px;}
-.game-row {display:inline-flex;gap:8px;white-space:nowrap;}
-.game {flex:none;padding:0 11px;border-radius:11px;color:var(--club-secondary);background:var(--club-surface);border:1px solid var(--club-border);font-size:13px;}
-.game.active {border-color:var(--club-primary);color:var(--club-primary);background:var(--club-green-bg);}
+.game-strip {display:block;width:100%;margin-top:12px;}
+.game-row {display:inline-flex;min-width:100%;gap:8px;white-space:nowrap;}
+.game {flex:1 0 auto;flex-direction:column;min-width:clamp(65px,19vw,90px);padding:3px;gap:6px;font-size:13px;color:var(--club-secondary);}
+.game.active {color:var(--club-primary);font-weight:650;}
+.game-art {display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:15px;background:var(--club-surface);}
+.active .game-art {box-shadow:inset 0 0 0 2px currentColor;}
+.game-all {display:grid;grid-template-columns:9px 9px;gap:3px;}
+.game-all > view {height:9px;border:1.5px solid currentColor;border-radius:3px;}
+.game-all > view:last-child {background:currentColor;}
 </style>

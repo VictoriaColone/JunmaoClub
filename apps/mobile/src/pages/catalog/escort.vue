@@ -152,30 +152,31 @@ async function book() {
 
 <style scoped lang="scss">
 @use "../../styles/account-layout";
+@use "../../styles/materials";
 .escort-body { display:grid; gap:14px; }
-.escort-card { padding:18px; border:1px solid var(--club-border); border-radius:var(--club-radius); background:var(--club-surface); }
-.profile-head { display:flex; gap:14px; align-items:center; --escort-avatar-size:62px; --escort-avatar-font:27px; }
+.escort-card { padding:18px; border-radius:var(--club-radius); background:var(--club-surface); }
+.profile-head { display:flex; gap:14px; align-items:center; --escort-avatar-size:72px; --escort-avatar-font:27px; }
 .profile-heading,.product-text { flex:1; min-width:0; }
 .profile-name { overflow-wrap:anywhere; font-size:22px; font-weight:720; }
 .profile-status,.profile-qualification,.state,.footer-note,.product-text>text:last-child { color:var(--club-secondary); }
 .profile-status,.profile-qualification,.footer-note { font-size:13px; line-height:1.6; }
-.profile-status.ready,.product-price { color:var(--club-primary); }
+.profile-status.ready { color:var(--club-success); }
 .profile-qualification { margin-top:15px; }
 .profile-voice { margin-top:14px; }
 .bio { margin-top:12px; padding-top:12px; border-top:1px solid var(--club-border); line-height:1.65; overflow-wrap:anywhere; white-space:pre-wrap; }
 .section-title { margin-bottom:10px; font-size:16px; font-weight:700; }
-.product-row { display:flex; align-items:center; gap:8px; width:100%; min-height:56px; padding:10px; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); text-align:left; }
+.product-row { display:flex; align-items:center; gap:8px; width:100%; min-height:62px; padding:12px; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); text-align:left; }
 .product-row + .product-row { margin-top:8px; }
-.product-row.chosen { border-color:var(--club-primary); background:var(--club-green-bg); }
+.product-row.chosen { border-color:var(--club-primary); background:var(--club-tint); }
 .product-text>text { display:block; overflow-wrap:anywhere; }
 .product-title,.product-price { font-size:15px; font-weight:650; }
-.product-price { white-space:nowrap; }
+.product-price { max-width:44%; overflow-wrap:anywhere; text-align:right; font-variant-numeric:tabular-nums; }
 .product-price text,.product-text>text:last-child { font-size:12px; font-weight:400; }
 .radio { width:16px; height:16px; border:1px solid var(--club-secondary); border-radius:50%; flex:none; }
 .radio.selected { border:5px solid var(--club-primary); }
-.escort-footer { padding:10px 18px calc(12px + var(--club-safe-bottom,env(safe-area-inset-bottom,0px))); border-top:1px solid var(--club-border); background:var(--club-surface); }
+.escort-footer { @include materials.action-bar; }
 .footer-note { display:block; margin-bottom:6px; }
-.invite { display:flex; align-items:center; justify-content:center; width:100%; min-height:46px; background:var(--club-primary); color:var(--club-bg); font-weight:700; border-radius:var(--club-radius-sm); }
+.invite { display:flex; align-items:center; justify-content:center; width:100%; min-height:48px; background:var(--club-primary); color:var(--club-bg); font-size:15px; font-weight:650; border-radius:var(--club-pill); }
 .retry { display:block; min-height:44px; padding:0 8px; color:var(--club-primary); }
 .escort-detail button:focus-visible { outline:2px solid var(--club-primary); outline-offset:2px; }
 </style>

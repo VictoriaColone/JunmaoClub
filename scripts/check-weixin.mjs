@@ -18,11 +18,16 @@ const entry = 'pages/index/index';
 const accountPages = ['orders','profile','connections','fans','favorites','wallet','identity','security','wechat-pay','coin-payment','coin-recharge','wallet-withdrawals','wallet-entries'];
 assert.equal(app.pages[0],entry,'首页需为默认启动页');
 // The native page container can show through before the first frame of WXSS.
+// Use the configured theme rather than the color of a previous release.
+const pagesSource=readFileSync(path.resolve('apps/mobile/src/pages.json'),'utf8').replace(/^[ \t]*\/\/.*$/gm,'');
+const pageBackground=JSON.parse(pagesSource).globalStyle.backgroundColor;
+assert.match(pageBackground,/^#[\da-f]{6}$/i,'请在 pages.json 中指定有效的全局页面背景色');
+assert.equal(app.window.backgroundColor,pageBackground,'小程序背景色与源码中的当前主题不一致');
 for(const page of app.pages){
   const config=JSON.parse(readFileSync(path.join(root,page+'.json'),'utf8'));
-  assert.equal(config.backgroundColorContent,'#101218',page+' 需指定深色页面容器背景');
+  assert.equal(config.backgroundColorContent,pageBackground,page+' 原生容器与当前主题背景不一致');
   for(const key of ['backgroundColor','navigationBarBackgroundColor','backgroundColorTop','backgroundColorBottom']){
-    assert.equal(config[key]??app.window[key],'#101218',page+' 转场底色不一致 '+key);
+    assert.equal(config[key]??app.window[key],pageBackground,page+' 转场底色不一致 '+key);
   }
 }
 assert.ok(!app.pages.includes('pages/account/products'),'小程序不应注册个人商品页面');

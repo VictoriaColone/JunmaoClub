@@ -228,7 +228,7 @@ class ServerIntegrationTest {
 
     @Test void adminCreatesUnlistedOfficialProductsAndCanPublishThem() throws Exception {
         String list="/v1/admin/products";
-        var escort=map("gameId","lol","serviceType","escort","title","测试新增护航","description","使用独立的商品说明",
+        var escort=map("gameId","lol","serviceType","escort","playCategory","娱乐陪玩区","title","测试新增护航","description","使用独立的商品说明",
                 "price",18000,"requestId",unique());
         assertEquals(401,request("POST",list,escort,Map.of()).statusCode());
         assertEquals(403,request("POST",list,escort,bearer(user())).statusCode());
@@ -239,11 +239,20 @@ class ServerIntegrationTest {
         var login=request("POST","/v1/auth/staff/login",map("username",staffAccount("admin"),"password",PASSWORD),Map.of());
         var headers=cookieHeaders(login,true);
         assertEquals(403,request("POST",list,escort,cookieHeaders(login,false)).statusCode());
-        assertEquals(400,request("POST",list,map("gameId","lol","serviceType","escort","title","禁止伪造归属","clubId","other","price",18000),headers).statusCode());
-        assertEquals(400,request("POST",list,map("gameId","lol","serviceType","hourly","title","附有任务的组队","price",18000,"task","多余任务"),headers).statusCode());
+        assertEquals(400,request("POST",list,map("playCategory","技术陪玩区","gameId","lol","serviceType","escort","title","禁止伪造归属","clubId","other","price",18000),headers).statusCode());
+        assertEquals(400,request("POST",list,map("playCategory","技术陪玩区","gameId","lol","serviceType","hourly","title","附有任务的组队","price",18000,"task","多余任务"),headers).statusCode());
         for(int invalidPrice:List.of(0,18001,100100)){
-            assertEquals(400,request("POST",list,map("gameId","lol","serviceType","hourly","title","无效单价","price",invalidPrice),headers).statusCode());
+            assertEquals(400,request("POST",list,map("playCategory","技术陪玩区","gameId","lol","serviceType","hourly","title","无效单价","price",invalidPrice),headers).statusCode());
         }
+        var missing=new HashMap<>(escort);
+        missing.remove("playCategory");
+        assertEquals(400,request("POST",list,missing,headers).statusCode());
+        var output=new java.io.ByteArrayOutputStream();
+        assertTrue(javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(32,32,1),"JPEG",output));
+        escort.put("cover","data:image/jpeg;base64,"+Base64.getEncoder().encodeToString(output.toByteArray()));
+        var fabricated=new HashMap<>(escort);
+        fabricated.put("heat",129);
+        assertEquals(400,request("POST",list,fabricated,headers).statusCode());
         var created=request("POST",list,escort,headers);
         assertEquals(200,created.statusCode());
         var product=data(created);
@@ -255,6 +264,17 @@ class ServerIntegrationTest {
         assertEquals("escort",product.path("serviceType").asText());
         assertFalse(product.has("task"));
         assertEquals(18000,product.path("price").asInt());
+        assertEquals("娱乐陪玩区",product.required("playCategory").asText());
+        assertFalse(product.has("coverKey"));
+        String cover=product.required("coverUrl").asText();
+        assertEquals(404,request("GET",cover,null,Map.of()).statusCode());
+        var preview=request("GET",cover.replace("/catalog/","/admin/"),null,headers);
+        assertEquals(200,preview.statusCode(),preview.body());
+        assertTrue(data(preview).asText().startsWith("data:image/jpeg;base64,"));
+        for(var invalid:List.of(map("playCategory"," "),map("playCategory","全部"),map("playCategory","代练"),
+                map("heat",120),map("heat",1.5),map("cover","https://example.org/test.jpg"))){
+            assertEquals(400,request("PATCH",list+"/"+id,invalid,headers).statusCode());
+        }
         assertEquals(id,data(request("POST",list,escort,headers)).path("id").asText());
         var conflicting=new HashMap<>(escort);
         conflicting.put("price",18500);
@@ -265,10 +285,14 @@ class ServerIntegrationTest {
         try{
             assertEquals(200,request("PATCH",list+"/"+id,map("active",true),headers).statusCode());
             assertTrue(data(request("GET","/v1/products",null,Map.of())).toString().contains(id));
+            assertEquals("image/jpeg",request("GET",cover,null,Map.of()).headers().firstValue("Content-Type").orElse(""));
+            var changed=data(request("PATCH",list+"/"+id,map("playCategory","新玩法","cover",""),headers));
+            assertEquals("新玩法",changed.path("playCategory").asText());
+            assertEquals(404,request("GET",cover,null,Map.of()).statusCode());
         }finally{
             assertEquals(200,request("PATCH",list+"/"+id,map("active",false),headers).statusCode());
         }
-        var hourly=request("POST",list,map("gameId","lol","serviceType","hourly","title","测试新增组队","price",100),headers);
+        var hourly=request("POST",list,map("playCategory","技术陪玩区","gameId","lol","serviceType","hourly","title","测试新增组队","price",100),headers);
         assertEquals(200,hourly.statusCode());
         assertFalse(data(hourly).has("task"));
     }
@@ -1611,6 +1635,71 @@ class ServerIntegrationTest {
         }
     }
 
+    @Test void mixedCatalogUsesAllPagesForCategoriesAndStableNumericSorts() throws Exception {
+        String key=unique().substring(0,12), path="/v1/catalog/products?clubId=official&gameId=delta&query="+key;
+        var buyer=rawUser().actor.id();
+        try {
+            for(int i=0;i<14;i++){
+                var p=new Product();
+                p.id=key+String.format(Locale.ROOT,"%02d",i);
+                p.sellerName="君茂电竞";p.gameId="delta";p.title="活动";p.description=key;
+                p.serviceType=i%2==0?"hourly":"escort";
+                p.playCategory=i==13?key:"娱乐";
+                p.price=100+i/3*100;p.active=true;p.createdAt=i;
+                profiles.insertProduct(p);
+            }
+            // The last product by price has two valid orders for 97 and 3 copies. Hours never increase heat.
+            record Purchase(String product,String type,int hours,int copies,String status,int refund) {}
+            var purchases=List.of(
+                new Purchase("13","escort",1,97,"completed",0),
+                new Purchase("13","escort",1,3,"completed",500),
+                new Purchase("13","escort",1,2,"unpaid",0),
+                new Purchase("13","escort",1,2,"cancelled",0),
+                new Purchase("13","escort",1,2,"completed",1000),
+                new Purchase("00","hourly",3,1,"completed",0));
+            int serial=0;
+            for(var purchase:purchases){
+                jdbc.update("""
+                    INSERT INTO club_order(id,club_id,product_id,boss_id,boss_name,game_id,game_name,region,
+                        service_type,task,unit_price,quantity,copies,amount,commission_bps,earnings,status,
+                        refund_status,refund_amount,note,created_at,expires_at,paid_at)
+                    VALUES(?, 'official', ?, ?, '会员', 'delta','三角洲','国服',?,'',500,?,?,?,
+                        2000,400,?,?,?,'',1,2,?)
+                    """,key+"o"+serial++,key+purchase.product(),buyer,purchase.type(),
+                        purchase.hours(),purchase.copies(),500*purchase.hours()*purchase.copies(),purchase.status(),
+                        purchase.refund()>0?"refunded":"none",purchase.refund(),"unpaid".equals(purchase.status())?null:1L);
+            }
+            var hot=data(request("GET",path+"&sort=heatDesc",null,Map.of()));
+            assertEquals(key+"13",hot.at("/items/0/id").asText());
+            assertEquals(100,hot.at("/items/0/heat").asInt(-1));
+            assertEquals(1,hot.at("/items/1/heat").asInt(-1));
+            assertEquals(0,hot.at("/items/2/heat").asInt(-1));
+            assertEquals(400,request("GET",path+"&sort=random",null,Map.of()).statusCode());
+            for(String sort:List.of("priceAsc","priceDesc","heatAsc","heatDesc")){
+                var first=data(request("GET",path+"&sort="+sort,null,Map.of()));
+                assertTrue(first.required("playCategories").toString().contains(key));
+                assertEquals(10,first.required("items").size());
+                var next=data(request("GET",path+"&sort="+sort+"&cursor="+first.required("nextCursor").asText(),null,Map.of()));
+                assertEquals(4,next.required("items").size());
+                Set<String> ids=new HashSet<>(),types=new HashSet<>();
+                Integer last=null;
+                for(var page:List.of(first,next))for(var item:page.required("items")){
+                    ids.add(item.path("id").asText());types.add(item.path("serviceType").asText());
+                    int value=item.required(sort.startsWith("price")?"price":"heat").asInt();
+                    if(last!=null)assertTrue(sort.endsWith("Asc")?value>=last:value<=last);
+                    last=value;
+                }
+                assertEquals(14,ids.size());assertEquals(2,types.size());
+            }
+            var only=data(request("GET",path+"&playCategory="+key,null,Map.of()));
+            assertEquals(1,only.required("items").size());
+            assertEquals(key+"13",only.at("/items/0/id").asText());
+        }finally{
+            jdbc.update("DELETE FROM club_order WHERE boss_id=? AND id LIKE ?",buyer,key+"o%");
+            jdbc.update("DELETE FROM product WHERE description=?",key);
+        }
+    }
+
     @Test void productCursorIsStableAcrossNewArrivalsAndHiddenRows() throws Exception {
         var buyer=rawUser();
         var key=unique();
@@ -1966,7 +2055,7 @@ class ServerIntegrationTest {
         assertEquals(409,assertThrows(ApiException.class,()->catalog.updateProfile(manager,pid,map("commissionBps",8801))).status);
         assertEquals(409,assertThrows(ApiException.class,()->clubs.change(operator,clubId,map("expectedPlatformBps",1200,"platformBps",1201))).status);
         catalog.updateProfile(manager,pid,map("commissionBps",0));
-        var product=catalog.createProduct(manager,map("gameId","delta","serviceType","escort","title","独立抽佣服务","price",10000));
+        var product=catalog.createProduct(manager,map("playCategory","团队协作","gameId","delta","serviceType","escort","title","独立抽佣服务","price",10000));
         catalog.updateProduct(manager,product.id,map("active",true));
         var input=map("productId",product.id,"gameId","delta","serviceType","escort","region","国服","contactPhone",buyer.phone,"quantity",1);
         var created=orders.create(webActor(buyer.actor),input,unique());
@@ -2005,7 +2094,7 @@ class ServerIntegrationTest {
         catalog.review(manager,(String)application.get("id"),map("status","approved","score",90));
         catalog.updateProfile(manager,member.actor.playerId(),map("available",true));
         assertEquals(2400,profiles.certificate(member.actor.playerId(),clubId,"escort","delta").commissionBps);
-        var item=catalog.createProduct(manager,map("gameId","delta","serviceType","escort","title","俱乐部服务","price",10000));
+        var item=catalog.createProduct(manager,map("playCategory","团队协作","gameId","delta","serviceType","escort","title","俱乐部服务","price",10000));
         catalog.updateProduct(manager,item.id,map("active",true));
         var buyer=user();
         String oid=(String)orders.create(webActor(buyer.actor),map("productId",item.id,"gameId","delta","serviceType","escort","region","国服","contactPhone",buyer.phone,"quantity",1),unique()).get("id");
@@ -2290,10 +2379,10 @@ class ServerIntegrationTest {
     }
 
     @Test void publicServicesRejectBoostingWithoutBlockingProhibitionNotices() {
-        String id=(String)catalog.createProduct(operator,map("gameId","delta","serviceType","hourly","title","组队体验","description","严禁代练、代打","price",500)).id;
+        String id=(String)catalog.createProduct(operator,map("playCategory","团队协作","gameId","delta","serviceType","hourly","title","组队体验","description","严禁代练、代打","price",500)).id;
         for(String text:List.of("接代练","账号代 打","招募打手","代-打上分")){
             assertEquals(400,assertThrows(ApiException.class,()->catalog.updateProduct(operator,id,map("description",text))).status);
-            assertEquals(400,assertThrows(ApiException.class,()->catalog.createProduct(operator,map("gameId","delta","serviceType","hourly","title",text,"price",500))).status);
+            assertEquals(400,assertThrows(ApiException.class,()->catalog.createProduct(operator,map("playCategory","团队协作","gameId","delta","serviceType","hourly","title",text,"price",500))).status);
         }
         assertEquals("严禁代练、代打",profiles.lockProduct(id).description);
     }
@@ -2335,7 +2424,7 @@ class ServerIntegrationTest {
         assertTrue(profile.path("available").asBoolean()&&profile.path("hourly").asBoolean()&&profile.path("escort").asBoolean());
         assertEquals(account.clubNo,profile.path("clubNo").asText());
         assertFalse(profile.has("phone")||profile.has("userId"));
-        var item=catalog.createProduct(manager,map("gameId","delta","title","报表服务","price",10000,"serviceType","escort"));
+        var item=catalog.createProduct(manager,map("playCategory","团队协作","gameId","delta","title","报表服务","price",10000,"serviceType","escort"));
         catalog.updateProduct(manager,item.id,map("active",true));
         var buyer=user();
         var input=map("productId",item.id,"gameId","delta","region","国服","quantity",1,"serviceType","escort","contactPhone",buyer.phone);
@@ -2427,7 +2516,7 @@ class ServerIntegrationTest {
         assertTrue(wallets.list(manager).isEmpty());
         assertTrue(catalog.adminProducts(manager).isEmpty());
         assertThrows(ApiException.class,()->catalog.updateProduct(manager,"club-escort-delta",map("active",false)));
-        var item=catalog.createProduct(manager,map("gameId","delta","title","护航体验","price",1200,"serviceType","escort"));
+        var item=catalog.createProduct(manager,map("playCategory","团队协作","gameId","delta","title","护航体验","price",1200,"serviceType","escort"));
         assertEquals(id,item.clubId);
         assertEquals("",item.task);
         assertTrue(item.checkoutEnabled);
@@ -3169,7 +3258,7 @@ class ServerIntegrationTest {
         catalog.review(manager,(String)application.get("id"),map("status","assessment"));
         catalog.review(manager,(String)application.get("id"),map("status","approved","score",90));
         catalog.updateProfile(manager,member.actor.playerId(),map("available",true));
-        var item=catalog.createProduct(manager,map("gameId","delta","serviceType","escort","title","俱乐部金币服务","price",10000));
+        var item=catalog.createProduct(manager,map("playCategory","团队协作","gameId","delta","serviceType","escort","title","俱乐部金币服务","price",10000));
         catalog.updateProduct(manager,item.id,map("active",true));
         String oid=(String)orders.create(buyer.actor,map("productId",item.id,"gameId","delta","serviceType","escort","region","国服","contactPhone",buyer.phone,"quantity",1),unique()).get("id");
         var payment=insertVirtualAttempt(orderDb.order(oid),"unknown");

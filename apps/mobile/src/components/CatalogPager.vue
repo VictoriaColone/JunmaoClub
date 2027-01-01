@@ -54,6 +54,14 @@ function changed(event:{detail:{current:number;source?:string}}){
 function patch(tab:HomeTab,value:Partial<CatalogFilters>){
   if(isProductFeed(tab))emit('filters',{...props.filters,[tab]:{...props.filters[tab],...value}});
 }
+// Use the platform's current game list, including when the initial game was retired.
+watch(()=>props.games,games=>{
+  const id=props.filters.recommended.gameId;
+  if(games.length&&id!=='all'&&!games.some(g=>g.id===id)){
+    const delta=id==='delta'?games.find(g=>g.name.startsWith('三角洲')):undefined;
+    patch('recommended',{gameId:delta?.id||'all'});
+  }
+},{immediate:true});
 const positions:Partial<Record<HomeTab,number>>={};
 const scrollTops=reactive<Partial<Record<HomeTab,number>>>({});
 function track(tab:HomeTab,event:{detail:{scrollTop:number}}){positions[tab]=event.detail.scrollTop;}
@@ -86,18 +94,18 @@ defineExpose({
       <scroll-view class="page-scroll club-scroll catalog-scroll" :class="{'is-current':feed===item.id}"
         scroll-y :scroll-top="scrollTops[item.id]||0" :show-scrollbar="false" :lower-threshold="310"
         :refresher-enabled="refreshable" :refresher-threshold="pullThreshold" :refresher-triggered="refreshing&&feed===item.id"
-        refresher-background="#191d26" refresher-default-style="white"
+        refresher-background="#f1f5f4" refresher-default-style="black"
         @scroll="track(item.id,$event)" @scrolltolower="more(item.id)"
         @refresherrefresh="feed===item.id&&emit('refresh')">
         <view v-if="error" class="error-box">{{error}}<button hover-class="club-pressed" @tap="emit('retry')">重新加载</button></view>
         <view v-if="ready[item.id]" class="club-page-content catalog-content" :inert="item.id!==feed?true:undefined">
           <ClubCatalog v-if="isProductFeed(item.id)" ref="catalogs" :feed="item.id"
             :games="games" :reservation-only="reservationOnly" :icp-beian="icpBeian"
-            :service-type="filters[item.id].serviceType" :game-id="filters[item.id].gameId"
+            :game-id="filters[item.id].gameId"
             :search="filters[item.id].search" :club-ids="filters[item.id].clubIds"
             @clubs="patch(item.id,{clubIds:$event})" @game="patch(item.id,{gameId:$event})"
-            @service="patch(item.id,{serviceType:$event})" @search="patch(item.id,{search:$event})"
-            @reset="patch(item.id,{...emptyFilters(),serviceType:filters[item.id].serviceType})"
+            @search="patch(item.id,{search:$event})"
+            @reset="patch(item.id,emptyFilters())"
             @book="emit('book',$event)"/>
           <HomeDirectory v-else ref="directories" :tab="item.id" :games="games" :reservation-only="reservationOnly"/>
         </view>
@@ -112,7 +120,7 @@ defineExpose({
 /* #endif */
 .catalog-pager,.catalog-scroll.page-scroll {display:block;width:100%;height:100%;min-height:0;}
 .catalog-scroll.page-scroll {flex:none;}
-.catalog-content {padding:18px 18px 22px;}
+.catalog-content {padding:12px var(--club-gutter) var(--club-dock-inset);}
 </style>
 
 <!-- #ifdef MP-WEIXIN -->

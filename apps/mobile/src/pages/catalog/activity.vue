@@ -44,6 +44,6 @@ function back(){backToParent(club.value?'/pages/catalog/club?id='+club.value:und
 <style scoped lang="scss">
 @use "../../styles/account-layout";
 .activity-art {display:block;width:100%;margin-bottom:var(--club-safe-bottom,env(safe-area-inset-bottom,0px));}
-.state {padding:64px 20px;color:var(--club-secondary);text-align:center;font-size:14px;}
-.state button {display:flex;justify-content:center;align-items:center;min-height:44px;margin-top:10px;color:var(--club-primary);}
+.state { line-height:1.65;padding:64px 20px;color:var(--club-secondary);text-align:center;font-size:14px;}
+.state button {display:flex;justify-content:center;align-items:center;min-height:44px;margin:14px auto 0;color:var(--club-primary);}
 </style>

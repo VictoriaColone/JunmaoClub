@@ -45,8 +45,8 @@ function finish(){
 
 <style scoped>
 .checkout-stepper { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; }
-.checkout-step-button { display: flex; box-sizing: border-box; flex: 0 0 44px; width: 44px; height: 44px; align-items: center; justify-content: center; margin: 0; padding: 0; border: 1px solid var(--club-border); border-radius: 9px; background: var(--club-raised); color: var(--club-text); line-height: 1; }
-.checkout-step-button[disabled] { color: var(--club-muted); background: var(--club-surface); opacity: .7; }
+.checkout-step-button { display: flex; box-sizing: border-box; flex: 0 0 44px; width: 44px; height: 44px; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--club-tint); color: var(--club-primary); line-height: 1; }
+.checkout-step-button[disabled] { color: var(--club-muted); background: var(--club-bg); opacity: 1; }
 .checkout-step-button::after { border: 0; }
 .step-icon { position: relative; display: block; width: 14px; height: 2px; border-radius: 2px; background: currentColor; }
 .step-plus::before { position: absolute; top: -6px; left: 6px; width: 2px; height: 14px; border-radius: 2px; background: currentColor; content: ''; }

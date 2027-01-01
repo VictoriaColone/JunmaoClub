@@ -5,6 +5,7 @@ import {getMobileTransport} from '../services/transport';
 import GameIcon from './GameIcon.vue';
 
 // Single-page mode only needs the public catalog. Never restore the visitor's session here.
+defineOptions({ options: { styleIsolation: 'apply-shared' } });
 const props=defineProps<{memberId?:string}>();
 const catalog=new ClubApi(getMobileTransport());
 const games=ref<Game[]>([]);
@@ -40,8 +41,8 @@ watch(()=>props.memberId,async(id,_,onCleanup)=>{
 </template>
 
 <style scoped>
-.timeline-preview { margin:10vh 16px 0; padding:40px 16px; text-align:center; border:1px solid #44365f; border-radius:18px; background:linear-gradient(130deg,#252034,#191d26); color:#c7bfd7; font-size:14px; line-height:1.7; }
-.timeline-mark { width:64px; height:64px; border-radius:16px; }
+.timeline-preview { margin:10vh 16px 0; padding:40px 16px; text-align:center; border-radius:var(--club-radius); background:var(--club-surface); color:var(--club-secondary); font-size:14px; line-height:1.7; }
+.timeline-mark { width:64px; height:64px; border-radius:22px; }
 .timeline-name { margin-top:12px; font-size:26px; font-weight:700; color:var(--club-text); }
 .timeline-title { margin:4px 0 16px; font-size:18px; font-weight:650; color:var(--club-primary); }
 .timeline-game { display:flex; align-items:center; justify-content:center; gap:10px; margin-top:18px; color:var(--club-text); }

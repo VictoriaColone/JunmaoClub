@@ -147,6 +147,14 @@ http {{
         request("www","GET","/api/v1/admin/club-banners",404)
         request("ops","PATCH","/api/v1/admin/share",200,
                 {"title":"fixture","expectedRevision":0,"cover":"data:image/jpeg;base64,"+"A"*150000})
+        card = {"playCategory":"fixture","cover":"data:image/jpeg;base64,/9j/"+"A"*61436}
+        request("ops","POST","/api/v1/admin/products",200,card)
+        request("ops","PATCH","/api/v1/admin/products/item_1",200,card)
+        request("ops","PATCH","/api/v1/admin/products/item_1",403,{**card,"sentinel":"deny"})
+        request("ops","GET","/api/v1/admin/products/item_1/cover?v=1",200)
+        for host in ("api","www"):
+            request(host,"GET","/api/v1/catalog/products/item_1/cover?v=1",200)
+            request(host,"GET","/api/v1/admin/products/item_1/cover?v=1",404)
         request("ops","GET","/api/v1/catalog/share/cover?v=1",200)
         request("api","GET","/api/v1/catalog/share",200)
         request("api","GET","/api/v1/catalog/share/cover?v=1",200)

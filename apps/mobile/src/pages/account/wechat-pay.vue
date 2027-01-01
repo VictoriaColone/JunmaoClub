@@ -835,7 +835,7 @@ watch(() => identity.session?.userId, (owner, previous) => {
     </scroll-view>
   </view>
 </template>
-<style lang="scss">@import '../../styles/mobile.scss';</style>
+<style lang="scss">@use "../../styles/mobile";</style>
 <style scoped lang="scss">
 @use "../../styles/account-layout";
 
@@ -846,28 +846,26 @@ watch(() => identity.session?.userId, (owner, previous) => {
 .checkout-body {
   display: grid;
   gap: 16px;
-  padding: 20px 16px calc(28px + var(--club-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 14px var(--club-gutter) calc(28px + var(--club-safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 .receipt, .payment-panel {
   min-width: 0;
-  padding: 24px;
-  border: 1px solid var(--club-border);
+  padding: clamp(16px, 5vw, 24px);
   border-radius: var(--club-radius);
 }
 .receipt {
   align-self: start;
-  background: linear-gradient(125deg, var(--club-green-bg), transparent 78%), var(--club-surface);
+  background:var(--club-surface);
 }
-.receipt-top, .order-ref { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.receipt-top, .order-ref { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
 .receipt-label, .receipt-game, .order-ref, .payment-note, .desktop-option { color: var(--club-secondary); }
 .receipt-label { font-size: 14px; }
 .receipt-status {
-  padding: 3px 9px;
-  border: 1px solid var(--club-border);
-  border-radius: 6px;
+  padding: 4px 10px;
+  border-radius: var(--club-pill);
   color: var(--club-text);
-  background: var(--club-surface);
-  font-size: 12px;
+  background: var(--club-raised);
+  font-size: 13px;
   line-height: 1.5;
 }
 .payment-total {
@@ -886,9 +884,9 @@ watch(() => identity.session?.userId, (owner, previous) => {
 .receipt-game, .order-ref { font-size: 13px; line-height: 1.55; }
 .order-ref { margin-top: 8px; }
 .order-ref-label { flex-shrink: 0; }
-.order-ref-value { overflow-wrap: anywhere; text-align: right; user-select: text; }
+.order-ref-value { min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; user-select: text; }
 .payment-panel { background: var(--club-surface); }
-.payment-heading { font-size: 19px; }
+.payment-heading { font-size: 20px; }
 .payment-note, .desktop-option { margin-top: 8px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .notice-error { color: var(--club-danger); }
 .payment-qr, .order-link-qr {

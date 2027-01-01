@@ -48,6 +48,8 @@ test('账号变化或服务异常时不继续原操作，也不清掉新账号',
 });
 
 test('俱乐部轮播封面居中裁成横图，长图保留全幅并控制解码尺寸',()=>{
+  assert.deepEqual(bannerFrame(1600,900,'product'),{x:350,y:0,width:900,height:900,outWidth:640,outHeight:640});
+  assert.deepEqual(bannerFrame(200,600,'product'),{x:0,y:200,width:200,height:200,outWidth:200,outHeight:200});
   assert.deepEqual(bannerFrame(1600,900,'cover'),{x:0,y:250,width:1600,height:400,outWidth:1240,outHeight:310});
   const wide=bannerFrame(2000,300,'cover');
   assert.deepEqual([wide.x,wide.y,wide.width],[400,0,1200]);

@@ -184,29 +184,59 @@ public interface CatalogMapper {
     @Delete("DELETE FROM service_qualification WHERE player_id=#{id}") void revoke(String id);
     @Select("SELECT * FROM product WHERE id=#{id} AND seller_type='club'") Product product(String id);
     @Select("SELECT * FROM product WHERE id=#{id} AND seller_type='club' FOR UPDATE") Product lockProduct(String id);
-    String PUBLIC_PRODUCTS="""
-        SELECT q.*,c.club_no FROM product q JOIN operating_club c ON c.id=q.club_id
+    String PRODUCT_FROM="""
+        FROM product q JOIN operating_club c ON c.id=q.club_id
         WHERE q.seller_type='club' AND q.active=TRUE AND c.status='active'
         """;
-    @Select("<script>"+PUBLIC_PRODUCTS+"""
+    @Select("<script>SELECT q.*,c.club_no "+PRODUCT_FROM+"""
         <if test="productId != null">AND q.id=#{productId}</if>
         ORDER BY q.created_at DESC,q.id LIMIT 500
         </script>
         """)
     List<Product> publicProducts(String productId);
 
-    @Select("<script>"+PUBLIC_PRODUCTS+DIRECTORY_CLUBS+"""
-        AND q.service_type=#{type}
+    @Select("""
+        <script>SELECT DISTINCT q.play_category FROM product q JOIN operating_club c ON c.id=q.club_id
+        WHERE q.club_id=#{club} AND q.seller_type='club' AND q.active=TRUE AND c.status='active'
+        <if test="game != null">AND q.game_id=#{game}</if>
+        ORDER BY q.play_category</script>
+        """)
+    List<String> playCategories(String club,String game);
+
+    String SORT_VALUE="""
+        <choose>
+          <when test="sort == 'priceAsc' or sort == 'priceDesc'">q.price</when>
+          <when test="sort == 'heatAsc' or sort == 'heatDesc'">q.heat</when>
+          <otherwise>q.created_at</otherwise>
+        </choose>
+        """;
+    // Use the purchased copies, never the number of service hours.
+    // Keep the aggregate scoped to matching products and out of the order write path.
+    @Select("""
+        <script>
+        SELECT q.* FROM (
+            SELECT q.*,c.club_no,
+              (SELECT COALESCE(SUM(o.copies),0) FROM club_order o
+               WHERE o.product_id=q.id AND o.club_id=q.club_id AND o.paid_at IS NOT NULL
+                 AND o.status NOT IN ('cancelled','unpaid')
+                 AND NOT (o.refund_status='refunded' AND COALESCE(o.refund_amount,o.amount) &gt;= o.amount)) AS heat
+        """+PRODUCT_FROM+DIRECTORY_CLUBS+"""
+        <if test="type != null">AND q.service_type=#{type}</if>
+        <if test="category != null">AND q.play_category=#{category}</if>
         <if test="game != null">AND q.game_id=#{game}</if>
         <if test="search != null">
             AND (LOWER(q.title) LIKE #{search} ESCAPE '!' OR LOWER(q.description) LIKE #{search} ESCAPE '!'
-                OR LOWER(c.name) LIKE #{search} ESCAPE '!' OR c.club_no LIKE #{search} ESCAPE '!'
+                OR LOWER(q.play_category) LIKE #{search} ESCAPE '!' OR LOWER(c.name) LIKE #{search} ESCAPE '!' OR c.club_no LIKE #{search} ESCAPE '!'
                 <if test="matchingGames.size() > 0">
                     OR q.game_id IN <foreach collection="matchingGames" item="g" open="(" separator="," close=")">#{g}</foreach>
                 </if>)
         </if>
+        ) q
         <if test="afterId != null">
-            AND (q.created_at &lt; #{afterTime} OR (q.created_at=#{afterTime} AND q.id &gt; #{afterId}))
+            WHERE ("""+SORT_VALUE+"""
+                <choose><when test="ascending">&gt;</when><otherwise>&lt;</otherwise></choose> #{afterValue}
+                OR ("""+SORT_VALUE+"""
+                    =#{afterValue} AND q.id &gt; #{afterId}))
             <if test="pins.size() > 0">
                 AND q.id NOT IN <foreach collection="pins" item="pin" open="(" separator="," close=")">#{pin}</foreach>
             </if>
@@ -215,14 +245,29 @@ public interface CatalogMapper {
         <if test="afterId == null and pins.size() > 0">
             CASE WHEN q.id IN <foreach collection="pins" item="pin" open="(" separator="," close=")">#{pin}</foreach> THEN 0 ELSE 1 END,
         </if>
-        q.created_at DESC,q.id LIMIT #{fetchSize}
+        """+SORT_VALUE+"""
+        <choose><when test="ascending">ASC</when><otherwise>DESC</otherwise></choose>,q.id LIMIT #{fetchSize}
         </script>
         """)
     List<Product> productPage(String type,String game,List<String> clubs,String follower,String search,
-                              List<String> matchingGames,long afterTime,String afterId,int fetchSize,List<String> pins);
+                              List<String> matchingGames,long afterValue,String afterId,int fetchSize,List<String> pins,
+                              String category,String sort,boolean ascending);
     @Select("SELECT * FROM product WHERE seller_type='club' AND club_id=#{clubId} ORDER BY created_at DESC,id") List<Product> adminProducts(String clubId);
-    @Update("UPDATE product SET title=#{title},description=#{description},price=#{price},active=#{active} WHERE id=#{id} AND seller_type='club'") void updateProduct(Product product);
-    @Insert("INSERT INTO product(club_id,id,seller_type,seller_name,game_id,service_type,title,description,price,task,active,created_at) VALUES(#{clubId},#{id},'club',#{sellerName},#{gameId},#{serviceType},#{title},#{description},#{price},#{task},#{active},#{createdAt})") void insertProduct(Product p);
+    @Update("UPDATE product SET title=#{title},description=#{description},price=#{price},play_category=#{playCategory},cover_key=#{coverKey},active=#{active} WHERE id=#{id} AND seller_type='club'") void updateProduct(Product product);
+    @Insert("INSERT INTO product(club_id,id,seller_type,seller_name,game_id,service_type,title,description,price,task,active,created_at,play_category,cover_key) VALUES(#{clubId},#{id},'club',#{sellerName},#{gameId},#{serviceType},#{title},#{description},#{price},#{task},#{active},#{createdAt},#{playCategory},#{coverKey})") void insertProduct(Product p);
+    @Insert("INSERT INTO product_cover(product_id,jpeg) VALUES(#{id},#{jpeg})") void insertCover(String id,byte[] jpeg);
+    @Delete("DELETE FROM product_cover WHERE product_id=#{id}") void deleteCover(String id);
+    class ProductCover {
+        public String title,description,playCategory;
+        public byte[] jpeg;
+    }
+    @Select("""
+        SELECT p.title,p.description,p.play_category,pc.jpeg
+        FROM product p JOIN product_cover pc ON p.id=pc.product_id JOIN operating_club c ON c.id=p.club_id
+        WHERE p.id=#{id} AND p.seller_type='club' AND p.cover_key=#{version} AND c.status='active'
+            AND ((#{staffClub} IS NULL AND p.active=TRUE) OR p.club_id=#{staffClub})
+        """)
+    ProductCover productCover(String id,String version,String staffClub);
     @Select("<script>SELECT a.*,c.name AS club_name FROM qualification_application a JOIN operating_club c ON c.id=a.club_id <if test='!staff'>WHERE a.user_id=#{userId}</if><if test='staff'>WHERE a.club_id=#{clubId}</if> ORDER BY a.created_at DESC LIMIT 500</script>") List<Application> applications(boolean staff,String userId,String clubId);
     @Select("SELECT COUNT(*) FROM qualification_application WHERE club_id=#{clubId} AND status IN ('pending','assessment')") int pendingApplicationCount(String clubId);
     @Select("""

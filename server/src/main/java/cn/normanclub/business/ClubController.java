@@ -99,11 +99,20 @@ public class ClubController {
     }
     @GetMapping("/players") ApiResponse<?> players(@AuthenticationPrincipal Actor a,@RequestParam(required=false)String gameId,HttpServletRequest r){return ApiResponse.ok(catalog.profiles(a,gameId),r);}
     @GetMapping(value="/players/events",produces="text/event-stream") org.springframework.web.servlet.mvc.method.annotation.SseEmitter presence(@AuthenticationPrincipal Actor a,jakarta.servlet.http.HttpServletResponse response){response.setHeader("X-Accel-Buffering","no");return catalog.presence(a);}
+    @GetMapping("/catalog/products/{id}/cover") ResponseEntity<byte[]> productCover(@PathVariable String id,@RequestParam String v){
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).body(catalog.productCover(null,id,v));
+    }
+    @GetMapping("/admin/products/{id}/cover") ApiResponse<?> previewCover(@AuthenticationPrincipal Actor actor,
+            @PathVariable String id,@RequestParam String v,HttpServletRequest r){
+        var jpeg=catalog.productCover(actor,id,v);
+        return ApiResponse.ok("data:image/jpeg;base64,"+java.util.Base64.getEncoder().encodeToString(jpeg),r);
+    }
     @GetMapping("/catalog/products") ApiResponse<?> productPage(@AuthenticationPrincipal Actor actor,
-            @RequestParam String serviceType,@RequestParam(required=false)String gameId,
+            @RequestParam(required=false)String serviceType,@RequestParam(required=false)String gameId,
+            @RequestParam(required=false)String playCategory,@RequestParam(defaultValue="recommended")String sort,
             @RequestParam(required=false)String query,@RequestParam(required=false)String clubId,
             @RequestParam(defaultValue="false")boolean following,@RequestParam(required=false)String cursor,HttpServletRequest r){
-        return ApiResponse.ok(catalog.productPage(actor,gameId,serviceType,query,clubId,following,cursor),r);
+        return ApiResponse.ok(catalog.productPage(actor,gameId,serviceType,query,clubId,following,cursor,playCategory,sort),r);
     }
     @GetMapping("/products") ApiResponse<?> products(@RequestParam(defaultValue="public")String scope,
             @RequestParam(required=false)String productId,HttpServletRequest r){

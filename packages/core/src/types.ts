@@ -17,8 +17,9 @@ export interface ClubBannerInput {
   clubId:string;positionNo:number;expectedId?:string;kind:ClubBanner['kind'];playerId?:string;cover?:string;activity?:string;
 }
 export interface ClubFollows {userId:string;clubIds:string[]}
-export interface CatalogQuery {serviceType:ServiceType;gameId?:string;query?:string;clubId?:string;following?:boolean}
-export interface ProductPage {items:Product[];nextCursor?:string}
+export type CatalogSort='recommended'|'priceAsc'|'priceDesc'|'heatAsc'|'heatDesc';
+export interface CatalogQuery {serviceType?:ServiceType;playCategory?:string;sort?:CatalogSort;gameId?:string;query?:string;clubId?:string;following?:boolean}
+export interface ProductPage {items:Product[];playCategories?:string[];nextCursor?:string}
 export type HomeRankingKind='products'|'clubs'|'members';
 export interface RankingOption {id:string;name:string;detail:string;active:boolean}
 export interface HomeRanking {revision:number;slots:Array<RankingOption|null>}
@@ -50,9 +51,9 @@ export interface ClubReportRow {
 }
 export interface ClubReport {items:ClubReportRow[];page:number;pageSize:number;totalCount:number;totals?:RevenueTotals}
 export interface ClubApplicationInput extends ClubPayout {name:string;ownerName:string;username:string;password:string;defaultCommissionBps:number}
-export interface Product { clubId?:string; clubNo?:string; checkoutEnabled?:boolean; id:string; userId:string|null; playerId:string|null; sellerType?:'club'|'member'; sellerName:string; gameId:string; serviceType:ServiceType; title:string; description:string; price:number; task?:string; active:boolean; createdAt:number }
-export type ProductCreate = Pick<Product,'gameId'|'serviceType'|'title'|'price'> & Partial<Pick<Product,'description'>> & {requestId?:string};
-export type ProductUpdate = Partial<Pick<Product,'title'|'description'|'price'|'active'>>;
+export interface Product { playCategory?:string; coverUrl?:string; heat?:number; clubId?:string; clubNo?:string; checkoutEnabled?:boolean; id:string; userId:string|null; playerId:string|null; sellerType?:'club'|'member'; sellerName:string; gameId:string; serviceType:ServiceType; title:string; description:string; price:number; task?:string; active:boolean; createdAt:number }
+export type ProductCreate = Pick<Product,'gameId'|'serviceType'|'title'|'price'> & Partial<Pick<Product,'description'>> & {playCategory:string;cover?:string;requestId?:string};
+export type ProductUpdate = Partial<Pick<Product,'title'|'description'|'price'|'active'|'playCategory'>> & {cover?:string};
 export const isClubProduct=(product:Product)=>product.sellerType==='club';
 export type ServiceType = 'escort' | 'hourly';
 export const serviceLabels: Record<ServiceType,string> = {escort:'护航订单',hourly:'组队订单'};

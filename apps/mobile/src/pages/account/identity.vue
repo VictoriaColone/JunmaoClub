@@ -235,19 +235,19 @@ onUnmounted(() => {
   </view>
 </template>
 
-<style lang="scss">@import "../../styles/mobile.scss";</style>
+<style lang="scss">@use "../../styles/mobile";</style>
 <style scoped lang="scss">
 @use "../../styles/account-layout";
 
 .identity-page .account-subpage-back { min-height: 48px; flex-basis: 48px; }
 .identity-page button:focus-visible, .identity-page input:focus-within { outline: 2px solid var(--club-primary); outline-offset: 2px; }
 .identity-intro { display: flex; gap: 14px; align-items: center; margin: 4px 0 20px; }
-.identity-icon { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; flex: none; color: var(--club-primary); background: var(--club-green-bg); border-radius: var(--club-radius); }
+.identity-icon { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; flex: none; color: var(--club-primary); background: var(--club-tint); border-radius: 50%; }
 .intro-text { min-width: 0; }
-.identity-title { font-size: 21px; line-height: 1.45; font-weight: 680; }
+.identity-title { font-size: 23px; line-height: 1.45; font-weight: 680; }
 .identity-subtitle, .consent-description, .card-footnote, .account-note { color: var(--club-secondary); font-size: 14px; line-height: 1.7; }
 .identity-subtitle { margin-top: 3px; }
-.identity-card { padding: 20px; border: 1px solid var(--club-border); border-radius: var(--club-radius); background: var(--club-surface); }
+.identity-card { padding: 20px; border-radius: var(--club-radius); background: var(--club-surface); }
 .notice { color: var(--club-secondary); line-height: 1.6; }
 .notice button { margin: 12px 0 0; min-height: 46px; }
 .card-title, .identity-label, .account-note-title { color: var(--club-text); font-weight: 600; line-height: 1.5; }

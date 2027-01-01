@@ -52,7 +52,7 @@ onUnload(()=>{visible=false;leaving=true;session?.leave();session=undefined;});
   <view class="account-subpage" :style="pageStyle">
     <view class="account-subpage-nav" :style="headerStyle">
       <button class="account-subpage-back" hover-class="club-pressed" aria-label="返回订单" @tap="back">
-        <UniIcons type="arrow-left" size="22" color="#e9edf6"/>
+        <UniIcons type="arrow-left" size="22" color="var(--club-text)"/>
       </button>
       <view class="account-subpage-title" role="heading" aria-level="1">金币支付</view>
     </view>
@@ -81,15 +81,15 @@ onUnload(()=>{visible=false;leaving=true;session?.leave();session=undefined;});
 </template>
 
 <style lang="scss">
-@import '../../styles/mobile.scss';
+@use "../../styles/mobile";
 </style>
 <style scoped lang="scss">
 @use "../../styles/account-layout";
 .coin-summary{display:block;padding:22px 18px;font-variant-numeric:tabular-nums}
-.coin-amount{font-size:36px;line-height:1.3;font-weight:700;color:#f7d28d;padding:6px 0 18px;margin-bottom:8px;border-bottom:1px solid var(--club-border)}
+.coin-amount{overflow-wrap:anywhere;font-size:38px;line-height:1.3;font-weight:700;color:var(--club-warning);padding:6px 0 18px;margin-bottom:8px;border-bottom:1px solid var(--club-border)}
 .coin-amount text{font-size:16px;font-weight:500;margin-left:6px}
-.coin-breakdown{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;padding-top:12px;font-size:14px;line-height:1.5}
-.coin-breakdown text:first-child{color:#adb7c9}
+.coin-breakdown{font-variant-numeric:tabular-nums;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;padding-top:12px;font-size:14px;line-height:1.5}
+.coin-breakdown text:first-child{color:var(--club-secondary)}
 .coin-progress,.coin-explain{text-align:center}
 .coin-progress{font-size:15px;color:var(--club-primary);margin:20px 0 0}
 .coin-confirm{margin:24px 0 12px}

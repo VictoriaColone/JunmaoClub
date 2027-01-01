@@ -180,20 +180,20 @@ function detail(member:EscortProfile) {
 .escort-directory { width:100%; min-width:0; max-width:100%; margin-top:22px; color:var(--club-text); }
 .directory-heading,.rail-controls,.rail-control,.member-top { display:flex; align-items:center; }
 .directory-heading { gap:8px; min-height:44px; margin-bottom:6px; }
-.directory-title { font-size:19px; font-weight:750; }
+.directory-title { font-size:21px; font-weight:750; }
 .directory-count,.directory-status,.directory-state { color:var(--club-secondary); }
 .directory-count,.directory-bio { font-size:13px; }
 .rail-controls { margin-left:auto; }
-.rail-control { flex:none; justify-content:center; width:44px; height:44px; border-radius:var(--club-radius-sm); color:var(--club-text); }
+.rail-control { flex:none; justify-content:center; width:44px; height:44px; border-radius:50%; color:var(--club-text); }
 .rail-control.muted { color:var(--club-muted); opacity:.56; }
 .directory-rail { display:block; width:100%; min-width:0; max-width:100%; }
 .directory-track { display:flex; align-items:stretch; gap:12px; width:100%; min-width:0; }
-.directory-member { display:flex; flex:0 0 80%; flex-direction:column; align-items:flex-start; width:80%; min-width:0; min-height:124px; gap:10px; padding:15px; border:1px solid var(--club-border); border-radius:var(--club-radius); background:var(--club-surface); color:var(--club-text); text-align:left; white-space:normal; }
+.directory-member { display:flex; flex:0 0 80%; flex-direction:column; align-items:flex-start; width:80%; min-width:0; min-height:132px; gap:12px; padding:16px; border:0; border-radius:var(--club-radius); background:var(--club-surface); color:var(--club-text); text-align:left; white-space:normal; }
 @media (hover:hover) and (pointer:fine) {
   .directory-member { cursor:pointer; }
 }
 .single .directory-member { width:100%; flex-basis:100%; }
-.member-top { width:100%; gap:8px; --escort-avatar-size:48px; --escort-avatar-font:20px; }
+.member-top { width:100%; gap:8px; --escort-avatar-size:56px; --escort-avatar-font:20px; }
 .member-identity,.member-info { min-width:0; }
 .member-identity { display:flex; flex-direction:column; flex:1 1 0; gap:3px; line-height:1.3; }
 .directory-name { display:block; width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:16px; font-weight:700; }
@@ -207,11 +207,11 @@ function detail(member:EscortProfile) {
   .member-top { gap:7px; --escort-avatar-size:44px; }
   .directory-name { font-size:15px; }
 }
-.directory-status.available { color:var(--club-primary); }
+.directory-status.available { color:var(--club-success); }
 .member-info { flex:1; width:100%; }
 .member-clubs { display:flex;align-items:baseline;gap:7px;font-size:12px;line-height:1.6; }
 .clubs-label { flex:none;color:var(--club-secondary); }
-.clubs-list { min-width:0;color:var(--club-purple);overflow-wrap:anywhere; }
+.clubs-list { min-width:0;color:var(--club-link);overflow-wrap:anywhere; }
 .directory-bio { display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; margin-top:4px; overflow-wrap:anywhere; line-height:1.45; }
 .directory-state { padding:17px 14px; border:1px solid var(--club-border); border-radius:var(--club-radius); line-height:1.55; background:var(--club-surface); }
 .directory-retry { display:block; min-height:44px; padding:0 10px; color:var(--club-primary); }

@@ -80,13 +80,13 @@ onUnmounted(cancel);
 .voice-head{font-weight:600;justify-content:space-between;margin-bottom:12px}
 .voice-head text,.voice-note{font-size:12px;font-weight:400;line-height:1.6;color:var(--club-secondary)}
 .voice-actions{margin:10px 0}
-.voice-actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:54px;padding:0 12px;margin:0;border-radius:12px;font-size:14px;line-height:1.3}
-.voice-actions .voice-action{flex:1;background:var(--club-green-bg,#212c2a);color:var(--club-primary);font-weight:600}
+.voice-actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:54px;padding:0 12px;margin:0;border-radius:var(--club-pill);font-size:14px;line-height:1.3}
+.voice-actions .voice-action{flex:1;background:var(--club-tint);color:var(--club-primary);font-weight:600}
 .voice-actions .voice-remove{color:var(--club-secondary);background:transparent;border:1px solid var(--club-border)}
 .voice-actions button::after{border:0}
-.voice-meter{min-height:52px;font-size:13px;color:#ffaeb0;font-variant-numeric:tabular-nums}
+.voice-meter{min-height:52px;font-size:13px;color:var(--club-danger);font-variant-numeric:tabular-nums}
 .voice-rail{height:5px;border-radius:5px;overflow:hidden;flex:1;background:var(--club-border)}
-.voice-rail view{height:100%;background:#ffaeb0}
-.voice-actions .recording{background:#39252a;color:#ffaeb0}
+.voice-rail view{height:100%;background:var(--club-danger)}
+.voice-actions .recording{background:var(--club-danger-bg);color:var(--club-danger)}
 .voice-stop{width:10px;height:10px;background:currentColor;border-radius:2px}
 </style>

@@ -5,6 +5,7 @@ import {api,useIdentity} from '../store';
 import {requestWechatLoginCode} from '../services/wechat-login';
 import {developmentWechatPayment,invokeWechatSandboxPayment} from '../services/wechat-virtual-payment';
 
+defineOptions({ options: { styleIsolation: 'apply-shared' } });
 const props=defineProps<{orderId:string;ownerId:string;canStart:boolean}>();
 const identity=useIdentity();
 const nativePayment=developmentWechatPayment();
@@ -98,8 +99,8 @@ onUnmounted(()=>{active=false;});
 <style scoped lang="scss">
 @use "../styles/press-feedback";
 
-.virtual-sandbox{margin:4px 22px 18px;padding:15px;border:1px solid #475267;border-radius:12px;background:#202631}
-.virtual-sandbox-title{font-size:14px;font-weight:650;color:#e9ebf1}
-.virtual-sandbox-note{margin-top:7px;font-size:12px;line-height:1.65;color:#b0b9cb}
+.virtual-sandbox{margin:4px 22px 18px;padding:15px;border:1px solid var(--club-border);border-radius:var(--club-radius);background:var(--club-surface)}
+.virtual-sandbox-title{font-size:14px;font-weight:650;color:var(--club-text)}
+.virtual-sandbox-note{margin-top:7px;font-size:12px;line-height:1.65;color:var(--club-secondary)}
 .virtual-sandbox-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 </style>

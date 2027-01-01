@@ -100,7 +100,7 @@ function submit(){
                 confirm-type="search" @focus="open(field)" @input="change(field,$event)" @confirm="confirm"/>
               <button class="join-toggle" hover-class="club-pressed" :disabled="busy" :aria-expanded="active===field"
                 :aria-label="(active===field?'收起':'选择')+labels[field]" @tap.stop="active===field?close():open(field)">
-                <uni-icons :type="active===field?'up':'down'" :size="15" color="#a2aaba"/>
+                <uni-icons :type="active===field?'up':'down'" :size="15" color="var(--club-muted)"/>
               </button>
             </view>
           </view>
@@ -110,7 +110,7 @@ function submit(){
             <button v-for="item in options" :key="item.id" class="join-choice" hover-class="club-pressed" :disabled="busy"
               :class="{'club-choice':group.length===2,chosen:group.length===2?club?.id===item.id:fields[group[0]]===item.name}" @tap.stop="choose(item)">
               <view class="choice-info"><text>{{item.name}}</text><text v-if="group.length===2" class="choice-id">ID {{item.clubNo}}</text></view>
-              <uni-icons v-if="group.length===2?club?.id===item.id:fields[group[0]]===item.name" type="checkmarkempty" :size="18" color="#d9fd88"/>
+              <uni-icons v-if="group.length===2?club?.id===item.id:fields[group[0]]===item.name" type="checkmarkempty" :size="18" color="var(--club-primary)"/>
             </button>
           </scroll-view>
           <view v-else class="join-empty">没有匹配项，请修改搜索内容</view>
@@ -148,10 +148,10 @@ function submit(){
 
 <style scoped>
 .member-onboarding { display:flex;flex-direction:column;gap:14px;color:var(--club-text) }
-.join-card { padding:16px;border:1px solid var(--club-border);border-radius:16px;background:var(--club-surface) }
-.join-title { font-size:16px;font-weight:650;line-height:1.4 }
+.join-card { padding:18px;border-radius:var(--club-radius);background:var(--club-surface) }
+.join-title { font-size:17px;font-weight:650;line-height:1.4 }
 .join-submit { display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:12px 16px;margin:0;
-  font-size:15px;font-weight:650;line-height:1.4;color:#1b2412;background:var(--club-primary);border-radius:var(--club-radius-sm) }
+  font-size:15px;font-weight:650;line-height:1.4;color:#fff;background:var(--club-primary);border-radius:var(--club-pill) }
 .join-submit[disabled] { color:var(--club-secondary);background:var(--club-raised);opacity:1 }
 .join-group { margin-top:14px }
 .join-gender { margin:8px 0 -8px; }
@@ -159,17 +159,17 @@ function submit(){
 .join-cell,.choice-info { flex:1;min-width:0 }
 .join-label { margin-bottom:7px;font-size:13px;color:var(--club-secondary);line-height:1.5 }
 .required,.certified { color:var(--club-primary) }
-.join-box,.join-menu { border:1px solid var(--club-border);border-radius:10px;background:var(--club-bg);overflow:hidden }
+.join-box,.join-menu { border:1px solid var(--club-border);border-radius:var(--club-radius-sm);background:var(--club-bg);overflow:hidden }
 .join-box { display:flex;align-items:center;padding-left:10px;position:relative }
 .join-box.focused,.join-box:focus-within { border-color:var(--club-primary) }
-.join-input { flex:1;width:0;min-width:0;height:46px;font-size:14px;color:var(--club-text) }
+.join-input { flex:1;width:0;min-width:0;height:48px;font-size:16px;color:var(--club-text) }
 .join-value { display:block;font-size:15px;line-height:22px;overflow-wrap:anywhere }
 .join-toggle,.join-choice { display:flex;align-items:center;justify-content:center;padding:0;margin:0;border:0;border-radius:0;line-height:1.4;background:transparent;color:var(--club-text) }
 .join-toggle { flex:none;height:46px;width:44px }
-.join-choice { width:100%;height:46px;font-size:14px;text-align:left;padding:0 12px }
+.join-choice { width:100%;height:48px;font-size:16px;text-align:left;padding:0 12px }
 .join-choice.club-choice {height:66px}
 .join-choice+.join-choice { border-top:1px solid var(--club-border) }
-.join-choice.chosen { color:var(--club-primary);background:#d9fd880a }
+.join-choice.chosen { color:var(--club-primary);background:var(--club-tint) }
 .choice-info text { display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
 .choice-id { margin-top:3px;color:var(--club-secondary);font-size:12px }
 .join-menu { margin-top:6px }

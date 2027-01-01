@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue';
-import {CLUB_NAME,CLUB_NAME_EN,type Session} from '@stellar/core';
+import junmaoIcon from '../static/junmao.png';
+import {CLUB_NAME,type Session} from '@stellar/core';
 import {accountServiceAvailable,api,useIdentity} from '../store';
 import {isWeixinMiniProgram} from '../services/platform';
 import type {ClubFlow} from '../services/club-flow';
@@ -10,6 +11,7 @@ import {currentWechatLoginChannel,openWechatOAuth,requestWechatLoginCode} from '
 import {requestH5PhoneToken} from '../services/h5-phone-login';
 // #endif
 
+defineOptions({ options: { styleIsolation: 'apply-shared' } });
 type LoginMode='phone'|'password'|'reset';
 const props=defineProps<{wechatNotice?:string;icpBeian?:string;checkout?:ClubFlow}>();
 const emit=defineEmits<{authenticated:[]}>();
@@ -180,7 +182,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer);code.value='';password.value='';r
 
 <template>
   <view class="sms-login">
-    <view class="login-brand"><text>✳</text><view>{{CLUB_NAME}}<text>{{CLUB_NAME_EN}}</text></view></view>
+    <view class="login-brand"><image class="login-mark" :src="junmaoIcon" mode="aspectFill" aria-hidden="true"/><text>{{CLUB_NAME}}</text></view>
     <view class="login-welcome" role="heading" aria-level="1">{{mode==='reset'?'设置或重置密码':mode==='password'?'手机号密码登录':'手机号登录'}}</view>
     <view v-if="!accountServiceAvailable" class="login-notice" role="status">当前预览尚未连接账号服务。</view>
     <view v-else-if="channelsLoading" class="login-notice" role="status">正在检查可用方式…</view>
@@ -259,30 +261,32 @@ onUnmounted(()=>{if(timer)clearInterval(timer);code.value='';password.value='';r
 </template>
 
 <style scoped lang="scss">
-@use "../styles/press-feedback";
+@use "../styles/mobile";
 
-.sms-login { min-height: 100%; padding: 28px 22px 32px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
-.login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; font-size: 23px; font-weight: 700; }
-.login-brand > text { color: var(--club-primary); font-size: 42px; }
-.login-brand > view > text { display: block; letter-spacing: 3px; font-size: 10px; color: var(--club-secondary); margin-top: 6px; }
-.login-links { display: flex; justify-content: center; gap: 12px; }
+.sms-login {
+  width: 100%;
+  max-width: 410px;
+  margin: 0 auto;
+  padding: 36px var(--club-gutter) calc(32px + var(--club-safe-bottom,env(safe-area-inset-bottom,0px)));
+  box-sizing: border-box;
+  color: var(--club-text);
+}
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 36px; font-size: 17px; font-weight: 650; }
+.login-mark { display: block; width: 42px; height: 42px; border-radius: 14px; }
+.login-links { display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; }
 .login-welcome { font-size: 28px; font-weight: 700; }
 .login-form { margin-top: 16px; }
-.form-label { display: flex; align-items: center; margin: 18px 0 9px; color: var(--club-text); font-size: 13px; font-weight: 550; }
-.form-input { height: 46px; padding: 0 13px; border: 1px solid var(--club-border); border-radius: 10px; color: var(--club-text); background: var(--club-surface); font-size: 16px; }
-.primary, .secondary { display: flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 14px; border-radius: 10px; font-size: 14px; line-height: 1.4; text-align: center; }
-.primary { background: var(--club-primary); color: #1b2412; font-weight: 650; }
-.secondary { border: 1px solid var(--club-border); background: var(--club-raised); color: var(--club-text); }
+.form-input { background: var(--club-surface); }
 .login-form button[disabled] { background: var(--club-raised); color: var(--club-secondary); opacity: 1; }
 .login-form .login-alternative[disabled] { background: transparent; }
 .full { width: 100%; margin-top: 16px; }
-.login-alternative { min-height: 44px; margin: 8px auto 0; padding: 8px 12px; background: transparent; color: var(--club-purple); font-size: 13px; }
+.login-alternative { min-height: 44px; margin: 8px auto 0; padding: 8px 12px; background: transparent; color: var(--club-link); font-size: 13px; }
 .sms-code-row { display: flex; align-items: stretch; gap: 10px; }
 .sms-code-row .form-input { min-width: 0; flex: 1; }
-.sms-code-row button { flex-shrink: 0; font-size: 13px; white-space: nowrap; }
-.login-notice, .login-error, .login-footnote { margin-top: 14px; font-size: 12px; line-height: 1.7; }
-.login-notice { color: var(--club-purple); }
-.login-error { color: #f2a3a3; }
+.sms-code-row button { flex-shrink: 0; padding-inline: 11px; font-size: 13px; white-space: nowrap; }
+.login-notice, .login-error, .login-footnote { margin-top: 14px; font-size: 13px; line-height: 1.7; }
+.login-notice { color: var(--club-link); }
+.login-error { color: var(--club-danger); }
 .login-footnote { color: var(--club-secondary); text-align: center; }
 .login-icp { margin-top: 28px; text-align: center; font-size: 12px; color: var(--club-secondary); }
 .login-icp a { color: inherit; text-decoration: none; }

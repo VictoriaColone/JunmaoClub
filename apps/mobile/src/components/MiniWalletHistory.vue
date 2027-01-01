@@ -8,6 +8,7 @@ import { accountHeaderStyle, accountPageStyle, getPlatformLayout } from '../serv
 import { cashAmount } from '../services/mobile-amounts';
 import { memberWalletClubs, walletClubName } from '../services/wallet-clubs';
 
+defineOptions({ options: { styleIsolation: 'apply-shared' } });
 const props = defineProps<{
   kind: 'withdrawals' | 'entries';
   visible: boolean;
@@ -87,7 +88,7 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
   <view class="account-subpage" :style="accountPageStyle(layout)">
     <view class="account-subpage-nav" :style="accountHeaderStyle(layout)">
       <button class="account-subpage-back" hover-class="club-pressed" aria-label="返回我的钱包" @tap="back">
-        <UniIcons type="arrow-left" :size="22" color="#e9ebf1"/>
+        <UniIcons type="arrow-left" :size="22" color="var(--club-text)"/>
       </button>
       <view class="account-subpage-title" role="heading" aria-level="1">{{title}}</view>
     </view>
@@ -135,20 +136,20 @@ onUnmounted(() => { revision++; clearTimeout(timer); });
     </scroll-view>
   </view>
 </template>
-<style lang="scss">@import '../styles/mobile.scss';</style>
+<style lang="scss">@use "../styles/mobile";</style>
 <style scoped lang="scss">
 @use "../styles/account-layout";
 .account-subpage-back { flex-basis:44px;min-height:44px; }
 .account-subpage-feedback > button { min-height:44px; }
 .records { padding:0 16px; }
 .club-filter { display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px; margin-bottom:12px; }
-.club-filter > button { min-height:36px; padding:6px 10px; border-radius:8px; background:var(--club-raised); color:var(--club-secondary); font-size:12px; overflow-wrap:anywhere; }
-.club-filter > button.selected { background:var(--club-green-bg); color:var(--club-primary); }
+.club-filter > button { min-height:44px; padding:6px 12px; border-radius:var(--club-pill); background:var(--club-raised); color:var(--club-secondary); font-size:12px; overflow-wrap:anywhere; }
+.club-filter > button.selected { background:var(--club-text); color:#fff; }
 .record-club { color:var(--club-text); font-size:12px; font-weight:550; margin-bottom:2px; overflow-wrap:anywhere; }
 .record { padding:14px 0; }
 .record+.record { border-top:1px solid var(--club-border); }
-.record-head { display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;font-size:15px;font-weight:600; }
-.record-head .badge { padding:3px 8px;color:var(--club-purple);background:var(--club-purple-bg);border-radius:6px;font-size:12px; }
+.record-head { font-variant-numeric:tabular-nums; flex-wrap:wrap; overflow-wrap:anywhere; display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;font-size:15px;font-weight:600; }
+.record-head .badge { padding:3px 8px;color:var(--club-link);background:var(--club-wash);border-radius:6px;font-size:12px; }
 .cancel-button { min-height:44px;margin:8px 0 0 auto;padding:4px 12px;font-size:13px; }
 .cancel-button[disabled] { color:var(--club-secondary);background:var(--club-raised);opacity:1; }
 </style>

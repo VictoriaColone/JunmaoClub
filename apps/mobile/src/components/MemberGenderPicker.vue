@@ -36,12 +36,12 @@ useButtonKeys('.member-gender uni-button');
 .gender-values { margin-left:auto;gap:8px; }
 .gender-option {
   margin:0;padding:0 2px;gap:5px;justify-content:center;min-width:44px;min-height:44px;
-  background:transparent;border:0;color:var(--club-secondary);font-size:13px;font-weight:400;line-height:1.4;
+  background:transparent;border:0;color:var(--club-secondary);font-size:14px;font-weight:400;line-height:1.4;
   border-radius:8px;white-space:nowrap;
 }
 .gender-option::after { border:0; }
 .gender-option:focus-visible { outline:2px solid var(--club-primary);outline-offset:-2px; }
-.gender-radio { width:14px;height:14px;box-sizing:border-box;justify-content:center;border:1px solid currentColor;border-radius:50%; }
+.gender-radio { width:18px;height:18px;box-sizing:border-box;justify-content:center;border:1px solid currentColor;border-radius:50%; }
 .chosen { color:var(--club-primary);font-weight:550; }
 .chosen .gender-radio::after { content:'';width:8px;height:8px;border-radius:50%;background:currentColor; }
 </style>

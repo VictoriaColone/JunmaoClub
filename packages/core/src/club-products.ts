@@ -27,17 +27,18 @@ export function createClubProducts():Product[]{
     id:clubProductId(serviceType,gameId),userId:null,playerId:null,sellerType:'club' as const,clubId:'official',clubNo:'000001',sellerName:'君茂电竞',
     gameId,serviceType,title:CLUB_NAME+' · '+(serviceType==='hourly'?'时长组队':'任务护航'),
     description:'俱乐部官方服务，付款后由通过对应游戏与类型考核的成员抢单。',
+    playCategory:serviceType==='hourly'?'时长组队':'任务护航',
     price:serviceType==='hourly'?6800:12800,task:'',active:true,createdAt:0,
   })));
 }
 
-export function catalogProducts(products:Product[], games:Game[], gameId:string, serviceType:ServiceType,
+export function catalogProducts(products:Product[], games:Game[], gameId:string, serviceType:ServiceType|null,
                                 search:string, scope:string[]|null) {
   const term=search.trim().toLowerCase();
   const gameNames=new Map(games.map(game=>[game.id,game.name]));
-  return products.filter(product=>product.active && product.serviceType===serviceType
+  return products.filter(product=>product.active && (!serviceType||product.serviceType===serviceType)
     && (gameId==='all'||gameId===product.gameId)
     && (!scope||scope.includes(product.clubId||'official'))
-    && (!term||[product.title,product.sellerName,product.clubNo,gameNames.get(product.gameId),product.description]
+    && (!term||[product.title,product.playCategory,product.sellerName,product.clubNo,gameNames.get(product.gameId),product.description]
       .join(' ').toLowerCase().includes(term)));
 }

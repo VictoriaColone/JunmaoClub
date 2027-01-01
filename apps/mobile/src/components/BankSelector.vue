@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+defineOptions({ options: { styleIsolation: 'apply-shared' } });
 defineProps<{ modelValue: string; disabled?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [name: string] }>();
 const banks = [
@@ -58,10 +59,10 @@ function select(name: string) {
 <style scoped>
 .bank-trigger,.bank-option { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:48px; width:100%; padding:8px 12px; text-align:left; font-size:14px; }
 .bank-trigger text:first-child,.bank-option text:first-child { min-width:0; overflow-wrap:anywhere; }
-.bank-trigger { color:var(--club-text); border:1px solid var(--club-border); border-radius:var(--club-radius-sm); }
+.bank-trigger { background:var(--club-bg); color:var(--club-text); border:1px solid var(--club-border); border-radius:var(--club-radius-sm); }
 .bank-trigger text+text,.bank-option text+text { flex:none; color:var(--club-primary); font-size:12px; }
 .bank-trigger[disabled],.bank-option[disabled] { background:transparent; color:var(--club-secondary); opacity:1; }
-.bank-options { padding:8px; margin-top:5px; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); }
+.bank-options { padding:6px 12px; margin-top:8px; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); }
 .bank-option+.bank-option { border-top:1px solid var(--club-border); }
 .bank-empty { padding:14px 4px; font-size:13px; color:var(--club-secondary); }
 </style>

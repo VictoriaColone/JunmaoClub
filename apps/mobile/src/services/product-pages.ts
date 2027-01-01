@@ -6,7 +6,7 @@ type LoadPage=(query:CatalogQuery,cursor?:string)=>Promise<ProductPage>;
 // A null query also covers the reservation-only view. No product request is sent.
 export function useProductPages(query:Ref<CatalogQuery|null>,revision:Ref<string>,read:LoadPage) {
   const items=ref<Product[]>([]),cursor=ref<string>(),loading=ref(false),failed=ref(false);
-  const appended=ref(false);
+  const appended=ref(false),playCategories=ref<string[]>([]);
   let generation=0, timer:ReturnType<typeof setTimeout>|undefined;
   async function load(next:boolean,quiet=false):Promise<void> {
     const input=query.value;
@@ -22,6 +22,7 @@ export function useProductPages(query:Ref<CatalogQuery|null>,revision:Ref<string
       if(after&&page.nextCursor===after)throw new Error('分页标识未更新');
       const products=new Map((next?items.value:[]).map(product=>[product.id,product]));
       for(const product of page.items)products.set(product.id,product);
+      if(!after)playCategories.value=page.playCategories??[];
       items.value=[...products.values()];
       cursor.value=page.nextCursor;
       appended.value=next;
@@ -40,6 +41,7 @@ export function useProductPages(query:Ref<CatalogQuery|null>,revision:Ref<string
   watch([query,revision],([input],[previous],cleanup)=>{
     // Invalidate even during the search delay, so late pages can't repopulate a new filter.
     generation++;
+    if(!input||previous?.gameId!==input.gameId||previous?.clubId!==input.clubId)playCategories.value=[];
     items.value=[];
     cursor.value=undefined;
     failed.value=false;
@@ -52,7 +54,7 @@ export function useProductPages(query:Ref<CatalogQuery|null>,revision:Ref<string
     cleanup(()=>{generation++;clearTimeout(timer);});
   },{immediate:true});
   return {
-    items,cursor,loading,failed,appended,
+    items,cursor,loading,failed,appended,playCategories,
     more:()=>load(true),
     refresh:()=>load(false),
     // Periodic refresh must not reset a list while the visitor is reading later pages.

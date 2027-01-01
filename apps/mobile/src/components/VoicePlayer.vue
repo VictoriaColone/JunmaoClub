@@ -31,4 +31,19 @@ useButtonKeys('.intro-voice');
 </template>
 <style lang="scss" scoped>
 @use "../../../../shared/voice";
+
+button.intro-voice {
+  min-height: 44px;
+  color: var(--club-primary);
+  background: var(--club-tint);
+  border: 0;
+  border-radius: 22px;
+  font-variant-numeric: tabular-nums;
+}
+button.intro-voice.is-playing {
+  color: #fff;
+  background: var(--club-primary);
+}
+.intro-voice .voice-bar { background: currentColor; opacity: .48; }
+.intro-voice .voice-bar.lit { opacity: 1; }
 </style>

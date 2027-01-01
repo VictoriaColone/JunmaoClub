@@ -1,10 +1,11 @@
 @use "./press-feedback";
+@use "./materials";
 
 .account-subpage {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 480px;
+  max-width: var(--club-column);
   height: 100vh;
   height: 100dvh;
   margin: auto;
@@ -13,37 +14,24 @@
   color: var(--club-text);
 }
 
-.account-subpage-nav {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 58px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--club-border);
-  background: var(--club-bg);
-}
-
-.account-subpage-back {
-  display: flex;
-  flex: 0 0 42px;
-  align-items: center;
-  justify-content: center;
-  min-height: 42px;
-  border-radius: var(--club-radius-sm);
-}
-
+.account-subpage-nav { @include materials.navigation; }
+.account-subpage-back { @include materials.round-control; }
 .account-subpage-title {
-  position: absolute;
-  left: 50%;
-  max-width: calc(100% - 130px);
-  transform: translateX(-50%);
+  flex: 1;
+  min-width: 0;
+  padding: 0 44px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--club-text);
   font-size: 17px;
   font-weight: 650;
   line-height: 1.4;
   text-align: center;
 }
+/* #ifdef MP-WEIXIN */
+.account-subpage-title { text-align: left; padding: 0 0 0 10px; }
+/* #endif */
 
 .account-subpage-scroll {
   flex: 1;
@@ -53,7 +41,8 @@
 }
 
 .account-subpage-body {
-  padding: 20px 18px calc(26px + var(--club-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  min-width: 0;
+  padding: 14px var(--club-gutter) calc(26px + var(--club-safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
 .account-subpage-summary {
@@ -62,7 +51,6 @@
   gap: 12px;
   margin-bottom: 18px;
   padding: 17px 16px;
-  border: 1px solid var(--club-border);
   border-radius: var(--club-radius);
   background: var(--club-surface);
 }
@@ -73,8 +61,8 @@
   align-items: center;
   justify-content: center;
   height: 42px;
-  border-radius: 10px;
-  background: var(--club-green-bg);
+  border-radius: 50%;
+  background: var(--club-tint);
 }
 
 .account-subpage-heading {
@@ -87,7 +75,7 @@
 
 .account-subpage-note, .account-subpage-feedback {
   color: var(--club-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -95,11 +83,10 @@
 .account-subpage-heading + .account-subpage-note { margin-top: 4px; }
 .account-subpage-feedback { padding: 16px; text-align: center; }
 .account-subpage-feedback > button { margin: 12px auto 0; }
-.account-subpage-error { color: #f2a3a3; }
+.account-subpage-error { color: var(--club-danger); }
 
 .account-subpage-group {
   overflow: hidden;
-  border: 1px solid var(--club-border);
   border-radius: var(--club-radius);
   background: var(--club-surface);
 }
@@ -112,7 +99,7 @@
   margin: 0 16px;
   padding: 13px 0;
   color: var(--club-text);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -131,10 +118,11 @@
   align-items: flex-start;
   gap: 9px;
   width: 100%;
+  min-height: 44px;
   margin: 13px 0 0;
   padding: 8px 0;
   color: var(--club-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.65;
   text-align: left;
 }
@@ -152,5 +140,5 @@
 .account-subpage-check.checked {
   border-color: var(--club-primary);
   background: var(--club-primary);
-  color: #1b2412;
+  color: #fff;
 }

@@ -14,6 +14,9 @@ public final class Rows {
         public Integer score;public long createdAt;public Long reviewedAt;
     }
     public static class Product { public boolean checkoutEnabled; public String clubId="official",clubNo;
+        public String playCategory="综合",coverUrl;
+        public Long heat;
+        @com.fasterxml.jackson.annotation.JsonIgnore public String coverKey;
         public String id,userId,playerId,sellerType="club",sellerName,gameId,serviceType,title,description;
         @com.fasterxml.jackson.annotation.JsonIgnore public String task="";
         public int price;public boolean active;public long createdAt;

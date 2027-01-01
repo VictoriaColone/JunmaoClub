@@ -208,6 +208,7 @@ export class ClubApi {
   grab(input:{gameId?:string;serviceType:ServiceType}){return this.request<Order>('POST','/v1/orders/grab',input);}
   applications(){return this.request<Application[]>('GET','/v1/applications');}
   adminProducts(){return this.request<Product[]>('GET','/v1/admin/products');}
+  productCover(id:string,version:string){return this.request<string>('GET','/v1/admin/products/'+encodeURIComponent(id)+'/cover?v='+encodeURIComponent(version));}
   createProduct(product:ProductCreate){return this.request<Product>('POST','/v1/admin/products',product);}
   updateProduct(id:string,changes:ProductUpdate){return this.request<Product>('PATCH',`/v1/admin/products/${encodeURIComponent(id)}`,changes);}
   enrollment(){return this.request<MemberEnrollment>('GET','/v1/account/enrollment');}

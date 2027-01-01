@@ -75,7 +75,7 @@ function changed(card:SocialCard,following:boolean){
       <view class="account-subpage-title">{{title}}</view>
     </view>
     <scroll-view class="account-subpage-scroll" scroll-y refresher-enabled :refresher-triggered="pulling"
-      refresher-default-style="white" refresher-background="#191d26" @refresherrefresh="refresh" @scrolltolower="more">
+      refresher-default-style="black" refresher-background="#f1f5f4" @refresherrefresh="refresh" @scrolltolower="more">
       <view class="account-subpage-body">
         <view v-if="error" class="network-state" role="alert">{{error}}
           <button class="network-action" role="button" tabindex="0" hover-class="club-pressed" @tap="load()">重新加载</button>
@@ -95,7 +95,7 @@ function changed(card:SocialCard,following:boolean){
             <view class="network-action name" :role="person.member?'button':undefined" :tabindex="person.member?0:-1"
               hover-class="club-pressed" @touchstart="copying.begin()" @longpress.stop="copying.hold(person.name)" @tap="open(person)">
               <text>{{person.name}}</text>
-              <text v-if="person.member" class="detail">查看达人资料 <UniIcons type="right" :size="12" color="currentColor"/></text>
+              <text v-if="person.member" class="detail">查看大神资料 <UniIcons type="right" :size="12" color="currentColor"/></text>
             </view>
             <MemberFollow :profile-id="person.id" :name="person.name" :fan="kind==='fans'" :following="person.following"
               :disabled="busy||!!saving" @saving="saving=$event?person.id:''" @change="changed(person,$event)"/>
@@ -111,11 +111,11 @@ function changed(card:SocialCard,following:boolean){
 
 <style scoped lang="scss">
 @use "../styles/account-layout";
-.person {display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:12px;border:1px solid var(--club-border);border-radius:var(--club-radius);background:var(--club-surface);}
+.person {display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:12px;border-radius:var(--club-radius);background:var(--club-surface);}
 .portrait,.network-state button {display:flex;align-items:center;justify-content:center;min-height:44px;margin:0;padding:0;}
-.portrait {width:54px;height:54px;flex:none;overflow:hidden;border-radius:16px;color:var(--club-violet,#c4afff);background:var(--club-bg);font-size:22px;font-weight:650;}
+.portrait {width:54px;height:54px;flex:none;overflow:hidden;border-radius:50%;color:var(--club-primary);background:var(--club-bg);font-size:22px;font-weight:650;}
 .photo {width:100%;height:100%;}
-.name {flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-height:44px;min-width:0;overflow-wrap:anywhere;font-size:16px;font-weight:650;}
+.name {text-align:left;flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-height:44px;min-width:0;overflow-wrap:anywhere;font-size:16px;font-weight:650;}
 .detail {font-size:12px;color:var(--club-secondary);font-weight:400;}
 .network-state {text-align:center;padding:40px 12px;color:var(--club-secondary);font-size:14px;}
 .network-state button {margin:10px auto;color:var(--club-primary);}

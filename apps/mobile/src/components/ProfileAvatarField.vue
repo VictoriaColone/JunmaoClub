@@ -28,12 +28,12 @@ const emit=defineEmits<{choose:[];remove:[]}>();
 <style scoped lang="scss">
 @use "../styles/press-feedback";
 .avatar-field { display:flex; align-items:center; gap:14px; padding:0 0 15px; }
-.avatar-preview { display:flex; align-items:center; justify-content:center; flex:0 0 64px; height:64px; border-radius:16px; overflow:hidden; background:var(--club-green-bg); color:var(--club-primary); font-size:25px; font-weight:650; }
+.avatar-preview { display:flex; align-items:center; justify-content:center; flex:0 0 64px; height:64px; border-radius:50%; overflow:hidden; background:var(--club-tint); color:var(--club-primary); font-size:25px; font-weight:650; }
 .avatar-preview image { display:block; width:100%; height:100%; }
 .avatar-options { min-width:0; }
 .avatar-title { color:var(--club-text); font-size:14px; font-weight:600; }
 .avatar-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .avatar-actions button { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; margin:0; padding:0 5px; color:var(--club-secondary); background:transparent; font-size:13px; line-height:1.4; }
-.avatar-actions .avatar-pick { color:var(--club-purple); }
+.avatar-actions .avatar-pick { color:var(--club-link); }
 .avatar-actions button[disabled] { color:var(--club-muted); background:transparent; opacity:1; }
 </style>

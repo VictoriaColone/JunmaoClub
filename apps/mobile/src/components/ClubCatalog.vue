@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue';
-import { clubsFromProducts, money, type CatalogQuery, type Game, type Product, type ServiceType } from '@stellar/core';
-import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
+import { clubsFromProducts, type CatalogQuery, type CatalogSort, type Game, type Product } from '@stellar/core';
+import CatalogSearch from './CatalogSearch.vue';
+import ProductCover from './ProductCover.vue';
 import ReservationNotice from './ReservationNotice.vue';
 import GameIcon from './GameIcon.vue';
 import { registerGames } from '../services/game-icons';
 import ClubSelector from './ClubSelector.vue';
 import {useButtonKeys} from '../services/button-keys';
-import {miniOrderAmount} from '../services/mobile-amounts';
+import {orderAmount} from '../services/mobile-amounts';
 import {catalogShortcuts,VISIBLE_OPTIONS} from '../services/home-catalog';
 import {useCatalogClubs} from '../services/use-catalog-clubs';
 import {useProductPages} from '../services/product-pages';
@@ -17,7 +18,6 @@ defineOptions({ options: { styleIsolation: 'apply-shared' } });
 useButtonKeys('.club-catalog uni-button[role="button"]:not(.rail-control):not(.directory-retry)');
 
 const props = defineProps<{
-  serviceType: ServiceType;
   gameId: string;
   search: string;
   games: Game[];
@@ -28,7 +28,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  service: [type: ServiceType];
   game: [id: string];
   search: [value: string];
   clubs: [ids:string[]];
@@ -38,14 +37,32 @@ const emit = defineEmits<{
 
 const {clubs,followed,saving,refreshClubs,follow}=useCatalogClubs();
 const scoped=computed(()=>props.feed==='club');
+const sort=ref<CatalogSort>('recommended'),category=ref('');
+const sorts=computed(()=>scoped.value
+  ? [{id:'recommended',label:'默认'},{id:'heat',label:'热度'},{id:'price',label:'价格'}]
+  : [{id:'recommended',label:'推荐'},{id:'price',label:'价格'}]);
+function chooseSort(id:string){
+  if(id==='price')sort.value=sort.value==='priceAsc'?'priceDesc':'priceAsc';
+  else if(id==='heat')sort.value=sort.value==='heatDesc'?'heatAsc':'heatDesc';
+  else sort.value='recommended';
+}
+function heatLabel(heat=0){
+  return heat<10000?String(heat):Number((heat/10000).toFixed(1))+'万';
+}
+watch(()=>props.gameId,()=>{category.value='';});
 const query=computed<CatalogQuery|null>(()=>props.reservationOnly||scoped.value&&!props.clubIds.length?null:{
-  serviceType:props.serviceType,
+  sort:sort.value==='recommended'?undefined:sort.value,
+  playCategory:scoped.value&&category.value?category.value:undefined,
   gameId:props.gameId==='all'?undefined:props.gameId,
   query:props.search.trim()||undefined,
   clubId:props.clubIds.join(',')||undefined,
 });
-const {items:visible,cursor,loading,failed,appended,more,refresh,refreshFirst}=
+const {items:visible,cursor,loading,failed,appended,more,refresh,refreshFirst,playCategories}=
   useProductPages(query,ref(''),(input,after)=>api.productPage(input,after));
+watch(playCategories,list=>{
+  if(category.value&&!list.includes(category.value))category.value='';
+});
+const categoryOptions=computed(()=>['',...playCategories.value]);
 const options=computed(()=>clubs.value??clubsFromProducts(visible.value));
 watch(options,list=>{
   if(scoped.value||!clubs.value)return;
@@ -57,11 +74,6 @@ defineExpose({
   loadMore:()=>{if(!failed.value)return more();},
   refresh:()=>Promise.all([!scoped.value&&refreshClubs(),refresh()])
 });
-
-const services = [
-  { id: 'hourly', title: '招募队员', detail: '按时长组队' },
-  { id: 'escort', title: '招募护航', detail: '按任务组队' },
-] as const;
 
 watch(() => props.games, (list) => { registerGames(list); }, { immediate: true });
 
@@ -75,38 +87,17 @@ function selectGame(id:string){
 }
 const gameName = (id: string) => props.games.find((game) => game.id === id)?.name || id;
 
-function updateSearch(event: { detail?: { value?: string } | number; target?: EventTarget | null }) {
-  const value = typeof event.detail === 'object' ? event.detail?.value : undefined;
-  const input = event.target as HTMLInputElement | null | undefined;
-  emit('search', value ?? input?.value ?? '');
-}
 </script>
 
 <template>
   <view class="club-catalog" :class="{scoped}">
-      <view v-if="!reservationOnly&&!scoped" class="catalog-search">
-        <UniIcons type="search" color="#a2aaba" :size="19"/>
-        <input @touchstart.stop :value="search" maxlength="100" placeholder="搜索商品、游戏或俱乐部" placeholder-class="catalog-placeholder"
-          aria-label="搜索商品、游戏或俱乐部" confirm-type="search" @input="updateSearch"/>
-        <button v-if="search" class="catalog-clear" aria-label="清空搜索" role="button" tabindex="0"
-          hover-class="club-pressed" @tap="emit('search','')">
-          <UniIcons type="clear" color="#a2aaba" :size="17"/>
-        </button>
-      </view>
-      <view class="recruit-switch" role="group" aria-label="招募服务类型">
-        <button v-for="service in services" :key="service.id"
-          class="recruit-option" :class="{ active: serviceType === service.id }"
-          role="button" tabindex="0" :aria-pressed="serviceType === service.id" hover-class="club-pressed"
-          @tap="emit('service', service.id)">
-          <text class="recruit-option-title">{{ service.title }}</text>
-          <text class="recruit-option-detail">{{ service.detail }}</text>
-        </button>
-      </view>
-
-      <view v-if="!scoped" class="catalog-games" role="group" aria-label="按游戏筛选">
+    <template v-if="!scoped">
+      <CatalogSearch v-if="!reservationOnly" :model-value="search" :maxlength="100" placeholder="搜索商品、游戏或俱乐部"
+        @update:model-value="emit('search',$event)"/>
+      <view class="catalog-games" role="group" aria-label="按游戏筛选">
         <button class="catalog-game" :class="{ active: gameId === 'all' }"
           role="button" tabindex="0" :aria-pressed="gameId === 'all'" hover-class="club-pressed" :aria-expanded="moreGames?gamesExpanded:undefined" @tap="selectGame('all')">
-          <view class="catalog-all-icon" aria-hidden="true"><view/><view/><view/><view/></view>
+          <view class="game-tile"><view class="catalog-all-icon" aria-hidden="true"><view/><view/><view/><view/></view></view>
           <view class="catalog-all-label">
             <text>全部游戏</text>
             <view v-if="moreGames" class="filter-chevron" :class="{'is-open':gamesExpanded}" aria-hidden="true"/>
@@ -115,52 +106,52 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
         <button v-for="game in visibleGames" :key="game.id" class="catalog-game"
             role="button" tabindex="0" :class="{ active: gameId === game.id }" :aria-pressed="gameId === game.id"
           hover-class="club-pressed" @tap="selectGame(game.id)">
-          <GameIcon :game-id="game.id" :icon-url="game.iconUrl" :size="27"/>
+          <view class="game-tile"><GameIcon :game-id="game.id" :icon-url="game.iconUrl" :size="32"/></view>
           <text class="catalog-game-label">{{ game.name }}</text>
         </button>
       </view>
 
-      <ClubSelector v-if="!scoped&&options.length" :key="feed" :options="options" :selected="clubIds"
+      <ClubSelector v-if="options.length" :options="options" :selected="clubIds"
         :followed="followed" :saving="saving" @change="emit('clubs',$event)" @follow="follow"/>
+    </template>
 
-      <ReservationNotice v-if="reservationOnly"/>
-      <template v-else>
-        <view class="catalog-section-heading">
-          <view class="catalog-section-title">{{ serviceType === 'escort' ? '护航服务' : '组队服务' }}</view>
-          <text v-if="visible.length" class="catalog-meta">{{cursor?'已加载 '+visible.length+' 件':visible.length+' 件在售'}}</text>
-        </view>
-        <view v-if="visible.length" class="catalog-list">
-          <view v-for="product in visible" :key="product.id" class="catalog-card" :class="'game-'+product.gameId">
-            <button class="catalog-book" hover-class="club-card-pressed" :hover-stay-time="70" role="button" tabindex="0"
-              :aria-label="(product.checkoutEnabled===false?'查看服务':'立即招募')+'，'+product.sellerName+'，'+product.title+'，'+gameName(product.gameId)"
-              @tap="emit('book',product)">
-              <view class="catalog-game-band">
-                <GameIcon :game-id="product.gameId" :size="21"/>
-                <text class="catalog-game-name">{{gameName(product.gameId)}}</text>
-                <text v-if="!product.clubId||product.clubId==='official'" class="catalog-official">官方</text>
-              </view>
-              <view class="catalog-body">
-                <view class="catalog-card-title">{{product.title}}</view>
-                <view class="catalog-seller">
-                  <text class="catalog-club-name">{{product.sellerName}}</text>
-                </view>
-                <view v-if="product.description" class="catalog-description">{{product.description}}</view>
-                <view class="catalog-price">
-                  <!-- #ifdef MP-WEIXIN -->
-                  <text>{{miniOrderAmount(product.price)}}</text>
-                  <!-- #endif -->
-                  <!-- #ifndef MP-WEIXIN -->
-                  <text><text class="catalog-currency">¥</text>{{money(product.price)}}</text>
-                  <!-- #endif -->
-                  <text class="catalog-unit">/ {{product.serviceType==='hourly'?'小时':'份'}}</text>
-                </view>
-                <view class="catalog-action" :class="{secondary:product.checkoutEnabled===false}">
-                  <text>{{product.checkoutEnabled===false?'查看服务':'立即招募'}}</text>
-                  <UniIcons type="arrow-right" :size="14" color="currentColor"/>
-                </view>
+    <ReservationNotice v-if="reservationOnly"/>
+    <view v-else class="catalog-results" :class="{reloading:loading&&!visible.length}">
+      <view v-if="scoped" class="play-rail" role="group" aria-label="玩法类目">
+        <button v-for="name in categoryOptions" :key="name" role="button" tabindex="0"
+          class="play-option" :class="{chosen:category===name}" :aria-pressed="category===name"
+          hover-class="club-pressed" @tap="category=name">{{name||'全部'}}</button>
+      </view>
+      <view class="catalog-main">
+        <view class="catalog-heading">
+          <view v-if="!scoped" class="catalog-section-title">精选商品</view>
+          <view class="sorts" role="group" aria-label="商品排序">
+            <button v-for="option in sorts" :key="option.id" class="sort" role="button" tabindex="0"
+              hover-class="club-pressed" :aria-pressed="sort.startsWith(option.id)"
+              :aria-label="option.label+(sort.startsWith(option.id)&&option.id!=='recommended'?(sort.endsWith('Asc')?'升序':'降序'):'')"
+              :class="{chosen:sort.startsWith(option.id)}" @tap="chooseSort(option.id)">
+              {{option.label}}
+              <view v-if="option.id!=='recommended'" class="arrows" aria-hidden="true">
+                <view class="ascending" :class="{lit:sort===option.id+'Asc'}"/>
+                <view class="descending" :class="{lit:sort===option.id+'Desc'}"/>
               </view>
             </button>
           </view>
+        </view>
+        <view v-if="visible.length" class="catalog-list">
+          <button v-for="product in visible" :key="product.id" class="catalog-book" role="button" tabindex="0"
+            hover-class="club-card-pressed" :hover-stay-time="70" @tap="emit('book',product)"
+            :aria-label="(product.checkoutEnabled===false?'查看服务':'立即招募')+'，'+product.sellerName+'，'+product.title+'，'+gameName(product.gameId)+'，'+orderAmount(product.price)+(product.serviceType==='hourly'?'每小时':'每份')">
+            <view class="catalog-art"><ProductCover :product="product" :compact="scoped"/></view>
+            <view class="catalog-body">
+              <view class="catalog-card-title">{{product.title}}</view>
+              <view v-if="!scoped" class="catalog-game-name">{{gameName(product.gameId)}} · {{product.sellerName}}</view>
+              <view class="catalog-offer">
+                <text class="catalog-price">{{orderAmount(product.price,true)}}</text>
+                <text v-if="(product.heat??0)>=100" class="catalog-heat">热度{{heatLabel(product.heat)}}</text>
+              </view>
+            </view>
+          </button>
         </view>
         <view v-if="loading&&!visible.length" class="catalog-empty catalog-meta" role="status">正在加载商品…</view>
         <button v-else-if="failed" class="catalog-load" role="button" tabindex="0" hover-class="club-pressed"
@@ -172,9 +163,9 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
           <text>暂无符合条件的商品</text>
           <button v-if="search||!scoped&&clubIds.length||gameId!=='all'" class="catalog-link" hover-class="club-pressed" role="button" tabindex="0"
             @tap="emit('reset')">清空筛选</button>
-          <text v-else class="catalog-meta">试试切换招募类型</text>
         </view>
-      </template>
+      </view>
+    </view>
     <!-- #ifdef H5 -->
     <view v-if="icpBeian" class="catalog-icp">
       <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{{ icpBeian }}</a>
@@ -187,181 +178,121 @@ function updateSearch(event: { detail?: { value?: string } | number; target?: Ev
 @use "../styles/press-feedback";
 @use "../styles/filter-chevron";
 
-.club-catalog {color:var(--club-text);margin-top:-4px;}
-.catalog-clear,.catalog-section-heading,.catalog-search,.catalog-game-band,.catalog-seller,.catalog-action {display:flex;align-items:center;}
-.catalog-link {display:flex;justify-content:center;align-items:center;min-width:44px;min-height:44px;color:var(--club-primary);font-size:14px;font-weight:600;}
-.catalog-clear {flex:none;justify-content:center;width:44px;height:44px;margin:0;padding:0;background:transparent;color:var(--club-text);line-height:1;}
-.catalog-search {gap:8px;min-height:44px;padding:0 0 0 12px;border:1px solid var(--club-border);border-radius:12px;background:var(--club-surface);}
-.catalog-search input {flex:1;min-width:0;font-size:14px;min-height:42px;color:var(--club-text);}
-.catalog-placeholder {color:var(--club-secondary);}
-.recruit-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
-  margin: 12px 0 10px;
-}
-.recruit-option,
-.catalog-game {
-  min-width: 0;
-  margin: 0;
-  border: 1px solid var(--club-border);
-  border-radius: var(--club-radius);
-  background: var(--club-surface);
-}
-.recruit-option {
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:center;
-  min-height: 58px;
-  padding: 8px;
-  color: var(--club-text);
-  line-height: 1.35;
-}
-.recruit-option.active,
-.catalog-game.active {
-  border-color: var(--club-primary);
-  background: var(--club-green-bg);
+
+.club-catalog { color: var(--club-text); }
+.catalog-link, .catalog-load, .catalog-end {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   color: var(--club-primary);
+  font-size: 14px;
 }
-.recruit-option-title,
-.recruit-option-detail {
-  display: block;
-}
-.recruit-option-title {
-  font-size: 15px;
-  font-weight: 700;
-}
-.recruit-option-detail {
-  margin-top: 3px;
-  color: var(--club-secondary);
-  font-size: 11px;
-}
-.catalog-games {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 0;
-}
+.catalog-load, .catalog-end { width: 100%; margin-top: 6px; }
+.catalog-meta, .catalog-end { color: var(--club-secondary); }
+.catalog-meta, .catalog-end { font-size: 13px; }
+.catalog-games { margin-top:14px; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px 2px; }
 .catalog-game {
   display: flex;
-  flex: 0 0 calc((100% - 24px) / 4);
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  min-width: 0;
+  min-height: 70px;
   gap: 6px;
-  min-height: 64px;
-  padding: 7px 1px;
+  font-size: 12px;
   color: var(--club-secondary);
-  font-size: 11px;
   white-space: nowrap;
 }
-.catalog-all-label {display:flex;align-items:center;gap:4px;}
-.catalog-game-label {display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
-@media(max-width:340px){
-  .catalog-all-label {gap:2px;font-size:10px;}
+.catalog-game.active { color: var(--club-primary); font-weight: 700; }
+.game-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: var(--club-surface);
+  border-radius: 15px;
 }
-.catalog-all-icon {
-  display: grid;
-  grid-template-columns: repeat(2, 6px);
-  grid-template-rows: repeat(2, 6px);
-  align-content: center;
-  gap: 3px;
-  height: 27px;
+.active .game-tile { box-shadow: inset 0 0 0 2px var(--club-primary); }
+.catalog-all-icon { display: grid; grid-template-columns: 9px 9px; gap: 3px; }
+.catalog-all-icon > view { height: 9px; border: 1.5px solid currentColor; border-radius: 3px; }
+.catalog-all-icon > view:last-child { background: currentColor; }
+.catalog-all-label { display: flex; align-items: center; gap: 3px; }
+.catalog-game-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.catalog-heading,.sorts,.sort,.catalog-offer {display:flex;align-items:center;}
+.catalog-heading,.play-rail {position:sticky;top:0;z-index:4;}
+.catalog-heading {justify-content:space-between;gap:6px;margin:10px 0 8px;background:var(--club-bg);}
+.catalog-section-title {font-size:22px;line-height:1.25;font-weight:700;}
+.sorts {gap:8px;}
+.sort {gap:5px;min-width:44px;min-height:44px;justify-content:center;font-size:14px;color:var(--club-secondary);}
+.sort.chosen {font-weight:650;color:var(--club-primary);}
+.arrows {display:flex;flex-direction:column;gap:3px;}
+.arrows > view {border:4px solid transparent;opacity:.42;}
+.arrows .ascending {border-top:0;border-bottom-color:currentColor;}
+.arrows .descending {border-bottom:0;border-top-color:currentColor;}
+.arrows .lit {opacity:1;}
+.catalog-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 11px;}
+// Keep one viewport below the sticky controls while replacing a result set.
+// A shorter loading placeholder would force the scroll-view back to the page top.
+.catalog-results.reloading {
+  min-height:var(--catalog-usable-height,calc(var(--club-viewport-height,100vh) - var(--catalog-nav-height,calc(60px + env(safe-area-inset-top,0px))) - var(--club-dock-inset)));
 }
-.catalog-all-icon > view {
-  border: 1px solid currentColor;
-  border-radius: 1px;
-}
-.catalog-section-heading {justify-content:space-between;gap:10px;margin:14px 0 11px;}
-.catalog-section-title {font-size:19px;font-weight:750;}
-.catalog-meta {color:var(--club-secondary);font-size:12px;}
-.catalog-end,.catalog-load {display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;font-size:12px;color:var(--club-secondary);margin-top:5px;}
-.catalog-load {color:var(--club-primary);}
-.catalog-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px;}
-.catalog-card {
-  position:relative;
-  min-width:0;
-  display:flex;
-  border-radius:15px;
-  border:1px solid var(--club-border);
-  background:var(--club-surface);
-  --game-tint:#393152;
-}
-.game-delta {--game-tint:#164039;}
-.game-valorant {--game-tint:#4c2733;}
-.game-lol {--game-tint:#463826;}
+.catalog-main,.catalog-body {min-width:0;}
 .catalog-book {
-  flex:1;
-  display:flex;
-  flex-direction:column;
-  align-items:stretch;
-  margin:0;
-  padding:0;
-  min-width:0;
-  width:100%;
-  border-radius:14px;
-  overflow:hidden;
-  text-align:left;
-  white-space:normal;
-  color:var(--club-text);
+  display:block;min-width:0;width:100%;overflow:hidden;border-radius:17px;cursor:pointer;
+  color:var(--club-text);background:var(--club-surface);text-align:left;white-space:normal;
 }
-.catalog-game-band {
-  position:relative;
-  gap:6px;
-  padding:0 10px 0 11px;
-  min-height:44px;
-  font-size:13px;
-  font-weight:650;
-  background:linear-gradient(112deg,var(--game-tint),transparent 85%);
+.catalog-book:focus-visible {outline-offset:-3px;}
+.catalog-art {overflow:hidden;}
+.catalog-body {padding:11px 11px 12px;}
+.catalog-card-title,.catalog-game-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.catalog-card-title {font-size:16px;line-height:1.45;font-weight:650;}
+.catalog-game-name {margin-top:5px;font-size:12px;line-height:1.5;color:var(--club-secondary);}
+.catalog-offer {justify-content:space-between;gap:2px 4px;margin-top:9px;flex-wrap:wrap;align-items:baseline;font-variant-numeric:tabular-nums;}
+.catalog-price {color:var(--club-price);font-size:19px;font-weight:700;line-height:1.25;}
+.catalog-heat {margin-left:auto;white-space:nowrap;color:var(--club-muted);font-size:12px;}
+.scoped .catalog-results {display:grid;grid-template-columns:minmax(0,26%) minmax(0,1fr);gap:10px;align-items:start;}
+.play-rail,.scoped .catalog-main {background:var(--club-surface);border-radius:16px;}
+.play-rail {max-height:var(--catalog-usable-height,calc(100vh - 128px));overflow-y:auto;scrollbar-width:none;}
+.play-rail::-webkit-scrollbar {display:none;}
+.play-option {
+  min-height:48px;display:flex;align-items:center;justify-content:center;position:relative;
+  text-wrap:balance;padding:11px 8px;width:100%;font-size:14px;color:var(--club-secondary);white-space:normal;overflow-wrap:anywhere;
 }
-.catalog-game-band::after {
-  content:'';
-  position:absolute;
-  right:38px;
-  top:0;
-  bottom:0;
-  width:16%;
-  transform:skewX(-32deg);
-  border-left:2px solid #ffffff0d;
-  box-shadow:inset 6px 0 #ffffff06,inset 10px 0 #ffffff05;
-  pointer-events:none;
+.play-option:first-child {position:sticky;top:0;z-index:1;background:var(--club-surface);}
+.play-option.chosen {color:var(--club-primary);font-weight:650;background:var(--club-tint);}
+.play-option.chosen::before {content:'';position:absolute;left:0;width:3px;height:18px;border-radius:4px;background:currentColor;}
+.scoped .catalog-main {padding:0 12px;}
+.scoped .catalog-heading {margin:0;min-height:48px;background:var(--club-surface);box-shadow:0 1px var(--club-border);}
+.scoped .sorts {width:100%;justify-content:space-around;}
+.scoped .catalog-list {display:block;}
+.scoped .catalog-book {
+  display:flex;gap:10px;align-items:center;padding:14px 0;border-top:1px solid var(--club-border);border-radius:0;
 }
-.catalog-game-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.catalog-body {display:flex;flex-direction:column;flex:1;padding:10px 11px 11px;}
-.catalog-card-title,.catalog-description {display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
-.catalog-card-title {font-size:16px;font-weight:700;line-height:1.35;}
-.catalog-seller {gap:5px;margin-top:6px;font-size:12px;color:var(--club-purple);min-height:19px;}
-.catalog-club-name {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
-.catalog-official {flex:none;margin-left:auto;position:relative;z-index:1;white-space:nowrap;border-radius:5px;font-size:10px;font-weight:600;line-height:1.55;color:var(--club-primary);background:#d9fd8814;border:1px solid #d9fd8838;padding:0 4px;}
-.catalog-description {margin:6px 0 0;color:var(--club-secondary);font-size:12px;line-height:1.5;}
-.catalog-price {display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 4px;padding-top:12px;margin-top:auto;color:var(--club-primary);line-height:1.25;font-size:20px;font-weight:750;font-variant-numeric:tabular-nums;}
-.catalog-currency {padding-right:1px;font-size:13px;}
-.catalog-unit {color:var(--club-secondary);font-size:11px;font-weight:400;white-space:nowrap;}
-.catalog-action {min-height:36px;margin-top:9px;border-radius:9px;justify-content:center;gap:4px;color:#192410;background:var(--club-primary);font-size:13px;font-weight:700;}
-.catalog-action.secondary {background:#d9fd8812;color:var(--club-primary);box-shadow:inset 0 0 0 1px #d9fd8844;}
-.catalog-empty {display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px 14px;text-align:center;background:var(--club-surface);border:1px solid var(--club-border);border-radius:var(--club-radius);font-size:15px;line-height:1.5;}
-.club-catalog.scoped {margin:0;}
-.scoped .recruit-switch {margin:0;gap:8px;}
-.scoped .recruit-option {min-height:44px;padding:6px 12px;border-radius:11px;}
-.scoped .recruit-option-title {font-size:14px;}
-.scoped .recruit-option-detail {display:none;}
-.scoped .catalog-section-title {font-size:16px;}
+.scoped .catalog-book:first-child {border-top:0;}
+.scoped .catalog-art {flex:none;width:32%;max-width:96px;border-radius:12px;}
+.scoped .catalog-body {flex:1;padding:0;}
+.scoped .catalog-card-title {
+  text-wrap:balance;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:15px;
+}
+.scoped .catalog-price {font-size:17px;}
+.scoped .catalog-heat {font-size:11px;}
+.catalog-empty {display:grid;gap:6px;padding:38px 6px;text-align:center;line-height:1.6;font-size:14px;color:var(--club-secondary);}
+.catalog-icp {margin-top:24px;text-align:center;font-size:12px;color:var(--club-secondary);}
+.catalog-icp a {color:inherit;text-decoration:none;}
 @media(max-width:374px){
-  .catalog-list {gap:10px 8px;}
   .catalog-body {padding:9px;}
-  .catalog-price {font-size:18px;gap:1px 3px;}
-  .catalog-game-band {padding:0 8px;gap:4px;font-size:12px;}
-}
-.catalog-icp {
-  margin-top: 22px;
-  padding-bottom: 8px;
-  text-align: center;
-  font-size: 11px;
-  color: var(--club-secondary);
-}
-.catalog-icp a {
-  color: inherit;
-  text-decoration: none;
+  .catalog-card-title {font-size:15px;}
+  .catalog-price {font-size:17px;}
+  .catalog-heat {font-size:11px;}
+  .scoped .catalog-results {gap:7px;}
+  .scoped .catalog-book {gap:7px;}
+  .scoped .catalog-main {padding:0 8px;}
+  .scoped .catalog-price {font-size:16px;}
+  .play-option {font-size:12px;padding:10px 4px;}
+  .scoped .catalog-card-title {font-size:14px;}
 }
 </style>

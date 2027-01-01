@@ -1,0 +1,63 @@
+// Use glass only on controls above the reading surface.
+@mixin glass {
+  background-color: var(--club-glass);
+  background-image: var(--club-reflection);
+  box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px rgba(24,71,58,.1),
+              0 0 0 1px rgba(20,55,47,.055), 0 8px 24px rgba(13,44,36,.12);
+  -webkit-backdrop-filter: var(--club-backdrop);
+  backdrop-filter: var(--club-backdrop);
+}
+
+@mixin navigation {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: calc(60px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) var(--club-gutter) 0;
+}
+
+@mixin round-control {
+  display: flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: 50%;
+  color: var(--club-text);
+  @include glass;
+}
+
+@mixin track {
+  padding: 4px;
+  border-radius: var(--club-pill);
+  background: var(--club-raised);
+  box-shadow: inset 0 1px 2px rgba(16,39,33,.06);
+}
+
+@mixin selected {
+  color: var(--club-primary);
+  background-color: var(--club-surface);
+  background-image: linear-gradient(164deg, #fff 10%, rgba(225,244,237,.44));
+  box-shadow: 0 1px 4px rgba(11,42,36,.13), inset 0 1px 1px #fff, inset 0 -1px 1px rgba(11,42,36,.06);
+}
+
+@mixin search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 0 4px 0 16px;
+  border-radius: var(--club-pill);
+  background: var(--club-surface);
+  box-shadow: inset 0 0 0 1px var(--club-border);
+  input { flex: 1; min-width: 0; min-height: 44px; color: var(--club-text); font-size: 16px; }
+  &:focus-within { box-shadow: inset 0 0 0 2px var(--club-primary); }
+}
+
+@mixin action-bar {
+  flex: none;
+  padding: 10px var(--club-gutter) calc(12px + var(--club-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  background: var(--club-surface);
+  box-shadow: 0 -1px 0 rgba(16,39,33,.06), 0 -8px 18px rgba(16,39,33,.03);
+}

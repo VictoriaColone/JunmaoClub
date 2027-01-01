@@ -152,11 +152,14 @@ test('官方商品编辑、上下架与历史订单快照',()=>{
 
 test('管理员新增官方商品默认下架，重复保存不重复创建',()=>{
   const f=fixture(false),list='/v1/admin/products';
-  const input={gameId:'lol',serviceType:'escort',title:'新增护航',description:'测试商品说明',price:18000,requestId:'new-product-test'};
+  const input={gameId:'lol',serviceType:'escort',playCategory:'技术陪玩区',title:'新增护航',description:'测试商品说明',price:18000,requestId:'new-product-test'};
   for(const account of [f.boss,f.cs,f.finance]){
     assert.throws(()=>f.call(account,'POST',list,input),/权限/);
   }
   assert.throws(()=>f.call(f.admin,'POST',list,{...input,task:'废弃字段'}),ApiError);
+  for(const extra of [{playCategory:undefined},{playCategory:' '},{playCategory:'全部'},{heat:100}]){
+    assert.throws(()=>f.call(f.admin,'POST',list,{...input,...extra}),ApiError);
+  }
   assert.throws(()=>f.call(f.admin,'POST',list,{...input,clubId:'other'}),ApiError);
   for(const price of [0,18001,100100]){
     assert.throws(()=>f.call(f.admin,'POST',list,{...input,price}),/整元单价/);
@@ -164,6 +167,8 @@ test('管理员新增官方商品默认下架，重复保存不重复创建',()=
   const product=f.call<Product>(f.admin,'POST',list,input);
   assert.equal(product.active,false);
   assert.equal(product.sellerType,'club');
+  assert.equal(product.playCategory,input.playCategory);
+  assert.throws(()=>f.call(f.admin,'PATCH',list+'/'+product.id,{heat:200}),ApiError);
   assert.equal(product.gameId,input.gameId);
   assert.equal(product.task,'');
   assert.equal(product.price,input.price);
@@ -173,7 +178,7 @@ test('管理员新增官方商品默认下架，重复保存不重复创建',()=
   assert.ok(!f.call<Product[]>(f.boss,'GET','/v1/products').some(p=>p.id===product.id));
   f.call(f.admin,'PATCH',list+'/'+product.id,{active:true});
   assert.ok(f.call<Product[]>(f.boss,'GET','/v1/products').some(p=>p.id===product.id));
-  const hourly=f.call<Product>(f.admin,'POST',list,{gameId:'lol',serviceType:'hourly',title:'新增组队',price:100});
+  const hourly=f.call<Product>(f.admin,'POST',list,{gameId:'lol',serviceType:'hourly',playCategory:'娱乐陪玩区',title:'新增组队',price:100});
   assert.equal(hourly.task,'');
 });
 

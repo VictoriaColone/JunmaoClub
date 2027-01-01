@@ -2979,13 +2979,15 @@
     },
     "/v1/catalog/products": {
       "get": {
-        "summary": "按俱乐部和服务条件分页浏览在售商品",
-        "description": "每页最多 10 件。先筛选，前五位采用有效的广告位配置，其他商品按创建时间倒序、商品 ID 升序补齐。修改查询条件时从第一页重新查询。仅 following=true 要求用户登录。",
+        "summary": "分页浏览精选商品和俱乐部服务",
+        "description": "每页最多 10 件。不传 serviceType 时混合展示组队和护航。默认排序的前五位采用有效广告位，其他按创建时间倒序。价格或热度排序时不置顶，同值按商品 ID 升序。修改查询条件时从第一页重新查询。仅 following=true 要求用户登录。",
         "security": [{}, { "UserCookie": [] }, { "BearerAuth": [] }],
         "parameters": [
-          { "name": "serviceType", "in": "query", "required": true, "schema": { "type": "string", "enum": ["hourly", "escort"] } },
-          { "name": "gameId", "in": "query", "schema": { "type": "string", "enum": ["delta", "valorant", "lol"] } },
-          { "name": "query", "in": "query", "description": "搜索商品标题、说明、游戏名、俱乐部名称或六位编号", "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "serviceType", "in": "query", "schema": { "type": "string", "enum": ["hourly", "escort"] } },
+          { "name": "gameId", "in": "query", "description": "平台游戏目录中的 ID", "schema": { "type": "string", "maxLength": 24 } },
+          { "name": "playCategory", "in": "query", "schema": { "$ref": "#/components/schemas/PlayCategory" } },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["recommended", "priceAsc", "priceDesc", "heatAsc", "heatDesc"], "default": "recommended" } },
+          { "name": "query", "in": "query", "description": "搜索商品标题、说明、玩法类目、游戏名、俱乐部名称或六位编号", "schema": { "type": "string", "maxLength": 100 } },
           { "name": "clubId", "in": "query", "description": "俱乐部内部关联键，以逗号分隔", "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}(,[A-Za-z0-9_-]{1,48})*$" } },
           { "name": "following", "in": "query", "description": "限定本人已收藏的营业中俱乐部", "schema": { "type": "boolean", "default": false } },
           { "name": "cursor", "in": "query", "description": "上一页返回的 nextCursor，首屏省略", "schema": { "type": "string", "maxLength": 78 } }
@@ -3006,6 +3008,7 @@
                           "required": ["items"],
                           "properties": {
                             "items": { "type": "array", "maxItems": 10, "items": { "$ref": "#/components/schemas/AdminProduct" } },
+                            "playCategories": { "type": "array", "items": { "$ref": "#/components/schemas/PlayCategory" }, "description": "指定单个俱乐部且未筛选收藏时，第一页返回该游戏范围内全部在售玩法类目" },
                             "nextCursor": { "type": "string", "maxLength": 78 }
                           }
                         }
@@ -3020,6 +3023,20 @@
           "401": { "description": "查看本人收藏时需登录" },
           "409": { "description": "商品排序已更新，请丢弃旧游标重新读取第一页" },
           "403": { "description": "仅用户账号可查看收藏" }
+        }
+      }
+    },
+    "/v1/catalog/products/{id}/cover": {
+      "get": {
+        "summary": "读取营业中俱乐部在售商品的当前封面",
+        "security": [],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 48 } },
+          { "name": "v", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+        ],
+        "responses": {
+          "200": { "description": "方形 JPEG", "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } } } },
+          "404": { "description": "封面版本无效、已移除或商品未公开" }
         }
       }
     },
@@ -11681,6 +11698,29 @@
         }
       }
     },
+    "/v1/admin/products/{id}/cover": {
+      "get": {
+        "summary": "本俱乐部管理员及只读人员预览本店商品封面，支持未上架商品",
+        "security": [{ "StaffCookie": [] }],
+        "parameters": [
+          { "name": "X-Session-Audience", "in": "header", "required": true, "schema": { "type": "string", "const": "staff" } },
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 48 } },
+          { "name": "v", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "data 为服务端重新编码的 JPEG 数据 URL",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Envelope" },
+              { "type": "object", "properties": { "data": { "type": "string", "pattern": "^data:image/jpeg;base64," } } }
+            ] } } }
+          },
+          "401": { "description": "未登录" },
+          "403": { "description": "无后台商品访问权限" },
+          "404": { "description": "无对应版本的本店封面" }
+        }
+      }
+    },
     "/v1/admin/products": {
       "get": {
         "summary": "管理员查询本俱乐部商品及上下架状态",
@@ -13369,6 +13409,14 @@
           }
         }
       },
+      "PlayCategory": {
+        "type": "string", "minLength": 1, "maxLength": 16, "not": { "const": "全部" },
+        "description": "俱乐部定义的玩法类目，去除首尾空白后必填，不能使用保留项「全部」或控制字符"
+      },
+      "ProductCoverUpload": {
+        "type": "string", "maxLength": 61463, "pattern": "^(data:image/jpeg;base64,[A-Za-z0-9+/]+=*)?$",
+        "description": "正方形 JPEG，最长边 640 像素，解码后最多 45 KiB。编辑时省略保留，传空串移除。"
+      },
       "AdminProduct": {
         "type": "object",
         "properties": {
@@ -13392,14 +13440,10 @@
           "sellerName": {
             "type": "string"
           },
-          "gameId": {
-            "type": "string",
-            "enum": [
-              "delta",
-              "valorant",
-              "lol"
-            ]
-          },
+          "gameId": { "type": "string", "maxLength": 24, "description": "取自平台游戏目录" },
+          "playCategory": { "$ref": "#/components/schemas/PlayCategory" },
+          "coverUrl": { "type": ["string", "null"], "readOnly": true, "description": "有封面时返回带版本的目录相对路径" },
+          "heat": { "type": ["integer", "null"], "minimum": 0, "readOnly": true, "description": "商品分页返回有效支付订单购买份数之和，排除取消、未支付和全额退款。低于 100 时前端隐藏，禁止后台配置。" },
           "serviceType": {
             "type": "string",
             "enum": [
@@ -13433,8 +13477,10 @@
       "AdminProductCreate": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["gameId", "serviceType", "title", "price"],
+        "required": ["gameId", "serviceType", "playCategory", "title", "price"],
         "properties": {
+          "playCategory": { "$ref": "#/components/schemas/PlayCategory" },
+          "cover": { "$ref": "#/components/schemas/ProductCoverUpload" },
           "gameId": { "type": "string", "minLength": 1, "maxLength": 24, "description": "从游戏目录选择" },
           "serviceType": { "type": "string", "enum": ["hourly", "escort"] },
           "title": { "type": "string", "minLength": 1, "maxLength": 40 },
@@ -13446,6 +13492,8 @@
       "AdminProductUpdate": {
         "type": "object",
         "properties": {
+          "playCategory": { "$ref": "#/components/schemas/PlayCategory" },
+          "cover": { "$ref": "#/components/schemas/ProductCoverUpload" },
           "title": {
             "type": "string",
             "minLength": 1,

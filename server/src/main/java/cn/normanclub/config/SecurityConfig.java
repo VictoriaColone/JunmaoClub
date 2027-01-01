@@ -26,7 +26,7 @@ public class SecurityConfig {
             .headers(h->h.contentSecurityPolicy(c->c.policyDirectives("default-src 'none'; frame-ancestors 'none'")))
             .authorizeHttpRequests(a->a
                 .requestMatchers(HttpMethod.OPTIONS,"/**").permitAll()
-                .requestMatchers(HttpMethod.GET,"/actuator/health","/v1/club","/v1/catalog/games","/v1/catalog/games/{id}/icon","/v1/catalog/clubs","/v1/catalog/products","/v1/products","/v1/payments/channels").permitAll()
+                .requestMatchers(HttpMethod.GET,"/actuator/health","/v1/club","/v1/catalog/games","/v1/catalog/games/{id}/icon","/v1/catalog/clubs","/v1/catalog/products","/v1/catalog/products/{id}/cover","/v1/products","/v1/payments/channels").permitAll()
                 .requestMatchers(HttpMethod.GET,"/v1/catalog/share","/v1/catalog/share/cover").permitAll()
                 .requestMatchers(HttpMethod.GET,"/v1/catalog/clubs/{club}/banners","/v1/catalog/clubs/{club}/banners/{id}/cover","/v1/catalog/clubs/{club}/banners/{id}/activity").permitAll()
                 .requestMatchers(HttpMethod.GET,"/v1/catalog/escorts","/v1/catalog/escorts/{id}","/v1/catalog/escorts/{id}/avatar","/v1/catalog/escorts/{id}/voice").permitAll()

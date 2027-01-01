@@ -5,11 +5,17 @@
 | 项目 | 当前基线 |
 |---|---|
 | 对应产品版本 | **1.0.2**，已冻结源码发布快照 |
-| 结构版本 | 本地与生产均为 **Flyway V51** |
-| 核对日期 / 初始源码基线 | 2026-12-30，Asia/Shanghai / `33695dc` |
+| 结构版本 | 本地 **Flyway V52**，最近部署记录 **V51** |
+| 核对日期 / 初始源码基线 | 2027-01-01，Asia/Shanghai / `33695dc` |
 | 数据库 | MySQL 8.4；公网应用沿用原私有 RDS 业务库 `norman_acceptance` |
 | 覆盖范围 | V17 基线字典和后续增量记录。V28 公网库共 43 张表，含 Flyway 迁移历史表 |
 | 配套手册 | [前端](FRONTEND.md) · [后端](BACKEND.md) |
+
+## 2027-01-01 · 1.0.2 V52 商品玩法、封面与热度（本地开发）
+
+- [V52__product_cards.sql](../../server/src/main/resources/db/migration/V52__product_cards.sql) 为 `product` 增加玩法类目和封面版本标识，图片单独存入 `product_cover`。旧组队商品初始化为「时长组队」，旧护航商品为「任务护航」，俱乐部可修改。旧商品无封面，显示平台游戏图标。游戏目录、价格、上下架状态和历史订单不变。
+- 热度没有存储列。按同俱乐部、同商品的已支付订单汇总 `copies`，排除未付款、已取消及全额退款。部分退款保留购买份数。历史订单按原始份数累计，不乘服务时长。不关联成员明细，避免一单多人导致重复。前端少于 100 份时隐藏。
+- 本地 H2 MySQL 模式验证了空库初始化、V51 升级、重复执行、旧商品回填、购买份数聚合和跨页排序。未在生产执行。上线先备份并评估订单索引构建时间，再由 Flyway 执行 V52，核对后端接口后切换管理后台、H5 和小程序。旧客户端仍可传服务类型，新增商品须使用配套后台。
 
 ## 2026-12-30 · 1.0.2 V51 俱乐部打手提现规则（已部署）
 
@@ -298,6 +304,7 @@ SQL迁移位于 [resources/db/migration](../../server/src/main/resources/db/migr
 | 俱乐部 | [`club_member_setting`](#club-member-setting) | 第三方俱乐部内打手的接单及抽佣设置 | `club_id, player_id` |
 | 服务/入驻 | [`qualification_application`](#qualification-application) | 入驻申请与考核 | `id` |
 | 商品 | [`product`](#product) | 服务商品 | `id` |
+| 商品 | [`product_cover`](#product-cover) | 当前商品封面 | `product_id` |
 | 订单 | [`club_order`](#club-order) | 业务订单 | `id` |
 | 订单 | [`order_member`](#order-member) | 订单协作成员 | `order_id, player_id` |
 | 订单 | [`busy_slot`](#busy-slot) | 成员参与中的订单 | `player_id, order_id` |
@@ -674,8 +681,10 @@ flowchart LR
 | `seller_name` | `VARCHAR(60)` | 非空；未设默认 | — | 发布者名称快照。V3 写入的官方原始值为「诺曼部落」。官方目录读取时展示所属俱乐部「君茂电竞」。 |
 | `game_id` | `VARCHAR(24)` | 非空；未设默认 | — | 商品游戏。 |
 | `service_type` | `VARCHAR(12)` | 非空；未设默认 | — | hourly组队 / escort护航。 |
-| `title` | `VARCHAR(40)` | 非空；未设默认 | — | 商品业务标题，2～40字；当前卡片主标题显示发布者，不等于不保存此字段。 |
-| `description` | `VARCHAR(200)` | 非空；未设默认 | — | 服务说明，接口5～200字。 |
+| `title` | `VARCHAR(40)` | 非空；未设默认 | — | 商品卡主标题，1～40 字。 |
+| `play_category` | `VARCHAR(16)` | 非空，默认「综合」 | — | 俱乐部填写的玩法类目，创建接口要求显式填写，保留「全部」作为筛选项。 |
+| `cover_key` | `VARCHAR(64)` | 可空 | — | 封面上传内容的 SHA-256 十六进制版本，随图片一起变更，移除后为空。 |
+| `description` | `VARCHAR(200)` | 非空；未设默认 | — | 服务说明，最多 200 字。 |
 | `price` | `INT` | 非空；未设默认 | — | 商品单价，100～100000分；组队每小时/护航每份，买家不能改价。 |
 | `task` | `VARCHAR(200)` | 非空；未设默认 | — | 旧任务兼容字段，新建写空字符串，编辑不再改写旧值。 |
 | `active` | `BOOLEAN` | 非空；未设默认 | — | 是否在售；下架禁止新下单和未支付商品订单付款。 |
@@ -691,7 +700,19 @@ flowchart LR
 - `CONSTRAINT ck_product_seller CHECK ((seller_type='club' AND user_id IS NULL AND player_id IS NULL) OR (seller_type='member' AND user_id IS NOT NULL AND player_id IS NOT NULL))`。
 - `CONSTRAINT ck_product_official_only CHECK (seller_type='club')`。
 - 普通索引 `ix_product_catalog(active,game_id,service_type,created_at)`。
+- 普通索引 `ix_product_play_category(club_id,active,game_id,play_category)` 用于枚举单店玩法。
 - 主键已单独列出；外键实现可能隐式建立支撑索引，实际索引名以 `SHOW INDEX` 为准。
+
+<a id="product-cover"></a>
+
+### 12a. `product_cover` — 商品封面
+
+每件商品最多一张当前封面。替换或移除图片与更新商品在同一事务内完成。列表查询不读取图片字节。
+
+| 字段 | 类型 | 可空 / 默认 | 键 | 业务意义 |
+|---|---|---|---|---|
+| `product_id` | `VARCHAR(48)` | 非空 | PK、FK | 引用 `product.id`，删除商品时级联删除。 |
+| `jpeg` | `MEDIUMBLOB` | 非空 | — | 服务端重新编码后的方形 JPEG。 |
 
 <a id="club-order"></a>
 
@@ -756,6 +777,7 @@ flowchart LR
 - `CONSTRAINT ck_order_status CHECK(status IN ('unpaid','waiting','accepted','serving','confirming','completed','cancelled'))`。
 - `CONSTRAINT ck_order_copies CHECK(copies BETWEEN 1 AND 99)`。
 - 普通索引 `ix_order_owner(boss_id,created_at)`。
+- 商品购买份数索引 `ix_order_product_paid(product_id,club_id,paid_at,status,refund_status,refund_amount,amount,copies)`。
 - 普通索引 `ix_order_hall(status,service_type,game_id,created_at)`。
 - 普通索引 `ix_order_invitation(preferred_player_id,status)`。
 - 普通索引 `ix_order_expiry(status,expires_at)`。

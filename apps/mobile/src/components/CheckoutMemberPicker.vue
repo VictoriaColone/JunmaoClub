@@ -215,17 +215,17 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.checkout-member-picker { min-width:0; padding:3px 14px; border:1px solid var(--club-border); border-radius:var(--club-radius); background:var(--club-surface); }
+.checkout-member-picker { min-width:0; padding:5px 18px; border-radius:var(--club-radius); background:var(--club-surface); }
 .picker-trigger,.picker-row,.trigger-action,.picker-search { display:flex; align-items:center; gap:8px; }
 .picker-trigger { width:100%; min-height:58px; justify-content:space-between; text-align:left; }
 .trigger-summary { display:grid; gap:4px; min-width:0; }
-.picker-title,.row-name { font-size:15px; font-weight:650; }
+.picker-title,.row-name { font-size:16px; font-weight:650; }
 .picker-value,.picker-status,.row-state { color:var(--club-secondary); font-size:13px; }
 .picker-value,.row-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .trigger-action { flex:none; color:var(--club-primary); font-size:13px; }
 .picker-panel { padding:8px 0 6px; border-top:1px solid var(--club-border); }
-.picker-search { min-height:44px; padding:0 10px; border:1px solid var(--club-border); border-radius:var(--club-radius-sm); background:var(--club-bg); }
-.member-search-input { flex:1; min-width:0; color:var(--club-text); font-size:15px; }
+.picker-search { min-height:44px; padding:0 10px; border:1px solid var(--club-border); border-radius:var(--club-pill); background:var(--club-bg); }
+.member-search-input { flex:1; min-width:0; color:var(--club-text); font-size:16px; }
 .picker-options { margin-top:6px; }
 .picker-row { width:100%; min-width:0; height:56px; padding:0 2px; border-top:1px solid var(--club-border); text-align:left; --escort-avatar-size:32px; --escort-avatar-font:15px; }
 .public-row { height:48px; border-top:0; }

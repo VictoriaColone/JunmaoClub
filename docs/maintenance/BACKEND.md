@@ -10,10 +10,19 @@
 |---|---|
 | 产品版本 | **1.0.2**，前后端共用产品版本 |
 | 发布状态 | **1.0.2 生产后端及网关已部署**。小程序已上传开发版，未提交审核 |
-| 核对日期 / 初始源码基线 | 2026-12-30，Asia/Shanghai / `33695dc` |
-| 数据库结构 | 本地与生产均为 **V51**，详见[迁移记录](DATABASE.md) |
+| 核对日期 / 初始源码基线 | 2027-01-01，Asia/Shanghai / `33695dc` |
+| 数据库结构 | 本地 **V52**，最近部署记录 **V51**，详见[迁移记录](DATABASE.md) |
 | 公网浏览器来源 | `veteranclub.icu`、`junmaoclub.com`、`junmaoclub.cn` 各自的 `https://www.*` 与 `https://ops.*`，均使用同源 `/api/` |
 | 配套手册 | [前端：页面与入口](FRONTEND.md) · [数据库：表与字段](DATABASE.md) |
+
+## 2027-01-01 · 1.0.2 商品目录、玩法和封面（本地 V52）
+
+- `GET /v1/catalog/products` 省略 `serviceType` 时返回组队与护航商品。可指定 `playCategory`。单俱乐部非收藏查询的第一页返回该店当前游戏范围内的全部在售玩法 `playCategories`，不受当前页或已选玩法限制。游戏 ID 来自平台游戏目录。
+- `sort` 支持 `recommended`、`priceAsc`、`priceDesc`、`heatAsc` 和 `heatDesc`。仅默认排序使用商品广告位。按排序值、商品 ID 和配置版本续页。切换筛选或排序需要重新查询第一页。
+- `heat` 由同店同商品已支付订单的 `copies` 求和，排除未付款、已取消和已全额退款。部分退款保留原购买份数。小时数不作份数。无订单为 0，前端少于 100 份隐藏。创建与修改商品均拒绝传入 `heat`。
+- `POST /v1/admin/products` 要求非空 `playCategory`（1～16 字，保留「全部」）。`PATCH /v1/admin/products/{id}` 可改类目。`cover` 接受最长边 640 像素的方形 JPEG 数据 URL，解码上限 45 KiB，省略保留，空串移除。服务端重新编码，列表只发 `coverUrl`。下架的封面只供本店有权限的人员预览。商品服务类型仍决定下单规则。
+- 网关沿用 64 KiB 的普通请求上限。商品新增、编辑只对匹配 JPEG 数据 URL 格式的 `cover` 字段沿用图片字段处理，其他字段继续检查。发布时同步 `deploy/public/junmao-waf.conf`，在带 Nginx 和 ModSecurity 的环境运行 `deploy/public/verify_waf.py` 验证。
+- 本地 HTTP 集成测试覆盖混排、跨页排序、玩法、有效份数、拒绝手填热度和图片权限。升级顺序为备份、V52 和后端、管理后台及用户端。详见 [OpenAPI](../../server/openapi.json)。未部署。
 
 ## 2026-12-30 · 1.0.2 俱乐部提现开放日与冻结期（已部署）
 
@@ -458,7 +467,9 @@ flowchart LR
 | `GET /v1/catalog/clubs` | 匿名可读 | 营业中俱乐部的内部 ID、六位编号、名称、收藏人数 `favoriteCount`、去重成员人数 `memberCount` 和按游戏、服务类型分组的 `offers`。先应用俱乐部广告位，空位按官方优先和名称补齐。入驻申请选项仍为原有三个字段 |
 | `GET /v1/account/club-follows` | 用户本人 | 返回会话用户 ID 和当前收藏的营业中俱乐部 ID 列表 |
 | `POST /v1/account/club-follows` | 用户本人，`expectedUserId,clubId,following` | 按指定布尔状态收藏或取消，返回更新后列表。同一设置可重试，账号变化或收藏未营业俱乐部返回 409 |
-| `GET /v1/catalog/products` | 必填 `serviceType`，可选 `gameId,query,clubId,following,cursor` | 每页最多 10 件在售商品。选择俱乐部和收藏范围先取交集，再搜索、排序和分页。「招募」匿名可读，`following=true` 仅用户本人可读 |
+| `GET /v1/catalog/products` | 可选 `gameId,serviceType,playCategory,sort,query,clubId,following,cursor` | 每页最多 10 件。先取俱乐部与收藏范围的交集，再搜索和排序。默认混排两类服务，`following=true` 仅用户本人可读 |
+| `GET /v1/catalog/products/{id}/cover` | 匿名可读，必填 `v` | 营业中俱乐部在售商品的当前封面，返回 JPEG |
+| `GET /v1/admin/products/{id}/cover` | 本店管理员或只读人员，必填 `v` | 预览本店商品当前封面，含下架商品，返回 JPEG 数据 URL |
 | `GET /v1/catalog/clubs/{club}/banners` | 匿名可读 | 按位置列出有效活动和成员广告。公开图片用 `/{id}/cover` 或 `/{id}/activity` 读取，旧版本和无效目标返回 404 |
 | `GET、POST /v1/admin/club-banners` | 当前俱乐部管理员 | 查询配置及可选成员，或用位置 1 至 6 保存一条广告。编辑须带 expectedId，删除用 `DELETE /v1/admin/club-banners/{id}`。官方后台管理自营俱乐部 |
 | `GET、POST /v1/account/social` | 用户本人 | 查询关注数、粉丝数、收藏数，或用 expectedUserId、profileId 和 following 设置关注状态。目标须为公开达人或自己的粉丝。不能关注自己 |

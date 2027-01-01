@@ -68,6 +68,7 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
           :key="item.value"
           class="order-filter"
           :class="{'is-selected': item.value === props.status}"
+          :aria-pressed="item.value === props.status"
           hover-class="club-pressed"
           @tap="emit('filter', item.value)"
         >{{ item.label }}</button>
@@ -141,78 +142,70 @@ const confirmationById = computed(() => Object.fromEntries(cards.value
 @use "../styles/press-feedback";
 
 .order-list { min-width: 0; }
-.order-filters {
-  width: 100%;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--club-border);
-  white-space: nowrap;
-}
-.order-filter-row { display: inline-flex; align-items: stretch; min-width: 100%; gap: 6px; }
+.order-filters { width: 100%; margin-bottom: 14px; white-space: nowrap; }
+.order-filter-row { display: inline-flex; min-width: 100%; gap: 5px; }
 .order-filter {
   flex: 1 0 auto;
   min-height: 44px;
-  padding: 8px 10px;
-  border-bottom: 2px solid transparent;
+  padding: 8px 14px;
+  border-radius: var(--club-pill);
   color: var(--club-secondary);
-  font-size: 12px;
+  font-size: 14px;
   white-space: nowrap;
 }
-.order-filter.is-selected { border-bottom-color: var(--club-primary); color: var(--club-primary); font-weight: 650; }
-.is-worker .order-filter.is-selected { border-bottom-color: var(--club-purple); color: var(--club-purple); }
+.order-filter.is-selected { background: var(--club-text); color: #fff; font-weight: 650; }
+.order-filter:focus-visible { outline-offset: -3px; }
+
 .order-list-card, .order-empty {
   margin: 0 0 12px;
   padding: 16px;
-  border: 1px solid var(--club-border);
   border-radius: var(--club-radius);
   background: var(--club-surface);
 }
 .order-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .order-card-heading { flex: 1; min-width: 0; }
-.order-card-title { color: var(--club-text); font-size: 16px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
-.order-card-units { margin-top: 5px; color: var(--club-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.order-card-title { color: var(--club-text); font-size: 17px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+.order-card-units { margin-top: 5px; color: var(--club-secondary); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .order-card-status {
   flex: 0 0 auto;
   padding: 3px 8px;
-  border-radius: 5px;
-  background: var(--club-purple-bg);
-  color: var(--club-purple);
-  font-size: 11px;
+  border-radius: 9px;
+  background: var(--club-wash);
+  color: var(--club-link);
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
 }
-.order-card-status.is-unpaid, .order-card-status.is-serving, .order-card-status.is-completed {
-  background: var(--club-green-bg);
-  color: var(--club-primary);
-}
+.order-card-status.is-serving, .order-card-status.is-completed { background: var(--club-success-bg); color: var(--club-success); }
 .order-card-status.is-cancelled { background: var(--club-bg); color: var(--club-secondary); }
-.order-card-status.is-hold { background: var(--club-bg); color: var(--club-warning); }
+.order-card-status.is-unpaid, .order-card-status.is-hold { background: var(--club-warning-bg); color: var(--club-warning); }
 .order-card-meta { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; }
-.worker-confirmation { color:var(--club-purple);line-height:1.6;font-size:13px;overflow-wrap:anywhere; }
-.order-card-row { display: flex; gap: 8px; font-size: 12px; line-height: 1.55; }
+.worker-confirmation { color:var(--club-link);line-height:1.6;font-size:13px;overflow-wrap:anywhere; }
+.order-card-row { display: flex; gap: 8px; font-size: 13px; line-height: 1.55; }
 .order-card-row > text:first-child { flex: 0 0 66px; color: var(--club-secondary); }
 .order-card-row > text:last-child { flex: 1; min-width: 0; color: var(--club-text); overflow-wrap: anywhere; }
-.order-card-row > .order-card-invitation:last-child { color: var(--club-purple); }
+.order-card-row > .order-card-invitation:last-child { color: var(--club-link); }
 .order-card-foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; padding-top: 12px; border-top: 1px solid var(--club-border); }
-.order-card-total { display: flex; flex: 1 1 100px; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; }
-.order-card-total-label, .order-card-income { color: var(--club-secondary); font-size: 11px; line-height: 1.5; }
-.order-card-amount { color: var(--club-primary); font-size: 20px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+.order-card-total { display: flex; flex: 1 1 auto; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; }
+.order-card-total-label, .order-card-income { color: var(--club-secondary); font-size: 12px; line-height: 1.5; }
+.order-card-amount { color: var(--club-text); font-size: 22px; font-weight: 680; font-variant-numeric: tabular-nums; line-height: 1.35; overflow-wrap: anywhere; }
 .order-card-income.is-hold { color: var(--club-warning); }
-.order-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.order-card-actions { max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .order-details, .order-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 7px 8px;
-  border-radius: var(--club-radius-sm);
-  font-size: 12px;
+  border-radius: var(--club-pill);
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
-.order-details { gap: 3px; color: var(--club-purple); }
+.order-details { gap: 3px; color: var(--club-link); }
 .order-details-arrow { font-size: 17px; line-height: 1; }
-.order-action { padding-right: 12px; padding-left: 12px; background: var(--club-primary); color: #1b2412; }
+.order-action { padding-right: 12px; padding-left: 12px; background: var(--club-primary); color: #fff; }
 .order-empty { padding: 28px 16px; text-align: center; }
 .order-empty-title { color: var(--club-secondary); font-size: 14px; }
 .order-empty > .order-action { margin-top: 14px; }

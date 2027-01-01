@@ -45,8 +45,8 @@ const metrics=[
 function openList(page:string){uni.navigateTo({url:'/pages/account/'+page});}
 const roles=[{id:'buyer',label:'用户'},{id:'worker',label:'护航'}] as const;
 const isWorker=computed(()=>props.role==='worker');
-const initial=computed(()=>Array.from(props.name.trim())[0]||'✳');
-const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
+const initial=computed(()=>Array.from(props.name.trim())[0]||'君');
+const iconColor=computed(()=>isWorker.value?'var(--club-primary)':'var(--club-link)');
 </script>
 
 <template>
@@ -97,7 +97,7 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
         <text class="club-account-section-title">{{isWorker?'我的接单':'我的订单'}}</text>
         <button class="club-account-all" hover-class="club-pressed" :disabled="busy" @tap="emit('open-orders')">
           <text>{{isWorker?'全部接单':'全部订单'}}</text>
-          <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
+          <UniIcons type="arrow-right" color="var(--club-muted)" :size="13"/>
         </button>
       </view>
       <view class="club-account-shortcuts">
@@ -123,39 +123,39 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
         <button v-if="walletVisible" class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('wallet')">
           <UniIcons type="wallet" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">我的钱包</text>
-          <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
+          <UniIcons type="arrow-right" color="var(--club-muted)" :size="13"/>
         </button>
         <button class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('identity')">
           <UniIcons type="auth" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">实名认证</text>
           <text v-if="identityStatus" class="club-account-menu-value">{{identityStatus}}</text>
-          <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
+          <UniIcons type="arrow-right" color="var(--club-muted)" :size="13"/>
         </button>
         <button v-if="securityVisible&&!buyerTest" class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('security')">
           <UniIcons type="locked" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">账号安全</text>
           <text class="club-account-menu-value">密码与注销</text>
-          <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
+          <UniIcons type="arrow-right" color="var(--club-muted)" :size="13"/>
         </button>
       </view>
       <view class="club-account-menu">
         <button v-if="!buyerTest" class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('onboarding')">
           <UniIcons type="personadd" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">{{canWork?'入驻与接单资格':'申请入驻'}}</text>
-          <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
+          <UniIcons type="arrow-right" color="var(--club-muted)" :size="13"/>
         </button>
         <!-- #ifdef MP-WEIXIN -->
         <button class="club-account-menu-row" open-type="contact" hover-class="club-pressed" :disabled="busy">
           <UniIcons type="headphones" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">联系客服</text>
-          <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
+          <UniIcons type="arrow-right" color="var(--club-muted)" :size="13"/>
         </button>
         <!-- #endif -->
         <!-- #ifndef MP-WEIXIN -->
         <button class="club-account-menu-row" hover-class="club-pressed" :disabled="busy" @tap="emit('help')">
           <UniIcons type="headphones" :color="iconColor" :size="20"/>
           <text class="club-account-menu-label">联系客服</text>
-          <UniIcons type="arrow-right" color="#8d98ad" :size="13"/>
+          <UniIcons type="arrow-right" color="var(--club-muted)" :size="13"/>
         </button>
         <!-- #endif -->
       </view>
@@ -167,21 +167,24 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
       hover-class="club-pressed"
       :disabled="busy"
       @tap="emit('logout')"
-    >退出登录</button>
+    >
+      <text>退出登录</text>
+    </button>
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@use "../styles/materials";
 .club-account{
-  --account-accent:var(--club-purple,#baa7f2);
-  --account-tint:var(--club-purple-bg,#baa7f212);
+  --account-accent:var(--club-link);
+  --account-tint:var(--club-wash);
   width:100%;
   min-width:0;
-  color:var(--club-text,#eef0f6);
+  color:var(--club-text);
 }
 .club-account-worker{
-  --account-accent:var(--club-primary,#d9fd88);
-  --account-tint:var(--club-green-bg,#d9fd8810);
+  --account-accent:var(--club-primary);
+  --account-tint:var(--club-tint);
 }
 .club-account button{
   box-sizing:border-box;
@@ -194,25 +197,24 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
 }
 .club-account button::after{border:0}
 .club-account button[disabled]{opacity:.45}
-.club-account-profile,.club-account-shortcuts,.club-account-menu{
-  border:1px solid var(--club-border,#2c3341);
-  border-radius:15px;
-  background:var(--club-surface,#191d26);
+.club-account-shortcuts,.club-account-menu{
+  border:0;
+  border-radius:var(--club-radius);
+  background:var(--club-surface);
 }
-.club-account-profile{
-  background:linear-gradient(135deg,var(--account-tint),transparent 63%),var(--club-surface,#191d26);
-}
-.club-account-profile-head{display:flex;align-items:center;gap:14px;padding:17px 15px}
-.club-account .club-account-edit{display:flex;flex:none;align-items:center;justify-content:center;min-height:44px;margin-left:auto;padding:0 6px;color:var(--account-accent);font-size:13px;font-weight:600}
+
+.club-account-profile-head{display:flex;align-items:center;gap:12px;padding:16px 2px 22px}
+.club-account .club-account-edit{display:flex;flex:none;align-items:center;justify-content:center;min-height:44px;margin-left:auto;padding:0 13px;border-radius:var(--club-pill);background:var(--club-surface);box-shadow:var(--club-elevation);color:var(--account-accent);font-size:13px;font-weight:600}
 .club-account-picture{display:block;width:100%;height:100%;border-radius:inherit}
 .club-account-bio{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .club-account-avatar{
   display:flex;
-  flex:0 0 56px;
+  flex:0 0 68px;
   align-items:center;
   justify-content:center;
-  height:56px;
-  border-radius:14px;
+  height:68px;
+  border-radius:50%;
+  box-shadow:0 0 0 3px var(--club-surface), var(--club-elevation);
   background:var(--account-tint);
   color:var(--account-accent);
   font-size:25px;
@@ -220,15 +222,15 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
   line-height:1;
 }
 .club-account-profile-copy{min-width:0}
-.club-account-name{font-size:19px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
-.club-account-welcome{margin-top:5px;color:var(--club-secondary,#a2aaba);font-size:13px;line-height:1.5}
-.profile-metrics{display:flex;padding:0 15px 13px;gap:8px}
+.club-account-name{font-size:23px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.club-account-welcome{margin-top:5px;color:var(--club-secondary);font-size:13px;line-height:1.5}
+.profile-metrics{display:flex;padding:0 0 12px;gap:8px}
 .club-account .social-metric{display:flex;position:relative;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:54px;color:var(--club-secondary);font-size:13px;line-height:1.25}
 .social-metric+.social-metric::before{content:'';position:absolute;left:-4px;top:14px;height:24px;width:1px;background:var(--club-border)}
 .metric-value{font-size:20px;line-height:1.2;font-weight:680;font-variant-numeric:tabular-nums;color:var(--club-text)}
-.club-account-role-row{display:flex;align-items:center;gap:12px;padding:0 15px 15px}
-.club-account-role-label{flex:none;color:var(--club-secondary,#a2aaba);font-size:12px}
-.club-account-roles{display:flex;flex:1;min-width:0;gap:4px;padding:3px;border-radius:10px;background:var(--club-bg,#101218)}
+.club-account-role-row{display:flex;align-items:center;gap:14px;padding:6px 0 0}
+.club-account-role-label{flex:none;color:var(--club-secondary);font-size:12px}
+.club-account-roles{@include materials.track;display:flex;flex:1;min-width:0;gap:4px}
 .club-account .club-account-role{
   display:flex;
   align-items:center;
@@ -237,18 +239,18 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
   min-width:0;
   min-height:44px;
   padding:7px 8px;
-  border-radius:7px;
-  color:var(--club-secondary,#a2aaba);
+  border-radius:var(--club-pill);
+  color:var(--club-secondary);
   font-size:13px;
   font-weight:650;
   line-height:1.4;
 }
 .club-account-role:focus-visible{outline:2px solid var(--account-accent);outline-offset:-2px}
-.club-account .club-account-role-selected{background:var(--account-tint);color:var(--account-accent)}
-.club-account-section{margin-top:20px}
+.club-account .club-account-role-selected{@include materials.selected;color:var(--account-accent)}
+.club-account-section{margin-top:16px}
 .club-account-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 2px}
-.club-account-section-title{font-size:16px;font-weight:700;line-height:1.4}
-.club-account .club-account-all{display:flex;align-items:center;gap:5px;min-height:44px;padding:5px 0 5px 9px;color:var(--club-secondary,#a2aaba);font-size:12px}
+.club-account-section-title{font-size:19px;font-weight:700;line-height:1.4}
+.club-account .club-account-all{display:flex;align-items:center;gap:5px;min-height:44px;padding:5px 0 5px 9px;color:var(--club-secondary);font-size:12px}
 .club-account-shortcuts{display:flex;align-items:stretch;padding:8px 4px}
 .club-account .club-account-shortcut{
   display:flex;
@@ -262,23 +264,33 @@ const iconColor=computed(()=>isWorker.value?'#d9fd88':'#baa7f2');
   padding:8px 3px;
   border-radius:8px;
 }
-.club-account-shortcut-count{font-size:17px;line-height:1.2;font-weight:700}
-.club-account-shortcut-label{color:var(--club-secondary,#a2aaba);font-size:11px;line-height:1.4;white-space:normal}
-.club-account-menu+.club-account-menu{margin-top:10px}
+.club-account-shortcut-count{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-size:19px;line-height:1.2;font-weight:700}
+.club-account-shortcut-label{color:var(--club-secondary);font-size:12px;line-height:1.4;white-space:normal}
+.club-account-menu+.club-account-menu{margin-top:18px}
 .club-account-menu{overflow:hidden}
-.club-account .club-account-menu-row{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:4px 14px;text-align:left}
-.club-account .club-account-menu-row+.club-account-menu-row{border-top:1px solid var(--club-border,#2c3341)}
-.club-account-menu-label{flex:1;min-width:0;font-size:13px;line-height:1.45;white-space:normal}
-.club-account-menu-value{max-width:40%;color:var(--club-secondary,#a2aaba);font-size:11px;line-height:1.4;text-align:right;white-space:normal}
+.club-account .club-account-menu-row{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;padding:6px 16px;text-align:left}
+.club-account .club-account-menu-row+.club-account-menu-row{position:relative}
+.club-account-menu-row+.club-account-menu-row::before{content:'';position:absolute;top:0;left:46px;right:0;height:1px;background:var(--club-border)}
+.club-account-menu-label{flex:1;min-width:0;font-size:15px;line-height:1.45;white-space:normal}
+.club-account-menu-value{max-width:40%;color:var(--club-secondary);font-size:12px;line-height:1.4;text-align:right;white-space:normal}
 .club-account .club-account-logout{
+  display:flex;
+  align-items:center;
+  justify-content:center;
   width:100%;
-  min-height:46px;
+  min-height:48px;
   margin-top:20px;
-  padding:7px 12px;
-  border:1px solid var(--club-border,#2c3341);
-  border-radius:12px;
-  color:var(--club-danger,#e5a2a2);
-  font-size:13px;
-  font-weight:650;
+  padding:0 14px;
+  border:0;
+  border-radius:var(--club-pill);
+  background:var(--club-surface);color:var(--club-danger);
+  font-size:15px;
+  font-weight:400;
+  line-height:1.4;
+}
+@media(max-width:359px){
+  .club-account-avatar{flex-basis:54px;height:54px}
+  .club-account-name{font-size:19px}
+  .club-account .club-account-edit{padding:0 9px}
 }
 </style>

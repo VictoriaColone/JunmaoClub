@@ -51,11 +51,11 @@ async function toggle(){
 .person-icon {
   display:block;width:19px;height:19px;flex:none;pointer-events:none;
   background:center / contain no-repeat;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9fd88' stroke-width='1.75' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='9' cy='7.5' r='3.8'/%3E%3Cpath d='M2.5 20a6.5 5.5 0 0 1 13 0M19 8.5v7M15.5 12h7'/%3E%3C/svg%3E");
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300675d' stroke-width='1.75' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='9' cy='7.5' r='3.8'/%3E%3Cpath d='M2.5 20a6.5 5.5 0 0 1 13 0M19 8.5v7M15.5 12h7'/%3E%3C/svg%3E");
 }
 .compact .person-icon {width:16px;height:16px;}
 .following .person-icon {
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aab1c1' stroke-width='1.75' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='9' cy='7.5' r='3.8'/%3E%3Cpath d='M2.5 20a6.5 5.5 0 0 1 13 0M15.5 11.5l2.5 2.5 4.5-5'/%3E%3C/svg%3E");
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23465c56' stroke-width='1.75' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='9' cy='7.5' r='3.8'/%3E%3Cpath d='M2.5 20a6.5 5.5 0 0 1 13 0M15.5 11.5l2.5 2.5 4.5-5'/%3E%3C/svg%3E");
 }
 .busy {opacity:.65;}
 @media(prefers-reduced-motion:reduce){.follow-person{transition:none;}}

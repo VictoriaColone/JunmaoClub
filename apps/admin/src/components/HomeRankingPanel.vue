@@ -114,7 +114,7 @@ void load(kind.value);
       </div>
       <el-button :icon="Refresh" :disabled="loading||saving" @click="load(kind)">刷新</el-button>
     </div>
-    <p class="ranking-note">留空的位置自动补齐。下架、停业或不符合筛选条件的内容会自动跳过。<span v-if="kind==='clubs'">对应「推荐」页的俱乐部列表。招募筛选栏最多展示 3 家。</span><span v-else-if="kind==='members'">对应「大神」页的成员列表。</span></p>
+    <p class="ranking-note">留空的位置自动补齐。下架、停业或不符合筛选条件的内容会自动跳过。<span v-if="kind==='clubs'">对应「推荐」页的俱乐部列表。精选页的筛选栏最多展示 3 家。</span><span v-else-if="kind==='members'">对应「大神」页的成员列表。</span><span v-else>对应「精选」页的推荐排序。按价格或热度排序时不置顶。</span></p>
     <p v-if="warning" class="ranking-error" role="alert">{{warning}} <el-button link @click="load(kind)">重新读取</el-button></p>
     <p v-if="loading" class="ranking-note" role="status">正在读取广告位…</p>
     <template v-if="saved">

@@ -2,6 +2,7 @@
 import {computed,ref,watch} from 'vue';
 import type {ClubOption} from '@stellar/core';
 import UniIcons from '@club-ui/uni-icons/uni-icons.vue';
+import CatalogSearch from './CatalogSearch.vue';
 import {VISIBLE_OPTIONS,catalogShortcuts,searchClubs,toggleClub} from '../services/home-catalog';
 
 defineOptions({options:{styleIsolation:'apply-shared'}});
@@ -47,15 +48,12 @@ function expand(){
       </template>
     </view>
     <view v-if="open" class="club-picker">
-      <view class="club-search">
-        <UniIcons type="search" :size="17" color="#a2aaba"/>
-        <input @touchstart.stop v-model="keyword" maxlength="60" placeholder="搜索俱乐部名称或 ID" aria-label="搜索俱乐部名称或 ID" confirm-type="search"/>
-      </view>
+      <CatalogSearch v-model="keyword" :maxlength="60" placeholder="搜索俱乐部名称或 ID"/>
       <view v-for="club in rows" :key="club.id" class="club-choice">
         <button class="club-toggle" :class="{chosen:selected.includes(club.id)}" hover-class="club-pressed"
           role="button" tabindex="0" :aria-pressed="selected.includes(club.id)" @tap="toggle(club.id)">
           <view class="club-check" aria-hidden="true">
-            <UniIcons v-if="selected.includes(club.id)" type="checkmarkempty" :size="14" color="#101218"/>
+            <UniIcons v-if="selected.includes(club.id)" type="checkmarkempty" :size="14" color="#ffffff"/>
           </view>
           <view class="club-details">
             <text>{{club.name}}</text>
@@ -87,26 +85,26 @@ function expand(){
 @use "../styles/filter-chevron";
 @use "../styles/favorite-mark";
 .club-selector {margin:6px 0 15px;font-size:12px;color:var(--club-secondary)}
-.club-shortcuts,.club-expand,.club-search,.club-choice,.club-toggle,.club-check,.club-pager {display:flex;align-items:center}
+.club-shortcuts,.club-expand,.club-choice,.club-toggle,.club-check,.club-pager {display:flex;align-items:center}
 .club-shortcuts {gap:6px}
 .club-selector button {display:flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;margin:0;padding:0;line-height:1.4;font-size:12px;}
 .club-selector .club-expand,.club-selector .club-chip {position:relative;gap:4px;padding:0 9px;color:var(--club-secondary)}
 .club-selector .club-expand {flex:none;}
-.club-selector .club-chip {min-width:66px;flex:0 1 auto}
+.club-selector .club-chip {min-width:44px;flex:0 1 auto}
 .club-shortcuts.full .club-chip {flex:1 1 0;min-width:0;padding:0 5px;}
 .club-chip text {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.club-expand::before,.club-chip::before {position:absolute;content:'';inset:6px 0;border-radius:18px;border:1px solid var(--club-border);pointer-events:none}
+.club-expand::before,.club-chip::before {position:absolute;content:'';inset:6px 0;border-radius:18px;border:1px solid transparent;background:var(--club-raised);pointer-events:none}
 .club-selector .chosen,.club-done {color:var(--club-primary)}
-.chosen::before {background:#d9fd8810;border-color:#d9fd884d}
+.club-expand > text,.club-chip > text {position:relative}
+.club-shortcuts .chosen {font-weight:650;color:var(--club-text)}
+.chosen::before {background:var(--club-surface);border-color:transparent;box-shadow:var(--club-elevation)}
 .club-limit {flex:1;text-align:right;font-size:11px}
 .club-reset {color:var(--club-text)}
 .club-picker {padding:12px 12px 4px;border:1px solid var(--club-border);border-radius:var(--club-radius);background:var(--club-surface)}
-.club-search {padding:0 10px;gap:8px;min-height:44px;margin-bottom:5px;border-radius:9px;background:var(--club-bg)}
-.club-search input {flex:1;min-width:0;font-size:13px;color:var(--club-text)}
 .club-choice {gap:8px}
 .club-choice+.club-choice,.club-pager {border-top:1px solid var(--club-border)}
 .club-selector .club-toggle {flex:1;gap:10px;min-width:0;padding:9px 0;justify-content:flex-start;text-align:left;color:var(--club-text);font-size:14px}
-.club-check {justify-content:center;flex:none;width:17px;height:17px;border:1px solid var(--club-secondary);border-radius:5px}
+.club-check {justify-content:center;flex:none;width:17px;height:17px;border:1px solid var(--club-secondary);border-radius:50%}
 .chosen .club-check {background:var(--club-primary);border-color:var(--club-primary)}
 .club-details {min-width:0;overflow-wrap:anywhere}
 .club-code {display:block;margin-top:2px;font-size:11px;color:var(--club-secondary)}

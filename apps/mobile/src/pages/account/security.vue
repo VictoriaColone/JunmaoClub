@@ -93,7 +93,7 @@ onUnmounted(()=>{pageRevision++;clear();phone.value='';if(timer)clearInterval(ti
   <view class="account-subpage" :style="pageStyle">
     <view class="account-subpage-nav" :style="headerStyle">
       <button hover-class="club-pressed" class="account-subpage-back" aria-label="返回上一页" @tap="back">
-        <UniIcons type="arrow-left" :size="22" color="#e9ebf1"/>
+        <UniIcons type="arrow-left" :size="22" color="var(--club-text)"/>
       </button>
       <view class="account-subpage-title">账号安全</view>
     </view>
@@ -102,7 +102,7 @@ onUnmounted(()=>{pageRevision++;clear();phone.value='';if(timer)clearInterval(ti
         <view v-if="loginUnavailable" class="account-subpage-group account-subpage-feedback">当前预览尚未连接登录服务。</view>
         <template v-else>
           <view class="account-subpage-summary security-summary">
-            <view class="account-subpage-icon"><UniIcons type="locked" :size="22" color="#d9fd88"/></view>
+            <view class="account-subpage-icon"><UniIcons type="locked" :size="22" color="var(--club-primary)"/></view>
             <view>
               <view class="account-subpage-note">绑定手机</view>
               <view class="account-subpage-heading">{{maskedPhone}}</view>
@@ -149,16 +149,17 @@ onUnmounted(()=>{pageRevision++;clear();phone.value='';if(timer)clearInterval(ti
   </view>
 </template>
 
-<style lang="scss">@import "../../styles/mobile.scss";</style>
+<style lang="scss">@use "../../styles/mobile";</style>
 <style scoped lang="scss">
 @use "../../styles/account-layout";
+@use "../../styles/materials";
 
 .security-summary { align-items: center; }
-.security-modes { display: flex; gap: 6px; margin-bottom: 16px; padding: 4px; border: 1px solid var(--club-border); border-radius: var(--club-radius-sm); background: var(--club-surface); }
-.security-modes > button { flex: 1; min-height: 40px; padding: 7px 5px; border-radius: 8px; color: var(--club-secondary); font-size: 13px; white-space: nowrap; }
-.security-modes > button.active { background: var(--club-green-bg); color: var(--club-primary); font-weight: 650; }
+.security-modes { @include materials.track; display: flex; gap: 3px; margin-bottom: 18px; }
+.security-modes > button { flex: 1; min-width: 0; min-height: 44px; padding: 7px 2px; border-radius: var(--club-pill); color: var(--club-secondary); font-size: 13px; }
+.security-modes > button.active { @include materials.selected; font-weight: 650; }
 .security-code { display: flex; align-items: center; gap: 8px; }
 .security-code > input { flex: 1; min-width: 0; }
 .security-code > button { flex-shrink: 0; white-space: nowrap; }
-.account-subpage-action > .danger { background: #efaaaa; color: #351616; }
+.account-subpage-action > .danger { background: var(--club-danger); color: #fff; }
 </style>

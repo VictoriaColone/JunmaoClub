@@ -12,12 +12,12 @@ $heart: "M12 20.6C10.9 19.9 2.4 14.15 2.4 8.9A5.36 5.36 0 0 1 12 5.65A5.36 5.36 
   transform-origin:50% 50%;
 }
 .favorite-mark::before {
-  @include heart("%23e4e6f1","none");
+  @include heart("%23485568","none");
   transform:scale(1);opacity:1;
-  transition:transform 220ms cubic-bezier(.2,1.5,.45,1),opacity 110ms ease-out;
+  transition:transform 160ms ease-out,opacity 110ms ease-out;
 }
 .favorite-mark::after {
-  @include heart("%23ff819c","%23ff819c");
+  @include heart("%23d22649","%23d22649");
   transform:scale(.25);opacity:0;
   transition:transform 165ms ease-in,opacity 135ms ease-in;
 }
@@ -26,7 +26,7 @@ $heart: "M12 20.6C10.9 19.9 2.4 14.15 2.4 8.9A5.36 5.36 0 0 1 12 5.65A5.36 5.36 
 }
 .favorite-mark.is-saved::after {
   opacity:1;transform:scale(1);
-  transition:transform 270ms cubic-bezier(.18,1.65,.42,1),opacity 90ms ease-out;
+  transition:transform 160ms ease-out,opacity 90ms ease-out;
 }
 @media(prefers-reduced-motion:reduce){
   .favorite-mark::before,.favorite-mark::after,.favorite-mark.is-saved::after{transition:none;}

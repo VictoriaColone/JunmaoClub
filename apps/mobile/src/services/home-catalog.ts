@@ -1,8 +1,8 @@
-import type {ClubOption,ServiceType} from '@stellar/core';
+import type {ClubOption} from '@stellar/core';
 import {gestureAxis,type TouchPoint} from './gesture-axis';
 
 export const homeTabs=[
-  {id:'recommended',label:'招募'},
+  {id:'recommended',label:'精选'},
   {id:'clubs',label:'推荐'},
   {id:'members',label:'大神'},
 ] as const;
@@ -12,10 +12,10 @@ export function isProductFeed(tab:HomeTab):tab is 'recommended' {
 }
 export function homeIndex(tab:HomeTab){return homeTabs.findIndex(item=>item.id===tab);}
 export function emptyFilters(){
-  return {serviceType:'hourly' as ServiceType,gameId:'all',search:'',clubIds:[] as string[]};
+  return {gameId:'all',search:'',clubIds:[] as string[]};
 }
 export type CatalogFilters=ReturnType<typeof emptyFilters>;
-export function homeFilters(){return {recommended:emptyFilters()};}
+export function homeFilters(){return {recommended:{...emptyFilters(),gameId:'delta'}};}
 
 export const VISIBLE_OPTIONS = 3;
 
