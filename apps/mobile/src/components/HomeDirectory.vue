@@ -137,12 +137,14 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
         <view class="club-entry discover-action" role="button" tabindex="0" hover-class="club-entry-pressed" :hover-stay-time="70"
           :aria-label="'进入'+club.name+'主页'" @touchstart="copying.begin()" @tap="openClub(club.id)">
           <view class="club-cover" :class="club.id==='official'?'cover-brand':club.theme" aria-hidden="true">
+            <view class="cover-stripes"/>
             <image v-if="club.id==='official'" class="club-emblem" :src="junmaoIcon" mode="aspectFill"/>
             <text v-else class="cover-letters">{{club.letters}}</text>
           </view>
           <view class="discover-copy">
             <view class="club-name-row">
               <text class="discover-name" @longpress.stop="copying.hold(club.name)">{{club.name}}</text>
+              <text v-if="club.favoriteCount!=null" class="favorite-count">{{club.favoriteCount}} 收藏</text>
             </view>
             <view class="club-badges">
               <text v-if="club.id==='official'" class="official-mark">官方</text>
@@ -150,7 +152,6 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
             </view>
             <text class="club-games">{{club.games}}</text>
             <view class="club-meta">
-              <text v-if="club.favoriteCount!=null" class="favorite-count">{{club.favoriteCount}} 收藏</text>
               <view class="club-number" @longpress.stop="copying.hold(club.clubNo)">
                 <text class="id-label">ID</text>{{club.clubNo}}
               </view>
@@ -236,35 +237,48 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
 .discover-name {font-weight:680;font-size:17px;line-height:1.32;text-wrap:balance;}
 .list-state {display:block;min-height:44px;width:100%;text-align:center;padding:22px 0;font-size:13px;}
 
-// Reserve a separate column for saving so long names never sit underneath the control.
-.discover-list {display:flex;flex-direction:column;gap:0;border-radius:var(--club-radius);overflow:hidden;background:var(--club-surface);}
-.discover-club {display:flex;align-items:center;border-radius:0;}
-.discover-club + .discover-club {border-top:1px solid var(--club-border);}
-.club-entry {display:flex;gap:13px;align-items:flex-start;flex:1;min-width:0;padding:18px 0 18px 16px;}
+.discover-list {display:flex;flex-direction:column;gap:12px;}
+// The save button shares the cover's top right corner but has its own tap target.
+.discover-club {--cover-width:min(39vw,206px);--inset:11px;border:1px solid var(--club-border);}
+.club-entry {display:flex;gap:12px;align-items:stretch;padding:var(--inset);border-radius:inherit;}
 .club-entry-pressed .discover-name {color:var(--club-primary);}
 .discover-list .discover-action:focus-visible {outline-offset:-3px;}
 .club-cover {
-  flex:none;display:flex;justify-content:center;align-items:center;
-  width:62px;height:62px;overflow:hidden;border-radius:19px;
-  background:var(--club-tint);color:var(--club-primary);
+  --ink:#d4ccff;--tint:#7d63d3;--base:#322865;
+  flex:none;display:flex;justify-content:center;align-items:center;position:relative;
+  width:var(--cover-width);min-height:min(26vw,138px);overflow:hidden;border-radius:12px;
+  background:radial-gradient(ellipse at 14% 110%,var(--tint),transparent 70%),linear-gradient(120deg,var(--base),#10151f);
+  color:var(--ink);
 }
-.cover-0 {background:var(--club-wash);color:var(--club-link);}
-.cover-2 {background:var(--club-raised);color:var(--club-text);}
-.cover-brand {background:var(--club-bg);}
-.club-emblem {width:100%;height:100%;}
-.cover-letters {font-size:21px;font-weight:700;letter-spacing:.5px;}
-.save-club {align-self:flex-start;flex:none;margin:8px 6px 0 0;width:44px;height:44px;justify-content:center;}
-.save-club .favorite-mark {width:21px;height:21px;}
-.favorite-count,.member-count,.club-number {gap:4px;font-size:12px;font-variant-numeric:tabular-nums;}
+.cover-0 {--ink:#b8f7ed;--tint:#148c87;--base:#124344;}
+.cover-2 {--ink:#d1e6ff;--tint:#366ecf;--base:#1e3261;}
+.cover-brand {--ink:#ffe1a1;--tint:#876039;--base:#45321e;}
+.cover-stripes {position:absolute;inset:0;overflow:hidden;background:linear-gradient(124deg,transparent 23%,#ffffff10 23% 33%,transparent 33% 66%,#ffffff0d 66% 83%,transparent 83%);}
+.cover-stripes::before,.cover-stripes::after {position:absolute;content:'';width:64%;height:150%;top:-26%;left:15%;transform:skew(-34deg);border:1px solid currentColor;opacity:.28;}
+.cover-stripes::after {width:47%;left:27%;opacity:.14;}
+.club-emblem {position:relative;width:min(17vw,80px);height:min(17vw,80px);border-radius:50%;border:1px solid #ffe3b860;}
+.cover-letters {position:relative;font-size:clamp(26px,8vw,44px);font-weight:800;transform:skew(-8deg);letter-spacing:1px;text-shadow:0 3px 0 var(--base);}
+.save-club {
+  --target:44px;
+  position:absolute;top:var(--inset);left:calc(var(--inset) + var(--cover-width) - var(--target));
+  width:var(--target);height:var(--target);border-radius:50%;justify-content:center;
+}
+.save-club:focus-visible {outline-color:#fff;}
+.save-club .favorite-mark {width:18px;height:18px;transform:translate(4px,-4px);filter:drop-shadow(0 1px 2px #0a0d16b3);}
+.save-club .favorite-mark::before {@include favorite-mark.heart("%23ffffff","none");}
+.save-club .favorite-mark::after {@include favorite-mark.heart("%23ff849f","%23ff849f");}
+.favorite-count,.member-count,.club-number {flex:none;white-space:nowrap;gap:4px;font-size:12px;font-variant-numeric:tabular-nums;}
+.favorite-count {color:var(--club-secondary);}
 .club-name-row {align-items:baseline;}
-.club-badges {gap:7px;margin:5px 0;flex-wrap:wrap;}
-.official-mark,.club-services {font-size:13px;line-height:1.5;color:var(--club-primary);font-weight:600;}
-.club-services {color:var(--club-text);font-weight:450;}
-.club-games {font-size:13px;line-height:1.55;margin-bottom:8px;}
-.club-meta {flex-wrap:wrap;gap:6px 12px;justify-content:flex-start;color:var(--club-secondary);}
-.id-label {font-size:11px;font-weight:600;}
+.club-name-row .discover-name {font-size:16px;}
+.club-badges {gap:5px;margin:6px 0;flex-wrap:wrap;}
+.official-mark,.club-services {font-size:11px;line-height:19px;color:var(--club-primary);background:var(--club-tint);border-radius:6px;padding:0 6px;font-weight:600;}
+.club-services {color:var(--club-link);background:var(--club-wash);font-weight:500;}
+.club-games {font-size:12px;line-height:1.5;margin-bottom:8px;text-wrap:balance;word-break:keep-all;}
+.club-meta {margin-top:auto;flex-wrap:wrap;color:var(--club-secondary);}
+.id-label {width:19px;line-height:19px;border-radius:50%;text-align:center;font-size:10px;font-weight:600;background:var(--club-raised);}
 
-.member-list {overflow:visible;background:transparent;gap:23px;padding:9px 0 4px;}
+.member-list {gap:23px;padding:9px 0 4px;}
 .discover-member {padding:12px 12px 11px;box-shadow:0 3px 12px rgba(16,39,33,.045);}
 .member-heading {display:flex;align-items:stretch;gap:12px;}
 .member-portrait {
@@ -296,12 +310,10 @@ defineExpose({tab:props.tab,refresh,refreshMembers,refreshFirst,loadMore});
   .service-badge {padding:2px 6px;}
 }
 @media(max-width:350px){
-  .club-entry {padding-left:10px;}
-  .club-cover {width:48px;height:48px;border-radius:14px;}
-  .cover-letters {font-size:17px;}
+  .discover-club {--inset:9px;--cover-width:36vw;}
   .discover-member {padding:11px 9px 9px;}
   .club-entry,.member-heading,.member-footer {gap:8px;}
-  .discover-name {font-size:15px;}
+  .discover-name,.club-name-row .discover-name {font-size:15px;}
   .club-number,.member-count,.favorite-count,.member-state {gap:2px;font-size:11px;}
   .member-service {font-size:11px;}
   .member-line,.member-intro {font-size:12px;}
